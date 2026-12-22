@@ -1,0 +1,9 @@
+== gardens_env, rebaked 9
+KIT packed 14 models, 1.1 MB (upload limit 20)
+gardens_env: 14 models, OK
+KIT HOLE gardens_env/GardensCannon: low view 0.2% Head near (2.5, -1.8, 1.8) seen from yaw 180
+KIT HOLE gardens_env/GardensCap: low view 0.7% Body near (2.0, 4.4, 0.9) seen from yaw 90
+KIT HOLE gardens_env/GardensPropCroquet: game view 0.4% Body near (-3.7, 1.2, 1.3) seen from yaw 180; low view 0.6% Body near (-1.9, 1.9, 0.1) seen from yaw 270
+KIT HOLE gardens_env/GardensWall: low view 0.6% Body near (-0.0, 1.2, 3.8) seen from yaw 90
+KIT gardens_env: 10 models without holes
+gardens_env.jpg 14 models (1920, 960)

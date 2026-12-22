@@ -1,0 +1,506 @@
+--!strict
+-- The GALAXY MAP: every planet along a dotted route, the next one to finish in front. Pick one and fly there alone:
+-- GO starts the same countdown as the portal (HubHud shows it). Locked planets say what to finish first.
+-- Little 3D planets only live while they are on screen. While a model is missing its planet is a painted ball.
+
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SocialService = game:GetService("SocialService")
+
+local Input = require(script.Parent.Parent.Input)
+local UI = require(script.Parent.Parent.UI)
+local Monsters = require(ReplicatedStorage.Shared.Monsters)
+local Planets = require(ReplicatedStorage.Shared.Planets)
+local Rigs = require(ReplicatedStorage.Shared.Rigs)
+local Worlds = require(ReplicatedStorage.Shared.Worlds)
+
+type Node = {
+	x: number, -- the middle of the planet on the map
+	button: TextButton,
+	ball: Frame, -- the painted planet
+	ring: Frame,
+	lock: ImageLabel,
+	title: TextLabel,
+	line: TextLabel, -- what to beat first, under a locked planet
+	stars: { ImageLabel },
+	badge: (string?) -> (),
+	dots: { Frame }, -- the way here from the planet before
+	view: ViewportFrame?,
+}
+type Portrait = { frame: Frame, set: (string?, boolean?) -> () }
+type Card = { show: (number, any) -> (), fly: TextButton }
+
+local C = UI.Colors
+local CENTER = Vector2.new(0.5, 0.5)
+local SPACE = Color3.fromHex("5A35B8")
+local LATER = Color3.fromHex("8F6BE0") -- dots to planets that are still locked
+local NO_STAR = Color3.fromRGB(74, 50, 112)
+local DARK_GLOBE = Color3.fromRGB(62, 66, 104)
+
+local MAP = Vector2.new(700, 418)
+local EDGE = 8 -- the scroller's own border
+local HEIGHT = 384 -- of the route
+local STEP = 220 -- from one planet to the next
+local FIRST = 130
+local WIDTH = FIRST * 2 + STEP * (Worlds.COUNT - 1)
+local PLANET = 124
+local GLOBE = 188 -- a viewport this big shows a globe as big as the painted ball
+local DOTS = { 0.36, 0.45, 0.55, 0.64 }
+local STARS_IN_SKY = 70
+local MOST_MONSTERS = 8
+
+local Play = { title = "GALAXY" }
+
+-- Roblox decides whether this player may invite somebody here
+function Play.canInvite(): boolean
+	local ok, can = pcall(SocialService.CanSendGameInviteAsync, SocialService, Players.LocalPlayer)
+	return ok and can
+end
+
+function Play.invite()
+	local ok = Play.canInvite() and pcall(SocialService.PromptGameInvite, SocialService, Players.LocalPlayer)
+	if not ok then
+		UI.toast("INVITES ARE NOT AVAILABLE HERE", "bad")
+	end
+end
+
+-- THE ROUTE -------------------------------------------------------------------------------------------------------
+
+local function spot(i: number): Vector2
+	return Vector2.new(FIRST + (i - 1) * STEP, 158 + math.sin(i * 1.3) * 68)
+end
+
+local function circle(props: { [string]: any }, children: { Instance }?): Frame
+	local frame = UI.new("Frame", { AnchorPoint = CENTER, BorderSizePixel = 0 }, children)
+	UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = frame })
+	for key, value in props do
+		frame[key] = value
+	end
+	return frame
+end
+
+-- a round planet with a shadow side and two craters, so it is clear without its model too
+local function paintedBall(parent: Instance): Frame
+	local ball = circle({ Name = "Ball", Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Parent = parent }, {
+		UI.stroke(4),
+		UI.new("UIGradient", { Rotation = 55, Color = ColorSequence.new(C.White, Color3.fromRGB(120, 115, 150)) }),
+	})
+	for _, crater in { { 0.32, 0.36, 0.26 }, { 0.64, 0.62, 0.2 }, { 0.62, 0.28, 0.12 } } do
+		circle({
+			Position = UDim2.fromScale(crater[1], crater[2]),
+			Size = UDim2.fromScale(crater[3], crater[3]),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.8,
+			Parent = ball,
+		})
+	end
+	return ball
+end
+
+local function buildDots(parent: Instance, i: number): { Frame }
+	local dots = {}
+	if i == 1 then
+		return dots
+	end
+	local from, to = spot(i - 1), spot(i)
+	for n, t in DOTS do
+		local y = from.Y + (to.Y - from.Y) * (1 - math.cos(math.pi * t)) / 2
+		dots[n] = circle({
+			Name = "Dot",
+			Position = UDim2.fromOffset(from.X + (to.X - from.X) * t, y),
+			Size = UDim2.fromOffset(13, 13),
+			Parent = parent,
+		})
+	end
+	return dots
+end
+
+local function buildNode(parent: Instance, i: number): Node
+	local world = Worlds.list[i]
+	local at = spot(i)
+	local dots = buildDots(parent, i)
+	local button = UI.new("TextButton", {
+		Name = world.id,
+		Text = "",
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		SelectionImageObject = UI.new("Frame", { BackgroundTransparency = 1 }), -- the ring shows it
+		AnchorPoint = CENTER,
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(PLANET, PLANET),
+		ZIndex = 2,
+		Parent = parent,
+	})
+	local ring = circle({
+		Name = "Ring",
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(PLANET + 22, PLANET + 22),
+		BackgroundColor3 = C.Yellow,
+		BackgroundTransparency = 0.75,
+		Visible = false,
+		ZIndex = 0,
+		Parent = button,
+	}, { UI.stroke(6, C.Yellow) })
+	local ball = paintedBall(button)
+	UI.pill({ Text = tostring(i), TextSize = 26, Position = UDim2.fromOffset(-6, -4), Size = UDim2.fromOffset(46, 34), ZIndex = 6, Parent = button })
+	local function words(y: number, size: number, color: Color3): TextLabel
+		return UI.label({
+			TextSize = size,
+			Role = "title",
+			Color = color,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 1, y),
+			Size = UDim2.fromOffset(STEP - 12, 30),
+			Parent = button,
+		})
+	end
+	local stars = {}
+	for n = 1, 3 do
+		stars[n] = UI.icon("star", 32, {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, (n - 2) * 36, 1, 40),
+			Parent = button,
+		})
+	end
+	return {
+		x = at.X,
+		button = button,
+		ball = ball,
+		ring = ring,
+		lock = UI.icon("lock", 58, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 6, Parent = button }),
+		title = words(10, 26, C.White),
+		line = words(38, 26, C.Soft),
+		stars = stars,
+		badge = UI.badge(button),
+		dots = dots,
+		view = nil,
+	}
+end
+
+local function paintNode(node: Node, i: number, profile: any)
+	local world = Worlds.list[i]
+	local open = i <= Planets.open(profile)
+	local earned = profile.levels[tostring(i)] or 0
+	node.ball.BackgroundColor3 = if open then world.color else UI.shade(world.color, 0.28)
+	node.lock.Visible = not open
+	node.title.Text = if open then world.title else "FINISH"
+	node.title.TextColor3 = if open then C.White else C.Soft
+	node.line.Visible = not open
+	node.line.Text = if i > 1 then `{Worlds.list[i - 1].title} FIRST` else ""
+	for n, star in node.stars do
+		star.Visible = open
+		star.ImageColor3 = if n <= earned then C.White else NO_STAR
+	end
+	for _, dot in node.dots do
+		dot.BackgroundColor3 = if open then C.Yellow else LATER
+	end
+	node.badge(if open and earned == 0 then "NEW" else nil)
+	local view = node.view
+	if view then
+		view.ImageColor3 = if open then C.White else DARK_GLOBE
+	end
+end
+
+local function buildSky(parent: Instance)
+	local random = Random.new(25)
+	for _ = 1, STARS_IN_SKY do
+		local size = random:NextInteger(3, 6)
+		circle({
+			Name = "Star",
+			Position = UDim2.fromOffset(random:NextInteger(0, WIDTH), random:NextInteger(0, HEIGHT)),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = C.Soft,
+			BackgroundTransparency = random:NextNumber(0.2, 0.6),
+			ZIndex = 0,
+			Parent = parent,
+		})
+	end
+end
+
+-- THE SIDE CARD ---------------------------------------------------------------------------------------------------
+
+local function buildPortrait(menu: any, parent: Instance, at: Vector2, size: number): Portrait
+	local frame = UI.panel({
+		Name = "Monster",
+		Position = UDim2.fromOffset(at.X, at.Y),
+		Size = UDim2.fromOffset(size, size),
+		Cut = 14,
+		Outline = 3,
+		Shadow = 4,
+		Parent = parent,
+	})
+	local _, set = menu.model({ Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(size - 4, size - 4), Spin = false, Parent = frame })
+	return { frame = frame, set = set }
+end
+
+local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
+	local card = UI.panel({ Name = "Planet", Position = UDim2.fromOffset(716, 0), Size = UDim2.fromOffset(344, 418), Parent = area })
+	local title = UI.label({ TextSize = 36, Role = "title", Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(324, 42), Parent = card })
+	local number =
+		UI.label({ TextSize = 26, Role = "title", Align = "Left", Position = UDim2.fromOffset(16, 50), Size = UDim2.fromOffset(180, 32), Parent = card })
+	local stars = {}
+	for n = 1, 3 do
+		stars[n] = UI.icon("star", 34, { Position = UDim2.fromOffset(216 + (n - 1) * 38, 48), Parent = card })
+	end
+	local portraits: { Portrait } = {}
+	for n = 1, MOST_MONSTERS do
+		portraits[n] = buildPortrait(menu, card, Vector2.new(14 + (n - 1) % 4 * 81, 90 + (n - 1) // 4 * 80), 73)
+	end
+	local final = buildPortrait(menu, card, Vector2.new(14, 252), 73)
+	local kind =
+		UI.label({ TextSize = 24, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 256), Size = UDim2.fromOffset(234, 28), Parent = card })
+	local finalTitle =
+		UI.label({ TextSize = 30, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 286), Size = UDim2.fromOffset(234, 36), Parent = card })
+
+	local fly, flyLabel
+	local function go()
+		menu.act({ button = fly, label = flyLabel, name = "PlaySolo", data = { level = chosen() }, quiet = true, quick = true, done = menu.close })
+	end
+	fly, flyLabel = UI.button({
+		Name = "Fly",
+		Text = "GO!",
+		Variant = "green",
+		TextSize = 54,
+		Position = UDim2.fromOffset(14, 336),
+		Size = UDim2.fromOffset(316, 72),
+		OnClick = go,
+		Parent = card,
+	})
+	local solo = UI.label({
+		Text = "PLAY SOLO",
+		TextSize = 22,
+		Role = "title",
+		Dark = true,
+		Position = UDim2.fromOffset(12, 44),
+		Size = UDim2.fromOffset(292, 24),
+		Parent = fly,
+	})
+
+	local function show(i: number, profile: any)
+		local level = Worlds.level(i)
+		local open = i <= Planets.open(profile)
+		local earned = profile.levels[tostring(i)] or 0
+		card.BackgroundColor3 = if open then UI.tint(level.color) else UI.Themes.Play.off
+		title.Text = level.title
+		number.Text = `PLANET {i}`
+		for n, star in stars do
+			star.ImageColor3 = if n <= earned then C.White else NO_STAR
+		end
+		local names = table.clone(level.regulars) -- the big ones come last
+		table.move(level.elites, 1, #level.elites, #names + 1, names)
+		for n, portrait in portraits do
+			local name = names[n]
+			portrait.frame.Visible = name ~= nil
+			portrait.set(name, name ~= nil and not profile.index[name])
+		end
+		final.set(level.final, not open)
+		kind.Text = if level.finalIsBoss then "BIG BOSS" else "FINAL MONSTER"
+		kind.TextColor3 = UI.tone(kind, if level.finalIsBoss then "bad" else "strong")
+		finalTitle.Text = if open then Monsters.byName[level.final].title else "???"
+		flyLabel.Position = UDim2.fromOffset(12, if open then 2 else 0)
+		flyLabel.Size = if open then UDim2.new(1, -24, 0, 46) else UDim2.new(1, -24, 1, 0)
+		flyLabel.Text = if open then "GO!" else Planets.need(i)
+		solo.Visible = open
+		UI.setEnabled(fly, open)
+	end
+	return { show = show, fly = fly }
+end
+
+-- in the free strip beside the window's title
+local function buildFriends(area: Frame)
+	UI.icon("person", 40, { Position = UDim2.fromOffset(286, -54), Parent = area })
+	UI.label({
+		Text = "FRIENDS? USE THE PINK PAD!",
+		TextSize = 26,
+		Role = "title",
+		Align = "Left",
+		Position = UDim2.fromOffset(332, -54),
+		Size = UDim2.fromOffset(276, 42),
+		Parent = area,
+	})
+	UI.button({
+		Name = "Invite",
+		Text = "INVITE",
+		Variant = "teal",
+		TextSize = 28,
+		Position = UDim2.fromOffset(614, -55),
+		Size = UDim2.fromOffset(126, 44),
+		OnClick = function()
+			task.spawn(Play.invite)
+		end,
+		Parent = area,
+	})
+end
+
+-- THE PAGE --------------------------------------------------------------------------------------------------------
+
+function Play.build(menu: any, area: Frame): any
+	local profile: any = nil
+	local chosen = 0
+	local nodes: { Node } = {}
+
+	local map = UI.panel({ Name = "Map", Size = UDim2.fromOffset(MAP.X, MAP.Y), Color = SPACE, Theme = "Space", Parent = area })
+	local scroller = UI.scroller({ Name = "Route", Direction = "X", Size = UDim2.fromScale(1, 1), Parent = map })
+	local route = UI.new("Frame", { Name = "Planets", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, Parent = scroller })
+	local card = buildCard(menu, area, function()
+		return chosen
+	end)
+	buildFriends(area)
+	buildSky(route)
+
+	-- screen pixels per map pixel, also right while the window still pops in
+	local function pixels(): number
+		return math.max(map.AbsoluteSize.X / MAP.X, 0.01)
+	end
+
+	local function goTo(i: number, smooth: boolean)
+		local k = pixels()
+		local most = math.max(WIDTH + EDGE * 3 - MAP.X, 0)
+		local target = Vector2.new(math.clamp(nodes[i].x + EDGE - MAP.X / 2, 0, most) * k, 0)
+		if smooth then
+			UI.tween(scroller, 0.3, { CanvasPosition = target })
+		else
+			scroller.CanvasPosition = target
+		end
+	end
+
+	local function dropGlobe(node: Node)
+		local view = node.view
+		if view then
+			node.view = nil
+			node.ball.Visible = true
+			view:Destroy()
+		end
+	end
+
+	local function addGlobe(node: Node, i: number)
+		local view, set = menu.model({
+			AnchorPoint = CENTER,
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(GLOBE, GLOBE),
+			ZIndex = 2,
+			Parent = node.button,
+		})
+		node.view = view
+		view.ChildAdded:Connect(function(child)
+			if child:IsA("Model") and node.view == view then
+				node.ball.Visible = false
+			end
+		end)
+		set(`Globe{Worlds.list[i].id}`)
+		view.ImageColor3 = if i <= Planets.open(profile) then C.White else DARK_GLOBE
+	end
+
+	-- phones draw locked planets as painted balls, that saves half of the 3D pictures
+	local function refreshGlobes()
+		if not profile then
+			return
+		end
+		local left = scroller.CanvasPosition.X / pixels()
+		local reach = GLOBE / 2
+		for i, node in nodes do
+			local seen = node.x > left - reach and node.x < left + MAP.X + reach
+			local wanted = seen and Rigs.models[`Globe{Worlds.list[i].id}`] ~= nil and (i <= Planets.open(profile) or Input.mode() ~= "Touch")
+			if wanted and not node.view then
+				addGlobe(node, i)
+			elseif not wanted and node.view then
+				dropGlobe(node)
+			end
+		end
+	end
+
+	local function choose(i: number)
+		if chosen ~= i then
+			if nodes[chosen] then
+				nodes[chosen].ring.Visible = false
+			end
+			chosen = i
+			nodes[i].ring.Visible = true
+			card.fly.NextSelectionLeft = nodes[i].button
+		end
+		if profile then
+			card.show(i, profile)
+		end
+	end
+
+	for i in Worlds.list do
+		local node = buildNode(route, i)
+		nodes[i] = node
+		local pressedAt = 0
+		node.button.MouseButton1Down:Connect(function()
+			pressedAt = scroller.CanvasPosition.X
+		end)
+		node.button.Activated:Connect(function()
+			local pad = Input.mode() == "Gamepad"
+			if not pad and math.abs(scroller.CanvasPosition.X - pressedAt) >= 8 then
+				return -- the map was dragged
+			end
+			local open = profile ~= nil and i <= Planets.open(profile)
+			UI.sound(if not open then "Error" elseif pad then "Click" else "Tab")
+			if not open then
+				UI.shake(node.button)
+			end
+			if not pad then
+				choose(i)
+				goTo(i, true)
+			elseif open then
+				GuiService.SelectedObject = card.fly
+			end
+		end)
+		node.button.SelectionGained:Connect(function()
+			UI.sound("Hover")
+			choose(i)
+			goTo(i, true)
+		end)
+	end
+	for i, node in nodes do
+		node.button.NextSelectionLeft = if i > 1 then nodes[i - 1].button else node.button
+		node.button.NextSelectionRight = if nodes[i + 1] then nodes[i + 1].button else card.fly
+		node.button.NextSelectionDown = card.fly
+	end
+
+	scroller:GetPropertyChangedSignal("CanvasPosition"):Connect(refreshGlobes)
+	map:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() -- the window pops in, or the screen changed
+		if chosen > 0 then
+			goTo(chosen, false)
+			refreshGlobes()
+		end
+	end)
+
+	return {
+		first = card.fly,
+		shoulder = function(direction: number)
+			local i = math.clamp(chosen + direction, 1, Worlds.COUNT)
+			local selected = GuiService.SelectedObject
+			if selected and selected:IsDescendantOf(route) then
+				GuiService.SelectedObject = nodes[i].button -- chooses it too
+			else
+				choose(i)
+				goTo(i, true)
+			end
+		end,
+		refresh = function(new: any)
+			local before = if profile then Planets.open(profile) else 0
+			profile = new
+			for i, node in nodes do
+				paintNode(node, i, new)
+			end
+			if before ~= Planets.open(new) then -- just opened, or a new planet arrived
+				local front = Planets.next(new)
+				choose(front)
+				goTo(front, false)
+				task.delay(0.4, function() -- in case the map had no size yet
+					if scroller.Parent and chosen == front and scroller.CanvasPosition.X < 1 then
+						goTo(front, false)
+					end
+				end)
+			else
+				choose(chosen)
+			end
+			refreshGlobes()
+		end,
+	}
+end
+
+return Play

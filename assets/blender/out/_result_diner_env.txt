@@ -1,0 +1,6 @@
+== diner_env, rebaked 9
+KIT packed 14 models, 0.9 MB (upload limit 20)
+diner_env: 14 models, OK
+KIT HOLE diner_env/DinerPropBell: game view 0.3% Body near (-1.5, 4.5, 0.2) seen from yaw 315; low view 0.5% Body near (-1.9, 4.1, 0.1) seen from yaw 0
+KIT diner_env: 13 models without holes
+diner_env.jpg 14 models (1920, 960)

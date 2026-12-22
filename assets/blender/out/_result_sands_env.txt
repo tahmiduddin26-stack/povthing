@@ -1,0 +1,5 @@
+== sands_env, rebaked 11
+KIT packed 14 models, 1.1 MB (upload limit 20)
+sands_env: 14 models, OK
+KIT sands_env: 14 models without holes
+sands_env.jpg 14 models (1920, 960)

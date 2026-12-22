@@ -1,0 +1,155 @@
+--!strict
+-- The HEROES page: who you can be, the bonus, the ability a run starts with and the ultimate, in words. Its second part is Menus/Style.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Style = require(script.Parent.Style)
+local UI = require(script.Parent.Parent.UI)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
+
+local ROBUX_KEY = "HERO_NOVA"
+
+local Page = { title = "HEROES", parts = { { section = "heroes", text = "HEROES" }, { section = "style", text = "STYLE" } } }
+
+type Info = { title: TextLabel, words: TextLabel }
+
+local function statusOf(hero: Weapons.Hero, profile: any): string
+	if profile.hero == hero.id then
+		return "EQUIPPED"
+	elseif profile.heroes[hero.id] then
+		return "YOURS"
+	elseif hero.robux then
+		return "SPECIAL"
+	elseif hero.gems > 0 then
+		return `{UI.number(hero.gems)} GEMS`
+	end
+	return `{UI.number(hero.coins)} COINS`
+end
+
+local function buildInfo(side: Frame, y: number, height: number, heading: string, icon: string): Info
+	local panel = UI.panel({ Name = heading, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, height), Parent = side })
+	UI.icon(icon, 54, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = panel })
+	UI.label({
+		Text = heading,
+		TextSize = 16,
+		Tone = "soft",
+		Align = "Left",
+		Position = UDim2.fromOffset(78, 6),
+		Size = UDim2.fromOffset(286, 20),
+		Parent = panel,
+	})
+	return {
+		title = UI.label({
+			TextSize = 28,
+			Role = "title",
+			Tone = "strong",
+			Align = "Left",
+			Position = UDim2.fromOffset(78, 24),
+			Size = UDim2.fromOffset(286, 32),
+			Parent = panel,
+		}),
+		words = UI.label({
+			TextSize = 17,
+			Align = "Left",
+			Wrap = true,
+			Position = UDim2.fromOffset(78, 56),
+			Size = UDim2.fromOffset(286, height - 60),
+			Parent = panel,
+		}),
+	}
+end
+
+function Page.build(menu: any, area: Frame, section: string?): any
+	if section == "style" then
+		return Style.build(menu, area)
+	end
+	local profile: any = nil
+	local chosen: Weapons.Hero = Weapons.heroes[1]
+	local robuxPrice = ""
+	local paint: () -> ()
+
+	local show = menu.showcase(area, Weapons.heroes, function(id: string)
+		chosen = Weapons.heroById[id]
+		if profile then
+			paint()
+		end
+	end)
+	local side: Frame = show.side
+	local bonus = UI.label({ TextSize = 32, Role = "title", Tone = "good", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
+	local starts = buildInfo(side, 0, 92, "STARTS EVERY RUN WITH", "star")
+	local ultimate = buildInfo(side, 104, 110, "ULTIMATE", "flame")
+	UI.label({
+		Text = "FILL THE ULTIMATE BY DEFEATING MONSTERS",
+		TextSize = 17,
+		Position = UDim2.fromOffset(4, 222),
+		Size = UDim2.fromOffset(374, 24),
+		Parent = side,
+	})
+	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, 290), Size = UDim2.fromOffset(374, 28), Parent = side })
+
+	local main: any
+	main = menu.priceButton({
+		Name = "Main",
+		TextSize = 42,
+		Position = UDim2.fromOffset(4, 330),
+		Size = UDim2.fromOffset(374, 84),
+		OnClick = function()
+			if profile.heroes[chosen.id] then
+				menu.act({ button = main.button, label = main.label, name = "EquipHero", data = { id = chosen.id }, sound = "CardPick" })
+			elseif chosen.robux then
+				menu.buy(main.button, main.label, ROBUX_KEY)
+			else
+				menu.act({ button = main.button, label = main.label, name = "BuyHero", data = { id = chosen.id }, sound = "Purchase", quiet = true })
+			end
+		end,
+		Parent = side,
+	})
+
+	function paint()
+		bonus.Text = chosen.bonus
+		local ability = chosen.ability and Weapons.abilityById[chosen.ability]
+		starts.title.Text = if ability then ability.title else "JUST THE GUN"
+		starts.words.Text = if ability then ability.blurb else "ALL ABILITIES ARE FOUND IN THE RUN"
+		ultimate.title.Text = chosen.ultTitle
+		ultimate.words.Text = chosen.ultBlurb
+		missing.Text = ""
+		if profile.hero == chosen.id then
+			main.set("EQUIPPED", nil, false)
+		elseif profile.heroes[chosen.id] then
+			main.set("EQUIP", nil, true, "teal")
+		elseif chosen.robux then
+			main.set(`GET IT {robuxPrice}`, nil, menu.onSale(ROBUX_KEY), "teal")
+		else
+			local currency = if chosen.gems > 0 then "gems" else "coins"
+			local cost = (chosen :: any)[currency]
+			local short = cost - profile[currency]
+			main.set(`BUY {UI.number(cost)}`, if currency == "gems" then "gem" else "coin", short <= 0, "yellow")
+			missing.Text = if short > 0 then `NEED {UI.number(short)} MORE {string.upper(currency)}` else ""
+		end
+	end
+
+	menu.price(ROBUX_KEY, function(text: string)
+		robuxPrice = text
+		if profile and chosen.robux then
+			paint()
+		end
+	end)
+
+	return {
+		first = main.button,
+		refresh = function(new: any)
+			local opening = profile == nil
+			profile = new
+			for _, hero in Weapons.heroes do
+				show.status(hero.id, statusOf(hero, new), new.hero == hero.id)
+			end
+			if opening then
+				show.pick(new.hero)
+			else
+				paint()
+			end
+		end,
+	}
+end
+
+return Page

@@ -1,0 +1,263 @@
+--!strict
+-- What gems buy besides guns, heroes and gadgets: STYLES (trails and kill effects, only for looks, heroes stall)
+-- and BOOSTS (used up in a run, perks stall). Prices, limits and the numbers of the effects.
+
+export type Pop = { kind: string, size: number, count: number } -- kind = a particle of client/Vfx
+export type Style = {
+	id: string,
+	kind: "trail" | "burst",
+	title: string,
+	blurb: string,
+	gems: number,
+	icon: string,
+	color: Color3,
+	colors: { Color3 }, -- a trail wears all of them from the hero to its end, a burst takes the next one for every kill
+	texture: string, -- name in GameConfig.Assets, the bits that fly
+	width: number?, -- trail: studs
+	life: number?, -- trail: seconds the ribbon stays
+	bits: number?, -- trail: particles a second while running
+	bitSize: number?,
+	fall: number?, -- trail: studs per second squared, below 0 they rise
+	pops: { Pop }?, -- burst
+	confetti: number?, -- burst: paper pieces
+	wave: { kind: string, to: number, time: number }?, -- burst: a picture that grows on the floor
+}
+export type Boost = {
+	id: string,
+	title: string,
+	blurb: string,
+	when: string, -- when it is used up
+	icon: string,
+	color: Color3,
+	gems: number,
+	gives: number, -- how many one purchase adds
+	max: number, -- how many fit in the pocket
+}
+
+local hex = Color3.fromHex
+local RAINBOW = { hex("FF5078"), hex("FFC828"), hex("50DC78"), hex("50B4FF"), hex("BE6EFF") }
+
+local Extras = {}
+
+Extras.trails = {
+	{
+		id = "TrailGoo",
+		kind = "trail",
+		title = "GOO DRIP",
+		blurb = "YOU LEAVE A SLIMY MESS",
+		gems = 80,
+		icon = "flask",
+		color = hex("7CF23F"),
+		colors = { hex("B6FF6A"), hex("3FC43A") },
+		texture = "Glow",
+		width = 1.5,
+		life = 0.45,
+		bits = 9,
+		bitSize = 0.8,
+		fall = 28,
+	},
+	{
+		id = "TrailStars",
+		kind = "trail",
+		title = "STARDUST",
+		blurb = "STARS FALL OFF YOUR HEELS",
+		gems = 150,
+		icon = "star",
+		color = hex("FFD23F"),
+		colors = { hex("FFF3B0"), hex("FFC21F") },
+		texture = "Star",
+		width = 1.3,
+		life = 0.45,
+		bits = 9,
+		bitSize = 1,
+		fall = 6,
+	},
+	{
+		id = "TrailHearts",
+		kind = "trail",
+		title = "HEART STREAM",
+		blurb = "RUN WITH ALL YOUR HEART",
+		gems = 220,
+		icon = "heart",
+		color = hex("FF6FB0"),
+		colors = { hex("FFC2DE"), hex("FF5CA8") },
+		texture = "Heart",
+		width = 1.4,
+		life = 0.5,
+		bits = 8,
+		bitSize = 1.1,
+		fall = -9,
+	},
+	{
+		id = "TrailBlaze",
+		kind = "trail",
+		title = "BLAZE",
+		blurb = "TOO FAST FOR YOUR SHOES",
+		gems = 300,
+		icon = "flame",
+		color = hex("FF8A1F"),
+		colors = { hex("FFF0A0"), hex("FFB02E"), hex("FF6A1F") },
+		texture = "Glow",
+		width = 2,
+		life = 0.5,
+		bits = 13,
+		bitSize = 1.2,
+		fall = -20,
+	},
+	{
+		id = "TrailRainbow",
+		kind = "trail",
+		title = "RAINBOW RUSH",
+		blurb = "EVERY COLOR AT ONCE",
+		gems = 420,
+		icon = "rebirth",
+		color = hex("50B4FF"),
+		colors = RAINBOW,
+		texture = "Sparkle",
+		width = 2.4,
+		life = 0.75,
+		bits = 9,
+		bitSize = 1,
+		fall = 0,
+	},
+	{
+		id = "TrailGalaxy",
+		kind = "trail",
+		title = "GALAXY",
+		blurb = "A PIECE OF SPACE FOLLOWS YOU",
+		gems = 600,
+		icon = "crown",
+		color = hex("A65CFF"),
+		colors = { hex("FFFFFF"), hex("6FE8FF"), hex("A65CFF"), hex("4A2BD6") },
+		texture = "Star",
+		width = 2.8,
+		life = 0.9,
+		bits = 14,
+		bitSize = 1.1,
+		fall = 0,
+	},
+} :: { Style }
+
+Extras.bursts = {
+	{
+		id = "BurstParty",
+		kind = "burst",
+		title = "PARTY POPPER",
+		blurb = "EVERY KILL IS A BIRTHDAY",
+		gems = 100,
+		icon = "gift",
+		color = hex("FF9F2E"),
+		colors = RAINBOW,
+		texture = "Glow",
+		confetti = 7,
+	},
+	{
+		id = "BurstRainbow",
+		kind = "burst",
+		title = "RAINBOW GOO",
+		blurb = "THEY WERE PAINT ALL ALONG",
+		gems = 180,
+		icon = "flask",
+		color = hex("50DC78"),
+		colors = RAINBOW,
+		texture = "Glow",
+		pops = { { kind = "Goo", size = 8.5, count = 1 }, { kind = "Drops", size = 4, count = 7 } },
+	},
+	{
+		id = "BurstHearts",
+		kind = "burst",
+		title = "LOVE BOMB",
+		blurb = "BEATEN WITH KINDNESS",
+		gems = 280,
+		icon = "heart",
+		color = hex("FF6FB0"),
+		colors = { hex("FF5CA8"), hex("FF9FCB") },
+		texture = "Heart",
+		pops = { { kind = "Hearts", size = 4.5, count = 5 } },
+		wave = { kind = "Ring", to = 5, time = 0.35 },
+	},
+	{
+		id = "BurstStars",
+		kind = "burst",
+		title = "STAR SMASH",
+		blurb = "THEY SEE STARS, SO DO YOU",
+		gems = 400,
+		icon = "star",
+		color = hex("FFD23F"),
+		colors = { hex("FFD23F"), hex("FFF3B0") },
+		texture = "Star",
+		pops = { { kind = "Stars", size = 5, count = 6 }, { kind = "Flare", size = 8, count = 1 } },
+	},
+	{
+		id = "BurstNova",
+		kind = "burst",
+		title = "SUPERNOVA",
+		blurb = "A TINY SUN GOES BANG",
+		gems = 600,
+		icon = "crown",
+		color = hex("A65CFF"),
+		colors = { hex("6FE8FF"), hex("C78CFF"), hex("FF8CE0") },
+		texture = "Sparkle",
+		pops = { { kind = "Rays", size = 10, count = 1 }, { kind = "Spark", size = 5, count = 8 } },
+		wave = { kind = "Wave", to = 8, time = 0.32 },
+	},
+} :: { Style }
+
+Extras.styles = {} :: { Style } -- both, in the order of the shop
+Extras.styleById = {} :: { [string]: Style }
+for _, shelf in { Extras.trails, Extras.bursts } do
+	for _, style in shelf do
+		table.insert(Extras.styles, style)
+		Extras.styleById[style.id] = style
+	end
+end
+
+Extras.TRAIL_FROM = 9 -- studs per second, slower than that leaves nothing behind
+Extras.TRAIL_DASH = 45 -- faster than that counts as a dash
+Extras.TRAIL_DASH_BITS = 3 -- times as many bits then
+Extras.TRAIL_JUMP = 14 -- studs in one frame: was moved somewhere else, no line across the map
+Extras.BURSTS_PER_TENTH = { 1, 2, 3 } -- by effect quality: more kills than that in a tenth of a second stay plain
+Extras.BURST_BIG = 2.2 -- times the size for elites and bosses
+
+Extras.boosts = {
+	{
+		id = "Revive",
+		title = "EXTRA REVIVE",
+		blurb = "GET UP AGAIN AFTER YOUR FREE REVIVE IS GONE",
+		when = "USED WHEN YOU PRESS GET UP",
+		icon = "heart",
+		color = hex("FF6FB0"),
+		gems = 40,
+		gives = 1,
+		max = 5,
+	},
+	{
+		id = "Reroll",
+		title = "REROLL PACK",
+		blurb = "3 MORE CARD REROLLS AFTER THE FREE ONE",
+		when = "USED WHEN YOU PRESS REROLL",
+		icon = "clover",
+		color = hex("2FD3C0"),
+		gems = 30,
+		gives = 3,
+		max = 15,
+	},
+	{
+		id = "Coins",
+		title = "COIN DOUBLER",
+		blurb = "2X COINS FOR ONE WHOLE RUN",
+		when = "USED BY YOUR NEXT FULL RUN",
+		icon = "coin",
+		color = hex("FFD23F"),
+		gems = 60,
+		gives = 1,
+		max = 5,
+	},
+} :: { Boost }
+Extras.boostById = {} :: { [string]: Boost }
+for _, boost in Extras.boosts do
+	Extras.boostById[boost.id] = boost
+end
+Extras.COIN_TIMES = 2
+
+return Extras

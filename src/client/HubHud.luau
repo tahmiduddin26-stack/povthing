@@ -1,0 +1,1012 @@
+--!strict
+-- What you see while walking around the hub: wallet and next goal, account level, the column of menu buttons, the starter offer
+-- and one thing at the bottom: PLAY and PLAY WITH FRIENDS, the countdown to a flight, how the pads work, or the pad you stand on.
+-- Hidden during a run (State.run or the RunId attribute). PLAY and the portal do the same: the server counts down from 5
+-- (attributes FlyAt, FlyLevel, FlyPortal on the player). Bus "FlyCount" tells the portal which number to show.
+-- Controller: Y = play, start now or pick a planet, X = play with friends, B = leave, L1 = pick from the column, D-pad = planet on a pad.
+
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Bus = require(script.Parent.Bus)
+local Input = require(script.Parent.Input)
+local Menus = require(script.Parent.Menus)
+local PlayPage = require(script.Parent.Menus.Play)
+local State = require(script.Parent.State)
+local UI = require(script.Parent.UI)
+local Economy = require(ReplicatedStorage.Shared.Economy)
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local HubLayout = require(ReplicatedStorage.Shared.HubLayout)
+local Planets = require(ReplicatedStorage.Shared.Planets)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local Worlds = require(ReplicatedStorage.Shared.Worlds)
+
+type Goal = { title: string, page: string, currency: "coins" | "gems", price: number }
+
+local C = UI.Colors
+local MIN_PARTY = 2
+local CENTER = Vector2.new(0.5, 0.5)
+local TICK = 0.2
+local LEVEL_DELAY = 0.25 -- the server hears about the planet when the leader stops tapping
+local OFFER_MAX_LEVEL = 15 -- account level up to which a player counts as new
+local COLUMN = { -- two side by side, each in the colours of its menu
+	{ page = "Store", icon = "shop" },
+	{ page = "Rewards", icon = "gift" },
+	{ page = "Heroes", icon = "person" },
+	{ page = "Quests", icon = "trophy" },
+	{ page = "Weapons", icon = "gun" },
+	{ page = "Pass", icon = "crown" },
+	{ page = "Perks", icon = "flask" },
+	{ page = "Index", icon = "book" },
+}
+local COLUMN_STEP = Vector2.new(88, 82)
+local BADGED = { "Rewards", "Quests", "Pass", "Index" }
+
+local HubHud = {}
+
+local player = Players.LocalPlayer
+local root: Frame
+local menuSeen = 0 -- os.clock() when a menu was last open
+local wasReading = false
+
+-- WALLET, GOAL AND LEVEL --------------------------------------------------------------------------------------------
+
+local wallet: { [string]: { label: TextLabel, shown: number } } = {}
+local goalButton: TextButton
+local goalBar: UI.Bar
+local goal: Goal? = nil
+local levelLabel: TextLabel
+local levelBar: UI.Bar
+local rankLabel: TextLabel
+local shownLevel = 0
+
+local function buildWallet()
+	for _, entry in { { currency = "gems", icon = "gem", x = -72, width = 164 }, { currency = "coins", icon = "coin", x = -250, width = 180 } } do
+		local _, label = UI.pill({
+			Theme = if entry.currency == "coins" then "Coins" else "Gems",
+			Icon = entry.icon,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, entry.x, 0, 8),
+			Size = UDim2.fromOffset(entry.width, 42),
+			TextSize = 28,
+			OnPlus = function()
+				Menus.open("Store", entry.currency)
+			end,
+			Parent = root,
+		})
+		wallet[entry.currency] = { label = label, shown = -1 }
+	end
+	UI.iconButton({
+		Name = "Settings",
+		Theme = "Settings",
+		Variant = "face",
+		Icon = "gear",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 6),
+		Size = UDim2.fromOffset(46, 46),
+		OnClick = function()
+			Menus.open("Settings")
+		end,
+		Parent = root,
+	})
+	goalButton = UI.new("TextButton", {
+		Name = "Goal",
+		Text = "",
+		BackgroundTransparency = 1,
+		Selectable = false,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 62),
+		Size = UDim2.fromOffset(340, 34),
+		Parent = root,
+	})
+	goalBar = UI.bar({ Theme = "Level", Size = UDim2.fromScale(1, 1), Color = C.Teal, TextSize = 21, Value = 0, Parent = goalButton })
+	goalButton.Activated:Connect(function()
+		if goal then
+			UI.sound("Click")
+			Menus.open(goal.page)
+		end
+	end)
+end
+
+local function buildLevel()
+	local _, label = UI.pill({
+		Theme = "Level",
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.fromOffset(88, 42),
+		Color = UI.Themes.Level.face,
+		TextSize = 28,
+		ZIndex = 2,
+		Parent = root,
+	})
+	levelLabel = label
+	levelBar = UI.bar({ Theme = "Level", Position = UDim2.fromOffset(94, 15), Size = UDim2.fromOffset(200, 28), TextSize = 19, Value = 0, Parent = root })
+	rankLabel = UI.label({
+		TextSize = 24,
+		Role = "title",
+		Color = C.Yellow,
+		Align = "Left",
+		Position = UDim2.fromOffset(16, 54),
+		Size = UDim2.fromOffset(280, 28),
+		Parent = root,
+	})
+end
+
+local function showWallet(profile: any)
+	for currency, entry in wallet do
+		local value = profile[currency]
+		if value ~= entry.shown then
+			if entry.shown < 0 then
+				entry.label.Text = UI.number(value)
+			else
+				UI.countUp(entry.label, value, { from = entry.shown })
+				UI.pop(entry.label, 1.15)
+			end
+			entry.shown = value
+		end
+	end
+end
+
+local function showLevel(profile: any)
+	local level, xp = profile.account.level, profile.account.xp
+	if level ~= shownLevel then
+		levelLabel.Text = `LV {level}`
+		rankLabel.Text = Economy.rankTitle(level)
+		if shownLevel > 0 then
+			UI.pop(levelLabel, 1.3)
+		end
+		shownLevel = level
+	end
+	if level >= Economy.ACCOUNT_MAX then
+		levelBar.set(1)
+		levelBar.label.Text = "MAX LEVEL"
+	else
+		local need = Economy.accountNeed(level)
+		levelBar.set(xp / need, 0.4)
+		levelBar.label.Text = `{UI.number(xp)} / {UI.number(need)} XP`
+	end
+end
+
+-- the cheapest gun or hero that is still missing: coins first, then gems. After that the gun in your hands
+local function nextGoal(profile: any): Goal?
+	local best: Goal? = nil
+	for _, currency in { "coins", "gems" } :: { "coins" | "gems" } do
+		for _, shelf in
+			{ { page = "Weapons", list = Weapons.guns :: any, owned = profile.guns }, { page = "Heroes", list = Weapons.heroes, owned = profile.heroes } }
+		do
+			for _, item in shelf.list do
+				local price = item[currency]
+				if price > 0 and not shelf.owned[item.id] and (not best or price < best.price) then
+					best = { title = item.title, page = shelf.page, currency = currency :: any, price = price }
+				end
+			end
+		end
+		if best then
+			return best
+		end
+	end
+	local level = profile.guns[profile.gun] or 1
+	if level < Weapons.GUN_LEVELS then
+		return { title = `{Weapons.gunById[profile.gun].title} LV {level + 1}`, page = "Weapons", currency = "coins", price = Weapons.gunUpgradeCost(level) }
+	end
+	return nil
+end
+
+local function showGoal(profile: any)
+	goal = nextGoal(profile)
+	local g = goal
+	goalButton.Visible = g ~= nil
+	if g then
+		local have = profile[g.currency]
+		goalBar.set(have / g.price, 0.4)
+		goalBar.color(if have >= g.price then C.Orange elseif g.currency == "gems" then C.Pink else C.Teal)
+		goalBar.label.Text = if have >= g.price
+			then `GET {g.title} NOW!`
+			else `NEXT: {g.title} {UI.number(have)}/{UI.number(g.price)}{if g.currency == "gems" then " GEMS" else ""}`
+	end
+end
+
+-- MENU BUTTONS ------------------------------------------------------------------------------------------------------
+
+local firstOfColumn: TextButton? = nil
+local badges: { [string]: (string?) -> () } = {}
+
+local function buildColumn()
+	local column = UI.new("Frame", {
+		Name = "Column",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 14, 0.5, 38),
+		Size = UDim2.fromOffset(62 + COLUMN_STEP.X, 62 + COLUMN_STEP.Y * (#COLUMN / 2 - 1)),
+		BackgroundTransparency = 1,
+		Parent = root,
+	})
+	for i, entry in COLUMN do
+		local button = UI.iconButton({
+			Name = entry.page,
+			Icon = entry.icon,
+			Text = string.upper(entry.page),
+			Theme = entry.page,
+			Variant = "face",
+			Position = UDim2.fromOffset((i - 1) % 2 * COLUMN_STEP.X, (i - 1) // 2 * COLUMN_STEP.Y),
+			Size = UDim2.fromOffset(62, 62),
+			OnClick = function()
+				Menus.open(entry.page)
+			end,
+			Parent = column,
+		})
+		firstOfColumn = firstOfColumn or button
+		if table.find(BADGED, entry.page) then
+			badges[entry.page] = UI.badge(button)
+		end
+	end
+end
+
+local function showBadges()
+	for name, set in badges do
+		local count = Menus.ready(name)
+		set(if count == 0 then nil elseif name == "Rewards" then "!" else tostring(count))
+	end
+end
+
+-- PLAY AND PLAY WITH FRIENDS ----------------------------------------------------------------------------------------
+
+type Friends = { panel: Frame, invite: TextButton, ok: TextButton }
+
+local GUIDE_RANGE = 24 -- walk this far from every pad and the card is gone
+local BOTTOM = UDim2.new(0.5, 0, 1, -18)
+local buttons: Frame
+local play: TextButton
+local playLabel: TextLabel
+local friends: TextButton
+local friendsLabel: TextLabel
+local guide: Friends
+local guiding = false
+
+-- the pad button that does the same, shown on its corner
+local function padKey(parent: Instance, action: string)
+	local key = UI.new("Frame", {
+		Name = "Key",
+		AnchorPoint = CENTER,
+		Position = UDim2.new(1, -6, 0, 4),
+		Size = UDim2.fromOffset(34, 32),
+		BackgroundColor3 = C.White,
+		ZIndex = 8,
+		Parent = parent,
+	}, { UI.new("UICorner", { CornerRadius = UDim.new(0, 6) }), UI.stroke(3) })
+	local label = UI.label({ TextSize = 20, Dark = true, Fit = false, Parent = key })
+	Input.onMode(function(mode)
+		key.Visible = mode == "Gamepad"
+		if key.Visible then
+			label.Text = Input.glyph(action)
+			key.Size = UDim2.fromOffset(math.max(34, UI.textWidth(label.Text, 20) + 16), 32)
+		end
+	end)
+end
+
+local function pressPlay()
+	Menus.act({ button = play, label = playLabel, name = "PlaySolo", quiet = true, quick = true })
+end
+
+-- the button that was selected is gone, a controller goes on with this one
+local function refocus(button: TextButton)
+	if GuiService.SelectedObject then
+		GuiService.SelectedObject = button
+	end
+end
+
+local function showInvite()
+	guide.invite.Visible = false
+	task.spawn(function()
+		guide.invite.Visible = PlayPage.canInvite()
+	end)
+end
+
+local function pressFriends()
+	Menus.act({
+		button = friends,
+		label = friendsLabel,
+		name = "FindPad",
+		quiet = true,
+		quick = true,
+		done = function()
+			guiding = true
+			guide.panel.Visible = true
+			refocus(guide.ok)
+			showInvite()
+			UI.sound("Open")
+			UI.popIn(guide.panel, 0.7)
+		end,
+	})
+end
+
+local function closeGuide()
+	guiding = false
+	UI.sound("Close")
+end
+
+local function buildPlay()
+	buttons = UI.new("Frame", {
+		Name = "PlayButtons",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = BOTTOM,
+		Size = UDim2.fromOffset(606, 96),
+		BackgroundTransparency = 1,
+		Parent = root,
+	})
+	play, playLabel = UI.button({
+		Name = "Play",
+		Text = "PLAY",
+		Variant = "yellow",
+		TextSize = 62,
+		Size = UDim2.fromOffset(280, 96),
+		OnClick = pressPlay,
+		Parent = buttons,
+	})
+	padKey(play, "Ult") -- Y
+	friends, friendsLabel = UI.button({
+		Name = "Friends",
+		Text = "PLAY WITH FRIENDS",
+		Variant = "pink",
+		TextSize = 40,
+		Position = UDim2.fromOffset(296, 0),
+		Size = UDim2.fromOffset(310, 96),
+		OnClick = pressFriends,
+		Parent = buttons,
+	})
+	padKey(friends, "Smart") -- X
+end
+
+local function buildGuide()
+	local panel = UI.panel({
+		Name = "Friends",
+		Theme = "Heroes", -- pink like the pads
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = BOTTOM,
+		Size = UDim2.fromOffset(600, 150),
+		Visible = false,
+		Parent = root,
+	})
+	UI.label({
+		Text = "STEP ON THE PINK PAD WITH A FRIEND!",
+		TextSize = 34,
+		Role = "title",
+		Position = UDim2.fromOffset(20, 14),
+		Size = UDim2.fromOffset(560, 48),
+		Parent = panel,
+	})
+	local invite = UI.button({
+		Text = "INVITE",
+		Variant = "teal",
+		TextSize = 36,
+		Position = UDim2.fromOffset(20, 76),
+		Size = UDim2.fromOffset(272, 60),
+		OnClick = function()
+			task.spawn(PlayPage.invite)
+		end,
+		Parent = panel,
+	})
+	local ok = UI.button({
+		Text = "OK",
+		Variant = "plain",
+		TextSize = 36,
+		Sound = "Close",
+		Position = UDim2.fromOffset(308, 76),
+		Size = UDim2.fromOffset(272, 60),
+		OnClick = function()
+			guiding = false
+		end,
+		Parent = panel,
+	})
+	padKey(ok, "Close")
+	guide = { panel = panel, invite = invite, ok = ok }
+end
+
+local function nearPads(): boolean
+	local character = player.Character
+	local body = character and character:FindFirstChild("HumanoidRootPart")
+	if not body or not body:IsA("BasePart") then
+		return false
+	end
+	for _, at in HubLayout.pads do
+		if Vector2.new(body.Position.X - at.x, body.Position.Z - at.z).Magnitude < GUIDE_RANGE then
+			return true
+		end
+	end
+	return false
+end
+
+-- THE COUNTDOWN TO A FLIGHT -----------------------------------------------------------------------------------------
+
+type Trip = { panel: Frame, title: TextLabel, line: TextLabel, planets: TextButton, stay: TextButton, stayLabel: TextLabel }
+
+local trip: Trip
+local flyAt: number? = nil -- server time of the start
+local shownCount: number? = nil
+
+local function stayHere()
+	task.spawn(function()
+		local ok, message = Menus.invoke("PlayStop")
+		if not ok then
+			UI.toast(message, "bad")
+		end
+	end)
+end
+
+local function pickPlanet()
+	Menus.open("Play") -- an open menu calls the flight off, see tick()
+end
+
+local function buildTrip()
+	local panel = UI.panel({
+		Name = "Flight",
+		Theme = "Play",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = BOTTOM,
+		Size = UDim2.fromOffset(600, 196),
+		Visible = false,
+		Parent = root,
+	})
+	local planets = UI.button({
+		Text = "PLANETS",
+		Variant = "teal",
+		TextSize = 34,
+		Position = UDim2.fromOffset(20, 122),
+		Size = UDim2.fromOffset(272, 60),
+		OnClick = pickPlanet,
+		Parent = panel,
+	})
+	padKey(planets, "Ult") -- Y
+	local stay, stayLabel = UI.button({
+		Variant = "red",
+		TextSize = 36,
+		Position = UDim2.fromOffset(308, 122),
+		Size = UDim2.fromOffset(272, 60),
+		OnClick = stayHere,
+		Parent = panel,
+	})
+	padKey(stay, "Close")
+	trip = {
+		panel = panel,
+		title = UI.label({ TextSize = 64, Role = "title", Position = UDim2.fromOffset(20, 8), Size = UDim2.fromOffset(560, 70), Parent = panel }),
+		line = UI.label({
+			TextSize = 24,
+			Role = "title",
+			Tone = "strong",
+			Position = UDim2.fromOffset(20, 80),
+			Size = UDim2.fromOffset(560, 32),
+			Parent = panel,
+		}),
+		planets = planets,
+		stay = stay,
+		stayLabel = stayLabel,
+	}
+end
+
+local function showCount()
+	local at = flyAt
+	local left = if at then math.max(math.ceil(at - Menus.now()), 0) else nil
+	if left == shownCount then
+		return
+	end
+	shownCount = left
+	Bus.fire("FlyCount", left)
+	if left then
+		trip.title.Text = if left > 0 then `FLYING IN {left}` else "HERE WE GO!"
+		trip.planets.Visible = left > 0
+		trip.stay.Visible = left > 0
+		if left > 0 then
+			UI.sound("Tick")
+		end
+	end
+end
+
+local function tripLines()
+	local level, walking = player:GetAttribute("FlyLevel"), player:GetAttribute("FlyPortal") == true
+	local planet = Worlds.level(if typeof(level) == "number" then level else 1).title
+	trip.line.Text = if walking then `{planet}  -  WALK OUT TO CANCEL` else planet
+	trip.stayLabel.Text = if walking then "LEAVE" else "CANCEL"
+end
+
+-- SERVER BOOST ------------------------------------------------------------------------------------------------------
+
+local boost: Frame
+local boostLabel: TextLabel
+
+local function buildBoost()
+	boost, boostLabel = UI.pill({
+		Name = "Boost",
+		Icon = "coin",
+		Color = C.Orange,
+		TextSize = 24,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 8),
+		Size = UDim2.fromOffset(220, 40),
+		Visible = false,
+		Parent = root,
+	})
+end
+
+local function showBoost()
+	local ends = workspace:GetAttribute("BoostUntil")
+	local left = if typeof(ends) == "number" then ends - Menus.now() else 0
+	boost.Visible = left > 0
+	if left > 0 then
+		boostLabel.Text = `2X COINS {UI.time(left)}`
+	end
+end
+
+-- STARTER OFFER -----------------------------------------------------------------------------------------------------
+
+local offer: Frame? = nil
+
+-- after the first run, for new players who can still use the gun in it
+local function offerFits(profile: any): boolean
+	return not profile.starterPack
+		and profile.stats.runs > 0
+		and profile.account.level <= OFFER_MAX_LEVEL
+		and not profile.guns.GunScatter
+		and Menus.onSale("STARTER_PACK")
+end
+
+local function buildOffer(profile: any): Frame
+	local product = Economy.PRODUCTS.STARTER_PACK
+	local card = UI.panel({
+		Name = "Offer",
+		Color = UI.shade(C.Orange, 0.8),
+		Texture = true,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -16, 0, 112),
+		Size = UDim2.fromOffset(286, 190),
+		Parent = root,
+	})
+	UI.label({ Text = product.title, TextSize = 30, Role = "title", Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(266, 34), Parent = card })
+	UI.rays(card, C.White, 110, { Position = UDim2.fromOffset(62, 78), ImageTransparency = 0.5 })
+	UI.viewport({ Model = "GunScatter", Position = UDim2.fromOffset(12, 34), Size = UDim2.fromOffset(100, 88), Parent = card })
+	Menus.rewardRow(card, Economy.scaled(product.reward :: Economy.Reward, profile.unlocked), 22, {
+		Vertical = true,
+		Position = UDim2.fromOffset(116, 40),
+		Size = UDim2.fromOffset(162, 90),
+	})
+	local button, label
+	button, label = UI.button({
+		Variant = "teal",
+		TextSize = 28,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 1, -16),
+		Size = UDim2.fromOffset(200, 48),
+		OnClick = function()
+			Menus.buy(button, label, "STARTER_PACK")
+		end,
+		Parent = card,
+	})
+	Menus.price("STARTER_PACK", function(text: string)
+		label.Text = `GET IT  {text}`
+	end)
+	UI.popIn(card)
+	return card
+end
+
+local function showOffer(profile: any)
+	local fits = offerFits(profile)
+	if fits and not offer then
+		offer = buildOffer(profile)
+	elseif not fits and offer then
+		offer:Destroy()
+		offer = nil
+	end
+end
+
+-- PARTY PAD ---------------------------------------------------------------------------------------------------------
+
+type PadBar = {
+	panel: Frame,
+	clock: TextLabel,
+	title: TextLabel,
+	line: TextLabel,
+	left: TextButton,
+	right: TextButton,
+	start: TextButton,
+	startLabel: TextLabel,
+	leave: TextButton,
+	leaveLabel: TextLabel,
+	invite: TextButton,
+	solo: TextButton,
+}
+local bar: PadBar
+local pad: Instance? = nil
+local wanted: number? = nil -- the planet the leader is tapping towards
+local taps = 0
+
+local function number(on: Instance, name: string): number
+	local value = on:GetAttribute(name)
+	return if typeof(value) == "number" then value else 0
+end
+
+local function isLeader(): boolean
+	return pad ~= nil and pad:GetAttribute("Leader") == player.UserId
+end
+
+local function startPad()
+	Menus.act({ button = bar.start, label = bar.startLabel, name = "PadStart", quiet = true, quick = true })
+end
+
+local function leavePad()
+	Menus.act({ button = bar.leave, label = bar.leaveLabel, name = "PadLeave", quiet = true, quick = true })
+end
+
+local function listed(on: Instance, name: string): { string }
+	local csv = on:GetAttribute(name)
+	return if typeof(csv) == "string" and csv ~= "" then string.split(csv, ",") else {}
+end
+
+-- the two lines of the bar: where it goes, and what that means for you
+local function padWords(on: Instance, index: number, alone: boolean): (string, string)
+	if alone then
+		return "WAITING FOR FRIENDS", "THE FLIGHT NEEDS 2 PLAYERS"
+	end
+	local planet = Worlds.level(index).title
+	local boss = Players:GetPlayerByUserId(number(on, "Leader"))
+	local name = if boss then string.upper(boss.DisplayName) else "THE LEADER"
+	local guests = listed(on, "Guests")
+	if table.find(guests, tostring(player.UserId)) then
+		return `{name} TAKES YOU TO {planet}`, "YOU GET HELPER POWER!"
+	end
+	local line = if index == number(on, "Best")
+		then "BEST FOR EVERYONE"
+		elseif isLeader() then if #guests > 0 then "NEW FRIENDS GET HELPER POWER" else "PICK A PLANET"
+		else `{name} PICKS THE PLANET`
+	return `{index}  {planet}`, line
+end
+
+-- one thing at a time: the flight, the pad under your feet, how pads work, or the two buttons
+local function showBottom()
+	trip.panel.Visible = flyAt ~= nil
+	bar.panel.Visible = flyAt == nil and pad ~= nil
+	guide.panel.Visible = flyAt == nil and pad == nil and guiding
+	buttons.Visible = flyAt == nil and pad == nil and not guiding
+end
+
+local function onFlight()
+	local at = player:GetAttribute("FlyAt")
+	local before = flyAt
+	flyAt = if typeof(at) == "number" then at else nil
+	if flyAt then
+		guiding = false
+		tripLines()
+		if not before then
+			Bus.fire("PlayPressed")
+			UI.popIn(trip.panel, 0.7)
+			trip.panel.Visible = true
+			refocus(trip.stay)
+		end
+	elseif before and player:GetAttribute("RunId") == nil then
+		UI.sound("Close")
+	end
+	showCount()
+	showBottom()
+end
+
+local function showPad()
+	local on = pad
+	if not on then
+		return
+	end
+	local alone = #listed(on, "Players") < MIN_PARTY
+	local leads = isLeader() and not alone
+	local index = math.max(wanted or number(on, "Level"), 1)
+	bar.title.Text, bar.line.Text = padWords(on, index, alone)
+	bar.left.Visible = leads
+	bar.right.Visible = leads
+	bar.start.Visible = leads
+	bar.leave.Visible = not alone
+	bar.invite.Visible = alone
+	bar.solo.Visible = alone
+	bar.leave.Position = UDim2.fromOffset(if leads then 20 else 200, 104)
+	if State.profile then
+		UI.setEnabled(bar.left, index > 1)
+		UI.setEnabled(bar.right, index < Planets.open(State.profile))
+	end
+end
+
+local function turnLevel(by: number)
+	local on, profile = pad, State.profile
+	if not on or not profile or not isLeader() then
+		return
+	end
+	local now = math.max(wanted or number(on, "Level"), 1)
+	local target = math.clamp(now + by, 1, Planets.open(profile))
+	if target == now then
+		return
+	end
+	wanted = target
+	taps += 1
+	local mine = taps
+	showPad()
+	task.delay(LEVEL_DELAY, function()
+		if mine ~= taps or pad ~= on then
+			return
+		end
+		local ok, message = Menus.invoke("PadLevel", { level = target })
+		if not ok then
+			UI.toast(message, "bad")
+		end
+		if mine == taps then
+			wanted = nil
+			showPad()
+		end
+	end)
+end
+
+local function buildPadBar()
+	local panel = UI.panel({
+		Name = "PadBar",
+		Theme = "Heroes", -- pink like the pad
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -18),
+		Size = UDim2.fromOffset(600, 172),
+		Visible = false,
+		Parent = root,
+	})
+	local _, clock = UI.pill({
+		AnchorPoint = CENTER,
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromOffset(190, 42),
+		Color = C.Orange,
+		TextSize = 28,
+		ZIndex = 5,
+		Parent = panel,
+	})
+	local function arrow(text: string, x: number, by: number): TextButton
+		return (
+			UI.button({
+				Name = text,
+				Text = text,
+				Variant = "plain",
+				TextSize = 40,
+				Position = UDim2.fromOffset(x, 32),
+				Size = UDim2.fromOffset(62, 62),
+				OnClick = function()
+					turnLevel(by)
+				end,
+				Parent = panel,
+			})
+		)
+	end
+	local start, startLabel = UI.button({
+		Text = "GO!",
+		TextSize = 38,
+		Position = UDim2.fromOffset(236, 104),
+		Size = UDim2.fromOffset(344, 56),
+		OnClick = startPad,
+		Parent = panel,
+	})
+	local leave, leaveLabel = UI.button({
+		Text = "LEAVE",
+		Variant = "orange",
+		TextSize = 32,
+		Position = UDim2.fromOffset(20, 104),
+		Size = UDim2.fromOffset(200, 56),
+		OnClick = leavePad,
+		Parent = panel,
+	})
+	local invite = UI.button({
+		Text = "INVITE",
+		Variant = "teal",
+		TextSize = 36,
+		Position = UDim2.fromOffset(20, 104),
+		Size = UDim2.fromOffset(272, 56),
+		OnClick = function()
+			task.spawn(PlayPage.invite)
+		end,
+		Parent = panel,
+	})
+	local solo = UI.button({
+		Text = "PLAY SOLO",
+		TextSize = 36,
+		Position = UDim2.fromOffset(308, 104),
+		Size = UDim2.fromOffset(272, 56),
+		OnClick = pressPlay,
+		Parent = panel,
+	})
+	bar = {
+		panel = panel,
+		clock = clock,
+		title = UI.label({ TextSize = 36, Role = "title", Position = UDim2.fromOffset(92, 28), Size = UDim2.fromOffset(416, 42), Parent = panel }),
+		line = UI.label({ TextSize = 18, Tone = "soft", Position = UDim2.fromOffset(92, 70), Size = UDim2.fromOffset(416, 24), Parent = panel }),
+		left = arrow("<", 20, -1),
+		right = arrow(">", 518, 1),
+		start = start,
+		startLabel = startLabel,
+		leave = leave,
+		leaveLabel = leaveLabel,
+		invite = invite,
+		solo = solo,
+	}
+end
+
+local function findPad(folder: Instance): Instance?
+	local me = tostring(player.UserId)
+	for _, model in folder:GetChildren() do
+		local ids = model:GetAttribute("Players")
+		if typeof(ids) == "string" and table.find(string.split(ids, ","), me) then
+			return model
+		end
+	end
+	return nil
+end
+
+local function onPads(folder: Instance)
+	local found = findPad(folder)
+	if found ~= pad then
+		pad = found
+		wanted = nil
+		taps += 1
+		if found then
+			guiding = false
+			UI.popIn(bar.panel, 0.7)
+			UI.sound("Open")
+		end
+	end
+	showPad()
+	showBottom()
+end
+
+local function watchPads()
+	local folder = workspace:WaitForChild("Hub"):WaitForChild("Pads")
+	local function watch(model: Instance)
+		model.AttributeChanged:Connect(function()
+			onPads(folder)
+		end)
+	end
+	folder.ChildAdded:Connect(watch)
+	for _, model in folder:GetChildren() do
+		watch(model)
+	end
+	onPads(folder)
+end
+
+local function showClock()
+	local on = pad
+	if on then
+		local ends = number(on, "EndsAt")
+		local left = math.max(math.ceil(ends - Menus.now()), 0)
+		bar.clock.Text = if ends == 0 then `{#listed(on, "Players")} / {GameConfig.MaxParty}` elseif left > 0 then `STARTS IN {left}` else "HERE WE GO!"
+	end
+end
+
+-- CONTROLLER --------------------------------------------------------------------------------------------------------
+
+local pads: InputContext
+
+local function buildPadKeys()
+	pads = UI.new("InputContext", { Name = "Hub", Priority = 1500, Sink = false, Enabled = false })
+	local K = Enum.KeyCode
+	for key, fn in
+		{
+			[K.ButtonY] = function()
+				if flyAt then
+					pickPlanet()
+				elseif not pad or bar.solo.Visible then
+					pressPlay()
+				elseif isLeader() then
+					startPad()
+				end
+			end,
+			[K.ButtonX] = function()
+				if buttons.Visible then
+					pressFriends()
+				end
+			end,
+			[K.ButtonL1] = function()
+				GuiService.SelectedObject = firstOfColumn
+			end,
+			[K.ButtonB] = function()
+				if GuiService.SelectedObject then
+					GuiService.SelectedObject = nil
+				elseif flyAt then
+					stayHere()
+				elseif pad then
+					leavePad()
+				elseif guiding then
+					closeGuide()
+				end
+			end,
+			[K.DPadLeft] = function()
+				if not GuiService.SelectedObject then
+					turnLevel(-1)
+				end
+			end,
+			[K.DPadRight] = function()
+				if not GuiService.SelectedObject then
+					turnLevel(1)
+				end
+			end,
+		} :: { [Enum.KeyCode]: () -> () }
+	do
+		local action = UI.new("InputAction", { Name = key.Name, Type = Enum.InputActionType.Bool, Parent = pads }, {
+			UI.new("InputBinding", { KeyCode = key }),
+		})
+		action.Pressed:Connect(function()
+			-- the press that closed a menu must not do a second thing here
+			if root.Visible and not Menus.isOpen() and os.clock() - menuSeen > TICK * 2 then
+				fn()
+			end
+		end)
+	end
+	pads.Parent = ReplicatedStorage
+end
+
+-- LIFE --------------------------------------------------------------------------------------------------------------
+
+local function show()
+	-- behind an open menu only the blurred hub is left
+	local visible = State.run == nil and player:GetAttribute("RunId") == nil and not Menus.isOpen()
+	if root.Visible ~= visible then
+		root.Visible = visible
+		pads.Enabled = visible
+	end
+end
+
+local function onProfile(profile: any)
+	showWallet(profile)
+	showLevel(profile)
+	showGoal(profile)
+	showOffer(profile)
+	showBadges()
+	showPad()
+end
+
+local function tick()
+	show()
+	local reading = Menus.isOpen()
+	if reading then
+		if not wasReading and flyAt then
+			stayHere() -- nobody is sent off while they look at a menu
+		end
+		menuSeen = os.clock()
+	end
+	wasReading = reading
+	if root.Visible then
+		if guiding and not nearPads() then
+			guiding = false
+		end
+		showCount()
+		showBottom()
+		showClock()
+		showBoost()
+	end
+end
+
+function HubHud.init()
+	root = UI.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = UI.root("HubHud", 9) })
+	buildWallet()
+	buildLevel()
+	buildColumn()
+	buildPlay()
+	buildGuide()
+	buildTrip()
+	buildBoost()
+	buildPadBar()
+	buildPadKeys()
+	show()
+	Bus.on("Profile", onProfile)
+	if State.profile then
+		onProfile(State.profile)
+	end
+	Bus.on("RunStart", show)
+	Bus.on("MenuShown", show)
+	for _, name in { "FlyAt", "FlyLevel", "FlyPortal" } do
+		player:GetAttributeChangedSignal(name):Connect(onFlight)
+	end
+	onFlight()
+	player:GetAttributeChangedSignal("RunId"):Connect(show)
+	task.spawn(watchPads)
+	task.spawn(function()
+		while true do
+			tick()
+			task.wait(TICK)
+		end
+	end)
+end
+
+return HubHud

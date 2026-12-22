@@ -1,0 +1,6 @@
+== loot, rebaked 2
+KIT packed 18 models, 0.9 MB (upload limit 20)
+loot: 18 models, OK
+KIT HOLE loot/LootPotion: game view 0.2% Body near (-0.1, 0.8, 1.0) seen from yaw 180
+KIT loot: 17 models without holes
+loot.jpg 18 models (1920, 1200)

@@ -1,0 +1,16 @@
+# Built by `rojo build` / `rojo sourcemap`
+/build/
+sourcemap.json
+
+# Studio lock files
+*.rbxl.lock
+*.rbxlx.lock
+
+# Blender build output: previews and per-model work files (the packed .glb, .json and sheets stay)
+/assets/blender/out/*/
+/assets/blender/out/.slots/
+__pycache__/
+
+# Scratch output from the model build scripts
+/assets/blender/out/*.npy
+*.log

@@ -1,0 +1,5 @@
+== candy_env, rebaked 6
+KIT packed 14 models, 1.0 MB (upload limit 20)
+candy_env: 14 models, OK
+KIT candy_env: 14 models without holes
+candy_env.jpg 14 models (1920, 960)

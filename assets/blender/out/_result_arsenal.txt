@@ -1,0 +1,6 @@
+== arsenal, rebaked 14
+KIT packed 18 models, 1.4 MB (upload limit 20)
+arsenal: 18 models, OK
+KIT HOLE arsenal/GunFrostray: game view 0.6% Body near (0.0, 1.0, 1.6) seen from yaw 45
+KIT arsenal: 17 models without holes
+arsenal.jpg 18 models (1920, 1200)

@@ -1,0 +1,320 @@
+--!strict
+-- Every tunable number that is not a list of monsters, weapons or levels.
+-- Server and client both read it, so they can't drift apart.
+
+local GameConfig = {
+	GameName = "THE FLOOR IS MONSTERS!",
+	DataStoreName = "FloorIsMonsters_v1",
+	AdminIds = {} :: { number }, -- group owners and Studio are admins without being listed
+	MaxParty = 4,
+
+	-- Movement, for the hub and for runs
+	Player = {
+		WalkSpeed = 25,
+		JumpHeight = 10,
+		AirJumps = 1,
+		AirJumpSpeed = 58,
+		Gravity = 165,
+		DashSpeed = 95,
+		DashTime = 0.17,
+		DashCooldown = 1.6,
+		SlamSpeed = 170,
+		SlamMinHeight = 5, -- studs above the floor before the button turns from DASH into SLAM
+		SlamCooldown = 1.2,
+		MaxHp = 100,
+		HurtCooldown = 0.75, -- seconds of safety after a hit
+		HighGround = 1.25, -- damage multiplier while standing 6+ studs up
+		HighGroundHeight = 6,
+		Magnet = 13,
+		ReviveTime = 3, -- a teammate standing close
+		ReviveRange = 9,
+	},
+
+	Camera = {
+		Pitch = 57, -- degrees down
+		Distance = 74,
+		Fov = 40,
+		Lead = 5, -- looks a little ahead of the way you move
+		Smooth = 9,
+		HubPitch = 38,
+		HubDistance = 52,
+	},
+
+	Arena = {
+		Tiles = 8, -- 8 x 8 tiles of 32 studs
+		TileSize = 32,
+		Spacing = 1500, -- between two arenas on the X axis
+		OriginZ = 6000,
+		OriginY = 200,
+	},
+
+	-- Platforms hold you for a moment, then they sink. That is the whole game.
+	Platform = {
+		HoldTime = 4.5, -- after the first touch
+		SurgeHoldTime = 3.2,
+		CrumbleHoldTime = 1.6,
+		TowerHoldTime = 8,
+		SinkTime = 0.55,
+		DownTime = 5,
+		RiseTime = 0.8,
+		BounceSpeed = 105,
+		CannonSpeed = 120,
+		MoverTime = 7, -- seconds for one full trip there and back
+		SlabHoldTime = 6, -- big slabs
+		LiftTime = 8, -- seconds up and down again
+		OrbitSpeed = 9, -- studs per second on the circle
+	},
+
+	Run = {
+		TickRate = 20, -- server enemy steps per second
+		SnapshotRate = 10,
+		MaxEnemies = 130,
+		MaxEnemiesSurge = 170,
+		Length = 240, -- seconds until the final monster arrives
+		FirstRunLength = 130, -- level 1-1 for a brand new player
+		SurgeEvery = 60,
+		SurgeWarning = 3.5,
+		SurgeTime = 15,
+		SurgeSpawn = 2.6, -- spawn rate multiplier
+		SpawnRing = { 58, 78 }, -- studs from a player, just off screen
+		EliteTimes = { 75, 165 },
+		DamageScale = { 0.45, 0.6, 0.75, 0.85 }, -- damage taken: first run ever, then levels 1, 2 and 3. Later levels hit in full
+		HpPerMinute = 0.42,
+		HpPerExtraPlayer = 0.35, -- elites and bosses only
+		SpawnPerExtraPlayer = 0.55,
+		CardTime = 14, -- seconds to choose before one is picked for you
+		CardGap = 7, -- seconds of fighting between two card breaks. Levels earned meanwhile are picked in one go
+		CardCount = 3,
+		MaxAbilities = 5,
+		MaxPassives = 5,
+		MaxCardLevel = 5,
+		Rerolls = 1,
+		FreeRevives = 1,
+		UltKills = 45, -- kills to fill the ultimate
+	},
+
+	-- Hordes with a mind of their own (server/Lairs): asleep around a chest, marching past, or running off with the coins
+	Lairs = {
+		Dens = 2, -- at the same time, planet 1 has one
+		FirstDen = 12, -- run clock
+		DenGap = 6,
+		DenEvery = 28, -- seconds after one was beaten
+		DenSize = { 8, 16 },
+		DenHp = 1.3,
+		DenRadius = 9,
+		WakeNear = 13, -- studs from a sleeper
+		WakeTime = 0.6,
+		AngrySpeed = 1.2,
+		Away = 48, -- never appears closer than this to a player
+		Apart = 60,
+		PatrolFrom = 2, -- planet
+		FirstPatrol = 35,
+		PatrolEvery = 45,
+		PatrolSize = { 8, 14 },
+		PatrolSpeed = 9,
+		PatrolSees = 17,
+		ThiefFrom = 2,
+		ThiefTimes = { 0.35, 0.72 }, -- part of the run
+		ThiefTime = 18,
+		ThiefAt = 30,
+		ThiefSpeed = 21, -- you walk 25
+		ThiefHp = 6,
+		Coins = { den = 14, patrol = 6, thief = 25 } :: { [string]: number },
+	},
+
+	-- Monsters pile up against platforms and climb to you (server/Climb). Pairs = first planet, last planet.
+	Climb = {
+		StartDelay = { 2.6, 2.0 }, -- seconds you stay up before a pile starts
+		LayersPerSecond = { 0.85, 2.1 }, -- how fast a pile grows, more with a big crowd
+		Speed = { 6.5, 11 }, -- studs per second up the pile. Elites 0.45 of it, tanks 0.7
+		Share = { 0.6, 0.85 }, -- part of the crowd that becomes the pile, the others go up over it
+		MaxPile = { 40, 120 }, -- monsters in one pile
+		SpillGap = { 0.8, 0.25 }, -- seconds between two monsters coming over the edge
+		Curve = 0.7, -- below 1: gets harder early on
+		Range = 48, -- monsters this close join
+		SecondMound = 80, -- a crowd this big builds on two sides
+		TopSpace = 14, -- square studs of platform per monster up there
+		Layer = 1.9, -- height one monster adds
+		Width = 2.7, -- room along the wall and away from it
+		Depth = 2.3,
+		Reach = 2.4, -- the last bit it pulls itself up
+		VaultTime = 0.45,
+		Forget = 0.9, -- seconds in the air before the pile falls apart
+		Grip = 26, -- a harder push than this throws climbers off
+		FallDamage = 0.35, -- part of its health for ten studs, never kills
+		Setback = 0.35, -- layers a pile loses for every monster that falls because one below it died
+		Stun = 0.7, -- seconds on its back
+	},
+
+	-- Staying on one high spot heats it up, from 0 to 1 (server/Camp). At 0 nothing changes.
+	Camp = {
+		Radius = 13, -- studs that still count as the same spot
+		Height = 4, -- studs above the floor
+		Grace = 3.5, -- seconds before it starts
+		Full = 9, -- seconds until it is as bad as it gets
+		Cool = 2.5, -- seconds forgotten per second on the floor
+		Keep = 0.35, -- part that comes along to the next spot
+		Climb = 1.6, -- piles grow and monsters climb this much faster on top, at heat 1
+		Spawn = 0.7, -- extra monsters at heat 1
+		PounceHeat = 0.4, -- from here on packs leap up
+		PounceEvery = 2.6, -- seconds
+		PouncePack = { 2, 5 },
+		PounceRange = 46,
+		PounceTime = 0.95, -- seconds in the air, its circle shows where it lands
+		PounceRadius = 3.6,
+		AmbushRing = { 13, 19 }, -- studs around the tower, when nobody is left to leap
+	},
+
+	-- Kills fill a meter with five tiers (server/Rampage). Over the top of the last one: OVERDRIVE.
+	Rampage = {
+		Names = { "HOT", "WILD", "RAMPAGE", "UNSTOPPABLE", "MONSTROUS" },
+		Need = { 14, 28, 46, 66, 88, 110 }, -- points for tier 1 to 5, the last one for overdrive
+		Points = { regular = 1, elite = 10, boss = 25 } :: { [string]: number },
+		GoldenPoints = 30,
+		MaxPerTick = 12, -- one ultimate into a crowd is not a whole overdrive
+		Pause = 2.2, -- seconds without a kill before it drains
+		Drain = 0.35, -- tiers per second
+		HitCost = 0.6, -- part of a tier that a hit takes away
+		CampLoss = 0.7, -- kills are worth this much less at full camp heat
+		-- multiplies the player's numbers, one entry per tier. The sixth is overdrive
+		Bonus = {
+			{ fireRate = 1.06, damage = 1.04, speed = 1.03, magnet = 1.15 },
+			{ fireRate = 1.12, damage = 1.08, speed = 1.06, magnet = 1.3 },
+			{ fireRate = 1.18, damage = 1.12, speed = 1.09, magnet = 1.5 },
+			{ fireRate = 1.25, damage = 1.17, speed = 1.12, magnet = 1.75 },
+			{ fireRate = 1.32, damage = 1.22, speed = 1.15, magnet = 2 },
+			{ fireRate = 2, damage = 1.25, speed = 1.2, magnet = 2.5 },
+		} :: { { [string]: number } },
+		OverdriveTime = 8,
+		DashCooldown = 0.2, -- in overdrive. It is as long as the dash itself, so one follows the other
+		After = 2, -- the tier that is left when it is over
+		HoldCards = 12, -- a card break waits this long for the end of an overdrive
+		SendEvery = 0.2,
+	},
+
+	-- Explosions and lightning that start from kills (server/Legends)
+	Chain = {
+		Every = 0.1, -- seconds between two links, so the eye can follow
+		Booms = 5, -- per player and beat
+		Bolts = 3,
+		Queue = 24, -- waiting links per player, more are dropped
+		BoomRadius = 8,
+		BoomDamage = 1.1, -- in seconds of shooting
+		BoomPush = 30,
+		OverdriveDepth = 3, -- links after the first kill
+		BigShare = 0.3, -- elites and bosses take this part of it
+	},
+
+	-- Many monsters beaten by one player at nearly the same time
+	Massacre = {
+		Kills = 45,
+		Window = 1.5, -- seconds
+		Count = 0.4, -- goes on counting this long before it is announced
+		Every = 45, -- seconds between two of one player
+		Coins = 0.4, -- per monster
+		MaxCoins = 30,
+		Xp = 0.4, -- per monster
+		Points = 20, -- for the meter
+	},
+
+	-- One monster of gold a run (server/Golden)
+	Golden = {
+		When = { 0.3, 0.7 }, -- part of the run
+		Hp = 10, -- times a chaser of this planet
+		HpPerExtraPlayer = 0.5,
+		Scale = 1.25,
+		At = 30, -- studs from a player
+		Sees = 30, -- runs from players this close
+		Speed = 23, -- you walk 25
+		Tired = 0.35, -- part of its speed while it catches its breath
+		Run = 2.6, -- seconds
+		Rest = 1.1,
+		Time = 24, -- then it is gone
+		Coins = 50, -- for everybody, times the planet's coin scale
+		Gems = 5,
+	},
+
+	-- Rare cards (Weapons.legendaries) in the draft
+	Legendary = {
+		From = 3, -- the first card break that can have one
+		Chance = 0.015,
+		Pity = 0.006, -- more for every break without one
+		Sure = 18, -- at the latest
+		Most = 2, -- a run
+		StormTargets = 2,
+		StormRange = 14,
+		StormDamage = 0.6, -- seconds of shooting
+		StormDepth = 1, -- its own kills zap this often again
+		BoomEvery = 4, -- kills
+		GhostKills = 6, -- kills for one ghost
+		Ghosts = 6,
+		GhostTime = 12,
+		GhostRing = 9,
+		GhostSpin = 2.4, -- radians per second
+		GhostReach = 6,
+		GhostDamage = 0.5,
+		GhostEvery = 0.5,
+		IceRange = 9,
+		IceTime = 1.3,
+		IceKills = 6, -- per beat
+		Heal = 1, -- health per kill
+		HealMost = 5, -- per second
+		DashDamage = 1.6,
+		DashEvery = 0.6,
+		PartyTime = 4, -- more seconds of overdrive
+		PartyAfter = 3, -- and the tier that is left
+	},
+
+	-- what is left of a hit on a monster that is coming up (states Climb and Leap) at this heat. Server and client agree on it.
+	toughness = function(heat: number): number
+		return 0.75 - 0.45 * heat
+	end,
+
+	-- team experience needed for the next level
+	xpFor = function(level: number): number
+		return math.floor(2 + 5 * level + 0.45 * level * level)
+	end,
+
+	Gems = {
+		{ model = "LootGemSmall", xp = 1 },
+		{ model = "LootGemMedium", xp = 4 },
+		{ model = "LootGemLarge", xp = 12 },
+		{ model = "LootGemBoss", xp = 45 },
+	},
+
+	-- The big effects (VFX.md): seconds until the hit, and how much a device may draw
+	Effects = {
+		BossFall = 1.2, -- a beaten boss swells this long before it bursts
+		EliteFall = 0.16,
+		BossLand = 0.9, -- its shadow grows on the floor, then it lands
+		BossDrop = 70, -- studs it falls
+		Share = { 0.3, 0.5, 1 }, -- pieces of a big effect at quality 1 (weak phone), 2 (normal), 3 (everything)
+		FlashesPerSecond = 3, -- bright full screen flashes, never raise this
+		SurgeWave = 0.9, -- seconds the red wave needs across the floor
+	},
+
+	Assets = {
+		Glow = "rbxassetid://122141146976432",
+		Sparkle = "rbxassetid://109750773328189",
+		Streak = "rbxassetid://122606807464747",
+		Shockwave = "rbxassetid://80212034327408",
+		Burst = "rbxassetid://123536622292431", -- 4x4 flipbook
+		Star = "rbxassetid://87619790344467",
+		Coin = "rbxassetid://119631959961714",
+		Ring = "rbxassetid://71043366466741",
+		Flare = "rbxassetid://106048496795889",
+		Smoke = "rbxassetid://104550347092168",
+		Cloud = "rbxassetid://132980211263010",
+		Rays = "rbxassetid://84284608560962",
+		Lightning = "rbxassetid://136453031662148",
+		Splat = "rbxassetid://103730554124687", -- 4x4 flipbook
+		Heart = "rbxassetid://110100928566639",
+		-- drawn by assets/ui/vfx/make_vfx.py, still to be uploaded. Empty = the effects use plain shapes instead
+		GooRing = "rbxassetid://83154203419475", -- goo_ring.png
+		FrostStar = "rbxassetid://83079770080710", -- frost_star.png
+		SunSpikes = "rbxassetid://106937623557054", -- sun_spikes.png
+		SoftDark = "rbxassetid://131853291454797", -- soft_dark.png
+	},
+}
+
+return GameConfig

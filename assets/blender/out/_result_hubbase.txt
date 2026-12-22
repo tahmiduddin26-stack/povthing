@@ -1,0 +1,10 @@
+== hubbase, rebaked 1
+KIT packed 15 models, 2.8 MB (upload limit 20)
+hubbase: 15 models, OK
+KIT HOLE hubbase/HubAntenna: low view 0.3% Body near (0.4, 3.1, 10.2) seen from yaw 180
+KIT HOLE hubbase/HubBlimp: game view 0.2% Body near (-2.4, 11.9, 10.2) seen from yaw 0
+KIT HOLE hubbase/HubBoard: game view 0.3% Body near (-5.2, 0.2, 8.3) seen from yaw 135
+KIT HOLE hubbase/HubDropPod: game view 0.2% Body near (-1.4, -1.9, 5.2) seen from yaw 0; low view 0.3% Body near (-0.7, -2.4, 4.9) seen from yaw 90
+KIT HOLE hubbase/HubDummy: game view 0.2% Head near (-1.1, 0.1, 6.4) seen from yaw 225
+KIT hubbase: 10 models without holes
+hubbase.jpg 15 models (1920, 960)

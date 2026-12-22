@@ -1,0 +1,5 @@
+== neon_env, rebaked 9
+KIT packed 14 models, 1.1 MB (upload limit 20)
+neon_env: 14 models, OK
+KIT neon_env: 14 models without holes
+neon_env.jpg 14 models (1920, 960)

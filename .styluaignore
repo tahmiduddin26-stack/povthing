@@ -1,0 +1,4 @@
+# generated files: re-exported from Blender / build scripts, never hand-formatted
+src/shared/AnimData.luau
+src/shared/AnimalPolishData.luau
+src/shared/MeadowAnimalShapes.luau

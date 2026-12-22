@@ -1,0 +1,5 @@
+== heroes, rebaked 0
+KIT packed 10 models, 1.4 MB (upload limit 20)
+heroes: 10 models, OK
+KIT heroes: 10 models without holes
+heroes.jpg 10 models (1920, 720)

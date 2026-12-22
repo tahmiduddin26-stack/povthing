@@ -1,0 +1,308 @@
+--!strict
+-- The STYLE part of the HEROES page: trails and kill effects for gems. The stage plays the chosen one all the time,
+-- in flat pictures: particles do not show inside a ViewportFrame.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Extras = require(ReplicatedStorage.Shared.Extras)
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local UI = require(script.Parent.Parent.UI)
+
+local CONFIRM = 3 -- seconds in which the second tap buys
+local BITS = 22
+local VICTIM = "Blorbit"
+local VIEW = Vector2.new(376, 274) -- the part of the stage it plays in
+local HERO_AT = Vector2.new(236, 140)
+local MIDDLE = Vector2.new(188, 150)
+local WAIT, CYCLE = 0.8, 1.9 -- the monster bursts, and is back
+local STUD = 26 -- pixels
+local CENTER = Vector2.new(0.5, 0.5)
+local assets = GameConfig.Assets :: { [string]: string }
+
+type Bit = { image: ImageLabel, at: Vector2, speed: Vector2, fall: number, born: number, life: number, size: number }
+
+local Style = {}
+
+local function wornId(style: Extras.Style, profile: any): string
+	return if style.kind == "trail" then profile.trail else profile.burst
+end
+
+local function statusOf(style: Extras.Style, profile: any): string
+	local what = if style.kind == "trail" then "TRAIL" else "KILLS"
+	if wornId(style, profile) == style.id then
+		return `{what}: ON`
+	elseif profile.styles[style.id] then
+		return `{what}: YOURS`
+	end
+	return `{what}: {style.gems} GEMS`
+end
+
+-- the little film on the stage. Returns what to show, and the hero to show it with
+local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (string) -> ())
+	local view = UI.new("Frame", {
+		Name = "Film",
+		Position = UDim2.fromOffset(4, 84),
+		Size = UDim2.fromOffset(VIEW.X, VIEW.Y),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 2,
+		Parent = stage,
+	})
+	local colors = UI.new("UIGradient", { Transparency = NumberSequence.new(1, 0.1) })
+	local ribbon = UI.new("Frame", {
+		Name = "Ribbon",
+		AnchorPoint = Vector2.new(1, 0.5),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = view,
+	}, { colors })
+	local heroView, setHero = menu.model({
+		AnchorPoint = CENTER,
+		Size = UDim2.fromOffset(210, 230),
+		Spin = false,
+		Yaw = math.pi / 2 + 0.55, -- runs to the right
+		Pitch = 0.2,
+		ZIndex = 4,
+		Parent = view,
+	})
+	local victim, setVictim = menu.model({ AnchorPoint = CENTER, Size = UDim2.fromOffset(170, 170), Spin = false, ZIndex = 4, Parent = view })
+	setVictim(VICTIM)
+	local bits: { Bit } = {}
+	for i = 1, BITS do
+		local image = UI.new("ImageLabel", {
+			Name = "Bit",
+			AnchorPoint = CENTER,
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Visible = false,
+			ZIndex = 3, -- behind the hero
+			Parent = view,
+		})
+		bits[i] = { image = image, at = MIDDLE, speed = Vector2.zero, fall = 0, born = 0, life = 0, size = 0 }
+	end
+
+	local style: Extras.Style? = nil
+	local since, debt, turn = 0, 0, 0
+	local burst = false
+	local rng = Random.new()
+
+	local function throw(at: Vector2, speed: Vector2, fall: number, life: number, size: number)
+		local s = style :: Extras.Style
+		turn = turn % BITS + 1
+		local bit = bits[turn]
+		bit.at, bit.speed, bit.fall, bit.life, bit.size, bit.born = at, speed, fall, life, size, os.clock()
+		bit.image.ImageColor3 = s.colors[rng:NextInteger(1, #s.colors)]
+		bit.image.Rotation = rng:NextNumber(-30, 30)
+		bit.image.Visible = true
+	end
+
+	local function stepTrail(s: Extras.Style, dt: number, now: number)
+		local bob = math.abs(math.sin(now * 11)) * 12
+		heroView.Position = UDim2.fromOffset(HERO_AT.X, HERO_AT.Y - bob)
+		ribbon.Position = UDim2.fromOffset(HERO_AT.X, HERO_AT.Y - bob * 0.5)
+		debt += dt * (s.bits or 8) * 1.4
+		while debt >= 1 do
+			debt -= 1
+			local from = HERO_AT + Vector2.new(-20, rng:NextNumber(-34, 40))
+			throw(from, Vector2.new(-rng:NextNumber(190, 270), rng:NextNumber(-20, 20)), (s.fall or 0) * 5, 0.95, (s.bitSize or 1) * STUD * 1.3)
+		end
+	end
+
+	local function stepBurst()
+		if since < WAIT then
+			victim.Visible = true
+			victim.Position = UDim2.fromOffset(MIDDLE.X, MIDDLE.Y - math.abs(math.sin(since * 8)) * 10)
+		elseif not burst then
+			burst = true
+			victim.Visible = false
+			for i = 1, 16 do
+				local angle = i / 16 * math.pi * 2 + rng:NextNumber(-0.2, 0.2)
+				local speed = rng:NextNumber(150, 330)
+				throw(MIDDLE, Vector2.new(math.cos(angle) * speed, math.sin(angle) * speed - 110), 420, rng:NextNumber(0.6, 0.95), rng:NextNumber(30, 54))
+			end
+		elseif since > CYCLE then
+			since, burst = 0, false
+		end
+	end
+
+	local stepper = RunService.Heartbeat:Connect(function(dt)
+		local s, now = style, os.clock()
+		if not s then
+			return
+		end
+		since += dt
+		if s.kind == "trail" then
+			stepTrail(s, math.min(dt, 0.1), now)
+		else
+			stepBurst()
+		end
+		for _, bit in bits do
+			if bit.image.Visible then
+				local age = now - bit.born
+				if age >= bit.life then
+					bit.image.Visible = false
+				else
+					local at = bit.at + bit.speed * age + Vector2.new(0, bit.fall * age * age / 2)
+					local size = bit.size * (1 - (age / bit.life) ^ 2)
+					bit.image.Position = UDim2.fromOffset(at.X, at.Y)
+					bit.image.Size = UDim2.fromOffset(size, size)
+				end
+			end
+		end
+	end)
+	view.Destroying:Once(function()
+		stepper:Disconnect()
+	end)
+
+	local function show(new: Extras.Style)
+		style = new
+		since, debt, burst = 0, 0, false
+		local trail = new.kind == "trail"
+		heroView.Visible, ribbon.Visible, victim.Visible = trail, trail, not trail
+		for _, bit in bits do
+			bit.image.Visible = false
+			bit.image.Image = assets[new.texture]
+		end
+		if trail then
+			local points = {}
+			for i, color in new.colors do -- the first colour is the one next to the hero, on the right
+				points[#new.colors - i + 1] = ColorSequenceKeypoint.new(1 - (i - 1) / (#new.colors - 1), color)
+			end
+			colors.Color = ColorSequence.new(points)
+			ribbon.Size = UDim2.fromOffset(HERO_AT.X, (new.width or 1.5) * STUD)
+		end
+	end
+	return show, setHero
+end
+
+local function buildWorn(side: Frame, y: number, heading: string): TextLabel
+	local panel = UI.panel({ Name = heading, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, 80), Parent = side })
+	UI.label({
+		Text = heading,
+		TextSize = 17,
+		Tone = "soft",
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.fromOffset(350, 22),
+		Parent = panel,
+	})
+	return UI.label({
+		TextSize = 30,
+		Role = "title",
+		Tone = "strong",
+		Position = UDim2.fromOffset(12, 32),
+		Size = UDim2.fromOffset(350, 38),
+		Parent = panel,
+	})
+end
+
+function Style.build(menu: any, area: Frame): any
+	local profile: any = nil
+	local chosen = Extras.styles[1]
+	local sure = 0 -- until then a second tap buys
+	local film: ((Extras.Style) -> ())? = nil
+	local paint: () -> ()
+
+	local show = menu.showcase(area, Extras.styles, function(id: string)
+		chosen = Extras.styleById[id]
+		sure = 0
+		if film then
+			film(chosen)
+		end
+		if profile then
+			paint()
+		end
+	end)
+	local setHero: (string) -> ()
+	film, setHero = buildFilm(menu, show.stage)
+	local side: Frame = show.side
+	local foot = UI.label({ TextSize = 28, Role = "title", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
+	local trail = buildWorn(side, 0, "YOUR TRAIL")
+	local burst = buildWorn(side, 94, "YOUR KILL EFFECT")
+	UI.label({
+		Text = "JUST FOR LOOKS. ONE OF EACH AT A TIME",
+		TextSize = 18,
+		Position = UDim2.fromOffset(4, 188),
+		Size = UDim2.fromOffset(374, 26),
+		Parent = side,
+	})
+	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, 290), Size = UDim2.fromOffset(374, 28), Parent = side })
+
+	local main: any
+	local function buy()
+		if os.clock() < sure then
+			sure = 0
+			menu.act({ button = main.button, label = main.label, name = "BuyStyle", data = { id = chosen.id }, sound = "Purchase" })
+			return
+		end
+		sure = os.clock() + CONFIRM
+		local mine = sure
+		main.set("TAP AGAIN TO BUY", "gem", true, "orange")
+		task.delay(CONFIRM, function()
+			if sure == mine and main.button.Parent then
+				sure = 0
+				paint()
+			end
+		end)
+	end
+	main = menu.priceButton({
+		Name = "Main",
+		TextSize = 40,
+		Position = UDim2.fromOffset(4, 330),
+		Size = UDim2.fromOffset(374, 84),
+		OnClick = function()
+			if profile.styles[chosen.id] then
+				local on = wornId(chosen, profile) ~= chosen.id
+				menu.act({
+					button = main.button,
+					label = main.label,
+					name = "WearStyle",
+					data = { id = chosen.id, on = on },
+					sound = if on then "CardPick" else "Close",
+				})
+			else
+				buy()
+			end
+		end,
+		Parent = side,
+	})
+
+	function paint()
+		local short = chosen.gems - profile.gems
+		local owned = profile.styles[chosen.id] == true
+		local on = Extras.styleById[profile.trail]
+		trail.Text = if on then on.title else "NONE"
+		on = Extras.styleById[profile.burst]
+		burst.Text = if on then on.title else "NORMAL GOO"
+		foot.Text = if chosen.kind == "trail" then "TRAIL" else "KILL EFFECT"
+		missing.Text = if not owned and short > 0 then `NEED {UI.number(short)} MORE GEMS` else ""
+		if wornId(chosen, profile) == chosen.id then
+			main.set("TAKE OFF", nil, true, "plain")
+		elseif owned then
+			main.set("EQUIP", nil, true, "teal")
+		else
+			main.set(`BUY {UI.number(chosen.gems)}`, "gem", short <= 0, "yellow")
+		end
+	end
+
+	return {
+		first = main.button,
+		refresh = function(new: any)
+			local opening = profile == nil
+			profile = new
+			sure = 0
+			setHero(new.hero)
+			for _, style in Extras.styles do
+				show.status(style.id, statusOf(style, new), wornId(style, new) == style.id)
+			end
+			if opening then
+				show.pick(if new.trail ~= "" then new.trail elseif new.burst ~= "" then new.burst else Extras.styles[1].id)
+			else
+				paint()
+			end
+		end,
+	}
+end
+
+return Style

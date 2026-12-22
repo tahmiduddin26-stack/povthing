@@ -1,0 +1,6 @@
+== npcs, rebaked 3
+KIT packed 6 models, 1.8 MB (upload limit 20)
+npcs: 6 models, OK
+KIT HOLE npcs/NpcSarge: game view 0.2% ArmL near (-1.6, -0.0, 2.8) seen from yaw 315; low view 0.2% ArmL near (-1.6, 0.2, 2.7) seen from yaw 0
+KIT npcs: 5 models without holes
+npcs.jpg 6 models (1920, 480)

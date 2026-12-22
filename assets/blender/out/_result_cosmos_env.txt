@@ -1,0 +1,5 @@
+== cosmos_env, rebaked 9
+KIT packed 14 models, 1.0 MB (upload limit 20)
+cosmos_env: 14 models, OK
+KIT cosmos_env: 14 models without holes
+cosmos_env.jpg 14 models (1920, 960)

@@ -1,0 +1,9 @@
+== docks_env, rebaked 10
+KIT packed 14 models, 1.8 MB (upload limit 20)
+docks_env: 14 models, OK
+KIT HOLE docks_env/DocksMover: low view 0.4% Body near (-0.7, -4.4, 1.2) seen from yaw 0
+KIT HOLE docks_env/DocksPropBuoy: game view 0.2% Body near (-1.8, -0.4, 1.7) seen from yaw 45
+KIT HOLE docks_env/DocksPropCrates: game view 0.2% Body near (2.3, 2.2, 2.9) seen from yaw 0
+KIT HOLE docks_env/DocksPropRowboat: low view 0.2% Body near (-1.0, -3.5, 2.5) seen from yaw 270
+KIT docks_env: 10 models without holes
+docks_env.jpg 14 models (1920, 960)

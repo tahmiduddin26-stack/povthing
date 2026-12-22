@@ -1,0 +1,6 @@
+== reef_env, rebaked 8
+KIT packed 14 models, 1.1 MB (upload limit 20)
+reef_env: 14 models, OK
+KIT HOLE reef_env/ReefCap: low view 0.2% Body near (-5.5, -3.4, 2.8) seen from yaw 0
+KIT reef_env: 13 models without holes
+reef_env.jpg 14 models (1920, 960)

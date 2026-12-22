@@ -1,0 +1,5 @@
+== hollow_env, rebaked 10
+KIT packed 14 models, 1.1 MB (upload limit 20)
+hollow_env: 14 models, OK
+KIT hollow_env: 14 models without holes
+hollow_env.jpg 14 models (1920, 960)

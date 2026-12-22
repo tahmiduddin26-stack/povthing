@@ -1,0 +1,112 @@
+--!strict
+-- Where the platforms of an arena stand and how they sink. Client and server build the same arena from the same seed.
+-- All positions are relative to the arena centre, y = 0 is the floor the monsters walk on.
+
+local GameConfig = require(script.Parent.GameConfig)
+local Builder = require(script.Parent.Layouts.Builder)
+local Recipes = require(script.Parent.Layouts.Recipes)
+local P = GameConfig.Platform
+
+export type Kind = Builder.Kind
+export type Platform = Builder.Platform
+export type FeatureKind = Builder.FeatureKind
+export type Feature = Builder.Feature -- see PARKOUR.md and Layouts/Builder
+export type Scenery = Builder.Scenery -- solid parts of the centrepiece, y from bottom to top
+export type Prop = { index: number, x: number, z: number, turn: number }
+export type Landmark = { model: string, x: number, z: number, turn: number } -- turn in degrees, always a multiple of 90
+export type Layout = { platforms: { Platform }, features: { Feature }, landmark: Landmark?, scenery: { Scenery }, props: { Prop }, half: number }
+
+local Arena = {}
+
+local HALF = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2
+Arena.HALF = HALF
+Arena.PLAY_HALF = HALF - 8 -- nobody gets closer to the wall than this
+
+-- the shape of a planet's centrepiece, nil while it has not been built
+local function centrepiece(id: string): Builder.Centrepiece?
+	local folder = script.Parent:FindFirstChild("Landmarks")
+	local module = folder and folder:FindFirstChild(id)
+	return if module then (require :: any)(module) else nil
+end
+
+-- decoration outside the walls
+local function scatterProps(rng: Random): { Prop }
+	local props: { Prop } = {}
+	for i = 1, 34 do
+		local along = rng:NextNumber(-HALF - 20, HALF + 20)
+		local out = HALF + rng:NextNumber(12, 40)
+		local side = i % 4
+		local x = if side == 0 then along elseif side == 1 then along elseif side == 2 then out else -out
+		local z = if side == 0 then out elseif side == 1 then -out else along
+		table.insert(props, { index = rng:NextInteger(1, 5), x = x, z = z, turn = rng:NextNumber(0, 360) })
+	end
+	return props
+end
+
+-- `planet` = index in Worlds.list: it decides the shape, the seed only the details
+function Arena.make(seed: number, planet: number?): Layout
+	local rng = Random.new(seed)
+	local recipe = Recipes[math.clamp(planet or 1, 1, #Recipes)]
+	local piece = centrepiece(recipe.id)
+	local builder = Builder.new(rng, piece)
+	recipe.draw(builder)
+	local mark = builder.mark
+	return {
+		platforms = builder.platforms,
+		features = builder.features,
+		landmark = if mark and piece then { model = `Landmark{recipe.id}`, x = mark.x, z = mark.z, turn = mark.turn } else nil,
+		scenery = builder.scenery,
+		props = scatterProps(rng),
+		half = HALF,
+	}
+end
+
+-- the colour of everything a player can use on this planet
+function Arena.accent(planet: number): Color3
+	return Color3.fromHex(Recipes[math.clamp(planet, 1, #Recipes)].accent)
+end
+
+-- how far a moving platform is from its x, z right now. An Orbit circles x, z at `travel` studs (alongX = clockwise from above).
+function Arena.offset(p: Platform, clock: number): (number, number)
+	if p.travel == 0 or p.kind == "Lift" then
+		return 0, 0
+	elseif p.kind == "Orbit" then
+		local a = p.phase * math.pi * 2 + clock * P.OrbitSpeed / p.travel * (if p.alongX then 1 else -1)
+		return math.cos(a) * p.travel, math.sin(a) * p.travel
+	end
+	local d = math.sin((clock / P.MoverTime + p.phase) * math.pi * 2) * p.travel
+	if p.alongX then
+		return d, 0
+	end
+	return 0, d
+end
+
+-- the middle of a platform right now: x, extra height (a Lift goes from top to top + travel), z
+function Arena.place(p: Platform, clock: number): (number, number, number)
+	if p.kind == "Lift" then
+		return p.x, (0.5 - 0.5 * math.cos((clock / P.LiftTime + p.phase) * math.pi * 2)) * p.travel, p.z
+	end
+	local x, z = Arena.offset(p, clock)
+	return p.x + x, 0, p.z + z
+end
+
+-- how far a platform has sunk. `touched` = run clock of the first touch, `hold` = seconds it holds.
+-- Returns the drop in studs and whether the whole trip is over.
+function Arena.drop(p: Platform, touched: number, hold: number, clock: number): (number, boolean)
+	local t = clock - touched - hold
+	local depth = p.top + 1.5 + (if p.kind == "Lift" then p.travel else 0)
+	if t < 0 then
+		return 0, false
+	elseif t < P.SinkTime then
+		local k = t / P.SinkTime
+		return depth * k * k, false
+	elseif t < P.SinkTime + P.DownTime then
+		return depth, false
+	elseif t < P.SinkTime + P.DownTime + P.RiseTime then
+		local k = (t - P.SinkTime - P.DownTime) / P.RiseTime
+		return depth * (1 - k) * (1 - k), false
+	end
+	return 0, true
+end
+
+return Arena
