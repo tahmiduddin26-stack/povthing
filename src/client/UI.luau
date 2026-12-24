@@ -1,8 +1,8 @@
 --!strict
 -- The UI kit: comic arcade. Panels with a thick outline, one big cut corner and a hard offset shadow, tilted ribbons for titles,
 -- one hot colour per purpose. Text has a fixed size and never pulses: only the box behind it moves.
--- Two looks: plain (dark plum, in the fight dyed in the planet's colour, white words) and THEMES (one bright colour per menu, light cards, deep
--- words). A part takes the theme of the nearest ancestor that has one, so always give Parent. `Theme = "Store"` in the props starts one.
+-- Two looks: plain (dark plum, in the fight dyed in the planet's colour, white words) and THEMES (a menu's own colour on the band, a window of
+-- another hue, nearly white cards, deep words; the colour of an item lies on the plate behind its picture). A part takes the theme of the nearest ancestor that has one, so always give Parent. `Theme = "Store"` in the props starts one.
 -- In a theme leave Color away from words, use Tone. Every pair of a theme's word and face has a contrast of 4.5 or more.
 --
 -- Everything is laid out for a 1280 x 720 screen (a phone shows about 1160 x 550 below the top bar, 1160 x 650 without it).
@@ -12,13 +12,15 @@
 --          UI.init()                                       toast lane + Bus/remote "Toast". Call once, first
 --          UI.root(name, order, insets?) -> ScreenGui       scaled, ResetOnSpawn off. insets: Enum.ScreenInsets, default CoreUISafeInsets
 --          UI.scale() -> number                             screen pixels per design pixel right now
+--          UI.fitRoot(gui, room)                            its scale follows one big window of `room` design pixels instead
 --          UI.scaleOf(gui) -> number                        the same for something inside this gui, its own UIScales included
 --          UI.dim(parent, onTap?, transparency?) -> TextButton   dark cover over the whole screen, notches included
 -- BUILD    UI.new(class, props?, children?) -> Instance
 --          UI.label{Text, TextSize=22, Role="title"|"body", Tone="soft"|"strong"|"good"|"bad", Color, Dark, Stroke, Align="Left"|"Right",
 --                   Wrap, Fit=true} -> TextLabel           shrinks to fit its box
 --          UI.panel{Size, Color, Cut=22, Outline=4, Shadow=7, Texture} -> Frame   Texture: a fine checker, dark look only
---          UI.button{Text, Icon, Variant, Size, TextSize, Sound, OnClick} -> (TextButton, TextLabel)   Variant: yellow orange teal pink red green plain on gray, in a theme also card done
+--          UI.plate{Color, Size, Cut=12} -> Frame           coloured field behind a picture on a card, takes the item's own colour
+--          UI.button{Text, Icon, Variant, Size, TextSize, Sound, OnClick} -> (TextButton, TextLabel)   Variant: yellow orange teal pink red green plain on gray, in a theme also card card2 done
 --          UI.iconButton{Icon, IconSize, Text (caption), Variant, Size, OnClick} -> (TextButton, TextLabel)
 --          UI.setVariant(button, variant)   UI.setEnabled(button, on)   a disabled button is gray and answers with Error
 --          UI.closeButton(panel, onClick) -> TextButton     sits on the panel's top right corner
@@ -31,21 +33,24 @@
 --          UI.rays(parent, color, size, props?) -> ImageLabel   turning sunburst
 --          UI.viewport{Model, Size, Spin=true, Yaw, Pitch} -> (ViewportFrame, setModel(name?))
 -- PARTS    UI.cut(radius)  UI.stroke(thickness?, color?)  UI.shadow(offset?, spread?)  UI.texture(id, tile, transparency, color?)  UI.shade(color, factor)
--- COLOUR   UI.Themes  UI.themeOf(inst) -> Theme?  UI.tint(color) -> light card face for words of any theme
+-- COLOUR   UI.Themes  UI.themeOf(inst) -> Theme?  UI.tint(color) -> light card face for words of any theme   UI.plateColor(color) -> face of a plate
 --          UI.tone(inst, "text"|"soft"|"strong"|"good"|"bad") -> Color3    UI.edge(inst) -> Color3 of the outlines there
 --          UI.dye(color, gui?)                             the plain look in a planet's colour, for new parts and for those inside gui
 -- MOTION   UI.tween(inst, time, props, style?, dir?) -> Tween
+--          UI.beckon(box, color?) -> set(on)                a round button beats and sends out rings while it is on
 --          UI.pop(gui, amount=1.15)    punches the box, never the words    UI.shake(gui)
 --          UI.popIn(gui, from=0.6)     UI.popOut(gui, done?)               whole panels in and out (popOut hides it)
 --          UI.rise(gui, by=22, time=0.18)                  slides into its place, for panels with words (nothing scales)
 --          UI.unroll(ribbon, time=0.18)   UI.rollUp(ribbon, done?)         the box rolls, the word is there or not
 --          UI.countUp(label, target, { from, time, format }) -> finish()
 -- TEXT     UI.toast(text, kind="good"|"bad"|"info")   UI.number(n) "12.3K"   UI.time(seconds) "3:07"   UI.textWidth(text, size, role?)
+--          UI.toastLane(above?)                            in a fight they sit at the bottom, nil = under the top row
 --          UI.holdToasts(who, on)                          toasts wait while a big moment is on screen
 --          UI.pressed() -> (button?, os.clock() of it)     the kit button that was pressed last
 --          UI.sound(name)   UI.Colors   UI.Title, UI.Body (Font)
 
 local ContentProvider = game:GetService("ContentProvider")
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -87,9 +92,10 @@ UI.Title = Font.fromEnum(Enum.Font.Bangers)
 UI.Body = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.ExtraBold)
 
 export type Theme = {
-	face: Color3, -- the window, and the button that opens it
-	header: Color3, -- the band on top of the window
-	card: Color3,
+	face: Color3, -- the menu's own colour: the band on top of the window, and the button that opens it
+	window: Color3, -- behind the cards, always another hue than the band
+	card: Color3, -- nearly white, so the colour of an item stands out on it
+	card2: Color3, -- a second kind of card next to the first
 	plain: Color3, -- a button that is not the main thing
 	off: Color3, -- a button that does nothing now
 	edge: Color3, -- outlines and words
@@ -103,36 +109,40 @@ local function theme(colors: string, motif: string): Theme
 	local c = string.split(colors, " ")
 	return {
 		face = hex(c[1]),
-		header = hex(c[2]),
+		window = hex(c[2]),
 		card = hex(c[3]),
-		plain = hex(c[4]),
-		off = hex(c[5]),
-		edge = hex(c[6]),
-		soft = hex(c[7]),
-		accent = hex(c[8]),
-		strong = hex(c[9]),
+		card2 = hex(c[4]),
+		plain = hex(c[5]),
+		off = hex(c[6]),
+		edge = hex(c[7]),
+		soft = hex(c[8]),
+		accent = hex(c[9]),
+		strong = hex(c[10]),
 		motif = motif,
 	}
 end
 
---           face   header card   plain  off    edge   soft   accent strong
+--           face   window card   card2  plain  off    edge   soft   accent strong
 UI.Themes = {
-	Store = theme("FF9F2E FFD23F FFF1CF FFDC8A E3CDA6 4A2100 7A4210 D13C0C B02E00", "coin"),
-	Heroes = theme("FF86B4 FFC2D8 FFEAF2 FFC9DD DDBFCB 4A0A2C 8A2A58 D81E68 B3124F", "heart"),
-	Weapons = theme("35D3DC 9AF2EC E0FBFA A9EDEC B4D0D1 06323E 1B5F6C 0B7F93 0A6A7C", "gun"),
-	Perks = theme("B794FF DCC8FF F3ECFF D9C6FF C9BFDA 2A0F5E 5E3FA0 7A3FF2 6428DA", "flask"),
-	Rewards = theme("FF8A70 FFCB47 FFEEE2 FFCDB3 E0C4B6 4F130A 8C3A22 D63A22 B52A14", "gift"),
-	Quests = theme("62BDFF AEE0FF E6F5FF B5DEFF BACBD9 0A2C5A 2B5C93 1C6FD6 1659B3", "trophy"),
-	Pass = theme("F07BE0 FFD54A FFE9FB FBC3F1 DDBFD8 460A4A 862C86 B61FA6 9A148C", "crown"),
-	Index = theme("63D46B C2F27A EBFBE0 BDEEB0 BFD0B8 0C3A1C 2C6638 1C8038 176B2F", "clover"),
-	Settings = theme("CBB2F7 E9DCFF F6F0FF E0D0FB CFC6DC 33195E 644A92 8250D8 6C3CC0", "gear"),
-	Play = theme("FFD23F FFEB9A FFF6D6 FFE38C E2D3A4 463000 765300 C24E00 A34100", "star"),
-	Coins = theme("FFD23F FFEB9A FFE27A FFE27A E2D3A4 463000 765300 C24E00 8A3700", "star"),
-	Gems = theme("FF9FDC FFD0EE FFC4EA FFC4EA DDBFD0 4A0A3C 86256E C2188F 8E0F68", "star"),
-	Level = theme("FF9F2E FFD23F FFE3B8 FFD28A E3CDA6 4A2100 7A4210 D13C0C A02A00", "star"),
+	Store = theme("FF9F2E A48CFF FFFBF2 FFE0A6 E2DAFF CFCBDC 4A2100 7A4210 D13C0C B02E00", "coin"),
+	Heroes = theme("FF86B4 6FC8FF FFF7FA FFCFE1 CDEBFF D0CAD8 4A0A2C 8A2A58 D81E68 B3124F", "heart"),
+	Weapons = theme("35D3DC 88A2FF F6FDFF BDF1F0 D9E1FF C6CBDA 06323E 1B5F6C 0B7F93 0A6A7C", "gun"),
+	Perks = theme("B794FF FFD04D FBF8FF E2D3FF FFEBB0 CFCAD9 2A0F5E 5E3FA0 7A3FF2 6428DA", "flask"),
+	Rewards = theme("FF8A70 5CD0C8 FFFBF0 E3D8FF C4F1EB D6D0D6 4F130A 8C3A22 CE321A B52A14", "gift"),
+	Quests = theme("62BDFF A6E05C F7FBFF C6E3FF DDF5BE C8CEDC 0A2C5A 2B5C93 1C6FD6 1659B3", "trophy"),
+	Pass = theme("F07BE0 8FA6FF FFF7FD FFE08A D5DDFF CFC9DA 460A4A 862C86 B61FA6 9A148C", "crown"),
+	Index = theme("63D46B FF9C94 FBFEF8 CBF2BE FFDCD6 C4CFCC 0C3A1C 2C6638 1C8038 176B2F", "clover"),
+	Settings = theme("CBB2F7 74DBB0 FBF9FF DFD0FF C4F3DF CBCBDC 33195E 644A92 8250D8 6C3CC0", "gear"),
+	Play = theme("FFD23F 5DB8FF FFFCF2 FFE795 CDE9FF D3D0D4 463000 765300 C24E00 A34100", "star"),
+	-- boxes of the hub, they have no window
+	Coins = theme("FFD23F FFEB9A FFE27A FFE27A FFE27A E2D3A4 463000 765300 C24E00 8A3700", "star"),
+	Gems = theme("FF9FDC FFD0EE FFC4EA FFC4EA FFC4EA DDBFD0 4A0A3C 86256E C2188F 8E0F68", "star"),
+	Level = theme("FF9F2E FFD23F FFE3B8 FFE3B8 FFD28A E3CDA6 4A2100 7A4210 D13C0C A02A00", "star"),
+	Pad = theme("FF86B4 FFC2D8 FFE3EE FFE3EE FFC9DD DDBFCB 4A0A2C 8A2A58 D81E68 B3124F", "heart"),
 } :: { [string]: Theme }
 local GOOD, BAD = hex("064A35"), hex("8E2200")
-local TINT = 0.77 -- how far a card's own colour goes to white
+local TINT = 0.77 -- how far a colour goes to white as the face of a card
+local PLATE = 0.4 -- the same behind a picture
 
 function UI.themeOf(inst: Instance?): Theme?
 	local at = inst
@@ -152,6 +162,10 @@ end
 
 function UI.tint(color: Color3): Color3
 	return color:Lerp(WHITE, TINT)
+end
+
+function UI.plateColor(color: Color3): Color3
+	return color:Lerp(WHITE, PLATE)
 end
 
 function UI.edge(inst: Instance?): Color3
@@ -211,7 +225,7 @@ local VARIANTS: { [string]: { face: Color3, dark: boolean } } = {
 	gray = { face = C.Gray, dark = false },
 }
 
--- plain, card, done, on, face and gray belong to the theme
+-- plain, card, card2, done, on, face and gray belong to the theme
 local function variantOf(name: string, t: Theme?): (Color3, boolean)
 	if t then
 		if name == "plain" or name == "navy" then
@@ -220,6 +234,8 @@ local function variantOf(name: string, t: Theme?): (Color3, boolean)
 			return t.face, true
 		elseif name == "card" then
 			return t.card, true
+		elseif name == "card2" then
+			return t.card2, true
 		elseif name == "done" then
 			return UI.tint(C.Green), true
 		elseif name == "on" then
@@ -338,8 +354,18 @@ end
 -- SCREENS -----------------------------------------------------------------------------------------------------------
 
 local rootScales: { [UIScale]: boolean } = {} -- strong on purpose: screens live as long as the game
+local fitted: { [UIScale]: { gui: ScreenGui, room: Vector2 } } = {} -- screens with one big window that fills what the device has
+local FIT_MOST = 1.2 -- how much bigger than everything else such a window gets
 local currentScale = 1
 local lastView = Vector2.zero
+
+local function fitWindow(scale: UIScale)
+	local fit = fitted[scale]
+	local screen = fit.gui.AbsoluteSize
+	if screen.X > 0 and screen.Y > 0 then
+		scale.Scale = math.min(screen.X / fit.room.X, screen.Y / fit.room.Y, currentScale * FIT_MOST)
+	end
+end
 
 local function rescale()
 	local camera = workspace.CurrentCamera
@@ -354,7 +380,12 @@ local function rescale()
 	end
 	currentScale = math.clamp(s, 0.45, 1.35)
 	for scale in rootScales do
-		scale.Scale = currentScale
+		if not fitted[scale] then
+			scale.Scale = currentScale
+		end
+	end
+	for scale in fitted do
+		fitWindow(scale)
 	end
 end
 
@@ -396,6 +427,24 @@ function UI.root(name: string, order: number, insets: Enum.ScreenInsets?): Scree
 	}, { scale })
 end
 
+-- for a screen with one big window: as big as the device allows. room = design pixels it needs, with everything that sticks out
+function UI.fitRoot(gui: ScreenGui, room: Vector2)
+	local scale = gui:FindFirstChild("ScreenScale") :: UIScale
+	fitted[scale] = { gui = gui, room = room }
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		fitWindow(scale)
+	end)
+	fitWindow(scale)
+end
+
+-- A HUD starts at the very top, in the row of Roblox's own buttons, on every device. Returns the design pixels that
+-- left-hand things must move right to stay clear of those buttons.
+function UI.topRow(root: Frame): number
+	local gui = root.Parent :: ScreenGui
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	return GuiService.TopbarInset.Min.X / UI.scaleOf(root)
+end
+
 function UI.dim(parent: Instance, onTap: (() -> ())?, transparency: number?): TextButton
 	local cover = UI.new("TextButton", {
 		Name = "Dim",
@@ -419,24 +468,26 @@ end
 -- One blur for everything. It asks every frame instead of being told, so no way of closing a menu can leave it on
 local BLUR_SIZE, BLUR_TIME = 18, 0.15
 local watchers: { [string]: () -> boolean } = {}
+local sizes: { [string]: number } = {}
 local blur: BlurEffect? = nil
 
 local function stepBlur(dt: number)
-	local wanted = false
-	for _, isOpen in watchers do
-		wanted = wanted or isOpen()
+	local goal = 0
+	for who, isOpen in watchers do
+		if isOpen() then
+			goal = math.max(goal, sizes[who])
+		end
 	end
 	local effect = blur :: BlurEffect
-	local goal = if wanted then BLUR_SIZE else 0
 	if effect.Size ~= goal then
-		local step = BLUR_SIZE / BLUR_TIME * dt
-		effect.Size = if wanted then math.min(effect.Size + step, goal) else math.max(effect.Size - step, goal)
+		local step = math.max(goal, effect.Size) / BLUR_TIME * dt
+		effect.Size = if effect.Size < goal then math.min(effect.Size + step, goal) else math.max(effect.Size - step, goal)
 		effect.Enabled = effect.Size > 0
 	end
 end
 
-function UI.blurWhile(who: string, isOpen: () -> boolean)
-	watchers[who] = isOpen
+function UI.blurWhile(who: string, isOpen: () -> boolean, size: number?)
+	watchers[who], sizes[who] = isOpen, size or BLUR_SIZE
 	if not blur then
 		blur = UI.new("BlurEffect", { Name = "MenuBlur", Size = 0, Enabled = false, Parent = Lighting })
 		RunService.Heartbeat:Connect(stepBlur)
@@ -588,6 +639,55 @@ function UI.pop(gui: GuiObject, amount: number?)
 	local scale = popScale(target:FindFirstChild("Box") or target)
 	scale.Scale = amount or 1.15
 	UI.tween(scale, 0.32, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+
+local BECKON = { Beat = 0.55, Grow = 1.1, Wave = 1.5, Thick = 9 }
+
+-- "press me": the round box of a button beats and a ring runs out from it, until it is switched off. The words stand still
+function UI.beckon(box: GuiObject, color: Color3?): (on: boolean) -> ()
+	local home = box.Size
+	local function times(k: number): UDim2
+		return UDim2.new(home.X.Scale * k, home.X.Offset * k, home.Y.Scale * k, home.Y.Offset * k)
+	end
+	local wave = UI.new("Frame", {
+		Name = "Wave",
+		AnchorPoint = CENTER,
+		Position = box.Position,
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 1,
+		Parent = box.Parent,
+	}, { UI.new("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+	local line = UI.new("UIStroke", { Color = color or C.Yellow, Parent = wave })
+	local running: { Tween } = {}
+	local lit = false
+	return function(on: boolean)
+		if on == lit then
+			return
+		end
+		lit = on
+		for _, tween in running do
+			tween:Cancel()
+		end
+		table.clear(running)
+		wave.Visible = on
+		box.Size = home
+		if on then
+			wave.Size, line.Thickness = home, BECKON.Thick
+			local beat = TweenInfo.new(BECKON.Beat / 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+			local out = TweenInfo.new(BECKON.Beat * 2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, -1)
+			for _, move in
+				{
+					TweenService:Create(box, beat, { Size = times(BECKON.Grow) }),
+					TweenService:Create(wave, out, { Size = times(BECKON.Wave) }),
+					TweenService:Create(line, out, { Thickness = 0 }),
+				}
+			do
+				move:Play()
+				table.insert(running, move)
+			end
+		end
+	end
 end
 
 function UI.popIn(gui: GuiObject, from: number?)
@@ -929,6 +1029,10 @@ function UI.panel(props: Props): Frame
 		texture.Parent = panel
 	end
 	return panel
+end
+
+function UI.plate(props: Props): Frame
+	return UI.panel(merge({ Name = "Plate", Cut = 12, Outline = 3, Shadow = 0, Color = UI.plateColor(props.Color) }, props, { Color = true }))
 end
 
 local RIBBON_WORDS = { Text = true, Color = true, TextSize = true, Tilt = true, Dark = true }
@@ -1466,7 +1570,7 @@ function UI.scroller(props: Props): ScrollingFrame
 			BorderSizePixel = 0,
 			CanvasSize = UDim2.new(),
 			ScrollBarThickness = 8,
-			ScrollBarImageColor3 = if t then t.accent else C.Yellow,
+			ScrollBarImageColor3 = if t then t.edge else C.Yellow,
 			ScrollingDirection = if sideways then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y,
 			ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
 			Selectable = false,
@@ -1596,6 +1700,9 @@ end
 
 function UI.holdToasts(who: string, on: boolean)
 	holders[who] = if on then true else nil
+	if lane then
+		lane.Visible = next(holders) == nil -- also those already on the screen
+	end
 	if not next(holders) then
 		local waiting = held
 		held = {}
@@ -1605,20 +1712,32 @@ function UI.holdToasts(who: string, on: boolean)
 	end
 end
 
+-- In a fight toasts sit at the bottom, so nothing covers the hero: `above` = design pixels from the lower edge.
+-- Nil = under the top row, for the hub and its menus, where the buttons are at the bottom.
+function UI.toastLane(above: number?)
+	if not lane then
+		return
+	end
+	local y = if above then 1 else 0
+	lane.AnchorPoint = Vector2.new(0.5, y)
+	lane.Position = UDim2.new(0.5, 0, y, if above then -above else 116)
+	local list = lane:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+	list.VerticalAlignment = if above then Enum.VerticalAlignment.Bottom else Enum.VerticalAlignment.Top
+end
+
 function UI.init()
 	if lane then
 		return
 	end
 	lane = UI.new("Frame", {
 		Name = "Lane",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 116),
 		Size = UDim2.fromOffset(660, 170),
 		BackgroundTransparency = 1,
 		Parent = UI.root("Toasts", 90),
 	}, {
 		UI.new("UIListLayout", { Padding = UDim.new(0, 12), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
+	UI.toastLane(nil)
 	Bus.on("Toast", UI.toast)
 	task.spawn(function()
 		Remotes.event("Toast").OnClientEvent:Connect(UI.toast)

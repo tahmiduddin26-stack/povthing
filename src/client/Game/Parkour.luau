@@ -8,13 +8,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
+local Curve = require(Shared.Layouts.Curve)
 local GameConfig = require(Shared.GameConfig)
 local Moves = require(Shared.Moves)
 local Remotes = require(Shared.Remotes)
 local Skills = require(Shared.Skills)
+local Swings = require(Shared.Swings)
 local Animator = require(script.Parent.Parent.Animator)
 local ArenaView = require(script.Parent.ArenaView)
 local Bus = require(script.Parent.Parent.Bus)
+local CameraRig = require(script.Parent.CameraRig)
 
 type Move = {
 	kind: string,
@@ -37,6 +40,13 @@ type Move = {
 	away: number, -- seconds of steering away from it
 	leaveUp: number,
 	hold: (() -> Vector3?)?, -- hook: where the feet go, asked every frame because it may move. nil = it is gone
+	spin: Vector3, -- swing: its own speed. launch: where the stick pointed last
+	rope: number,
+	shortest: number,
+	held: (() -> boolean)?, -- swing: is the button still down?
+	line: ((s: number) -> Vector3)?, -- track: the point `s` studs along it
+	lap: (() -> ())?,
+	aim: ((at: Vector3, velocity: Vector3) -> Vector3)?, -- swing and launch: keeps the flight afterwards inside
 }
 
 -- what Movement knows about this frame
@@ -49,6 +59,7 @@ export type Body = {
 
 local Parkour = {}
 Parkour.locked = nil :: string? -- the kind of move that holds the body
+Parkour.lean = nil :: Vector3? -- on a rope: where the head points
 -- Movement fills these in
 Parkour.fling = (function() end) :: (velocity: Vector3, seconds: number, hold: number) -> ()
 Parkour.refresh = (function() end) :: () -> () -- the air jump is back
@@ -75,6 +86,7 @@ local now = 0 -- stands still while the run is paused
 local restUntil = 0 -- no new move before this
 local lastWall = 0 -- a wall can't be run twice in a row without touching something else
 local ringAt = -10
+local door = nil :: Arena.Feature? -- came through this one and still stands close to it
 local fanAt = -10
 local tickAt = 0
 local sent = ""
@@ -183,7 +195,7 @@ local function release(velocity: Vector3, seconds: number, keep: number, rest: n
 		return
 	end
 	move = nil
-	Parkour.locked = nil
+	Parkour.locked, Parkour.lean = nil, nil
 	c.Enabled = false
 	h:ChangeState(Enum.HumanoidStateType.Freefall)
 	r.AssemblyLinearVelocity = velocity
@@ -224,6 +236,13 @@ local function blank(kind: string, clip: string, way: Vector3, target: Vector3, 
 		away = 0,
 		leaveUp = 0,
 		hold = nil,
+		spin = Vector3.zero,
+		rope = 0,
+		shortest = 0,
+		held = nil,
+		line = nil,
+		lap = nil,
+		aim = nil,
 	}
 end
 
@@ -272,6 +291,22 @@ function update.Rail(m, dt, _)
 	local free = follow(m, at + UP * (half + 0.1), dt)
 	if m.along >= length or not free then
 		release(m.way * Moves.Rail.EndSpeed + UP * Moves.Rail.Up, 0.2, 0.2, 0.3)
+		return false
+	end
+	return true
+end
+
+-- sucked through a glass tube, head first
+function update.Tube(m, dt, _)
+	local f = m.feature :: Arena.Feature
+	local line = { a = m.a, b = m.b, height = f.height }
+	m.pace = math.min(m.pace + Moves.Tube.Gain * dt, Moves.Tube.Top)
+	m.along = math.min(m.along + m.pace * dt / Curve.slope(line, m.along).Magnitude, 1)
+	local free = follow(m, Curve.at(line, m.along), dt)
+	if m.along >= 1 or not free then
+		release(m.way * Moves.Tube.EndSpeed + UP * Moves.Tube.Up, 0.2, 0.3, 0.35)
+		perform("Flip", m.way)
+		Bus.fire("TubeOut", (root :: BasePart).Position)
 		return false
 	end
 	return true
@@ -389,6 +424,94 @@ function update.Hook(m, dt, _)
 	return true
 end
 
+-- off the rope with the speed of the swing
+local function letGo(m: Move, jump: boolean)
+	local r = root :: BasePart
+	local F = Swings.Fling
+	local velocity = Swings.fling(m.spin, m.way, jump)
+	if m.aim then
+		velocity = m.aim(r.Position - UP * half, velocity)
+	end
+	release(velocity, F.Time, F.Keep, 0.12)
+	perform("Flip", Moves.flatUnit(velocity))
+end
+
+-- a real pendulum: the body keeps its own speed, the rope only turns it
+function update.Swing(m, dt, body)
+	local r, c = root :: BasePart, carry :: LinearVelocity
+	local S = Swings.Swing
+	-- a building stopped it. One frame of that may be a hiccup or the end of a pause
+	m.away = if (c.VectorVelocity - r.AssemblyLinearVelocity).Magnitude > S.Bump and m.time > 0.1 then m.away + dt else 0
+	if m.away > 0.045 then
+		m.spin = r.AssemblyLinearVelocity
+	end
+	local let = m.time > S.Least and m.held ~= nil and not m.held()
+	if let or m.time > S.Time or m.away > S.Stuck then
+		letGo(m, false)
+		return false
+	end
+	m.rope = math.max(m.rope - S.Reel * dt, m.shortest)
+	local offset = r.Position - m.a
+	local falling = m.spin.Y < 0
+	local velocity, wanted = Swings.step(m.spin, offset, m.rope, body.steer, dt, GameConfig.Player.Gravity)
+	m.spin, c.VectorVelocity = velocity, wanted
+	local flat = Vector3.new(velocity.X, 0, velocity.Z)
+	if flat.Magnitude > 6 then
+		m.way = flat.Unit
+		m.heading = Animator.yawOf(m.way)
+		Animator.play(character, m.clip, m.heading)
+	end
+	Parkour.lean = -offset.Unit
+	if falling and velocity.Y >= 0 and flat.Magnitude > Swings.Lines then
+		Bus.fire("SwingLow", r.Position - UP * half) -- the fastest point
+	end
+	return true
+end
+
+-- reeled in, then shot on
+function update.Launch(m, dt, body)
+	local r = root :: BasePart
+	local L = Swings.Launch
+	if body.steer.Magnitude > 0.3 then
+		m.way = body.steer.Unit
+	end
+	local k = math.min(m.time / m.pace, 1)
+	local free = follow(m, m.from:Lerp(m.b, k * k * (1.6 - 0.6 * k)), dt, 280)
+	if k >= 1 or not free then
+		local velocity = m.way * L.Speed + UP * L.Up
+		if m.aim then
+			velocity = m.aim(r.Position - UP * half, velocity)
+		end
+		release(velocity, L.Fling, L.Keep, 0.12)
+		perform("Twist", m.way)
+		Bus.fire("SwingLaunch", r.Position)
+		return false
+	end
+	return true
+end
+
+-- round and round: `spot.X` = 1 or -1, the way it goes. `rope` = the length of a lap, `shortest` = studs since the start
+function update.Track(m, dt, _)
+	local T = Moves.Track
+	local line = m.line :: (number) -> Vector3
+	local way = m.spot.X
+	local slope = line(m.along + way) - line(m.along)
+	local laps = math.floor(m.shortest / m.rope)
+	local top = math.min(T.Top + T.Lap * laps, T.Fastest) - slope.Unit.Y * T.Slope
+	m.pace += math.clamp(top - m.pace, -T.Gain * dt, T.Gain * dt)
+	m.along += m.pace * dt * way
+	m.shortest += m.pace * dt
+	if math.floor(m.shortest / m.rope) > laps and m.lap then
+		m.lap()
+	end
+	m.way = Moves.flatUnit(slope)
+	m.heading = Animator.yawOf(m.way)
+	Animator.play(character, m.clip, m.heading)
+	-- far off is fine here: nothing stands on the edge, and letting go outside the walls is not
+	follow(m, line(m.along) + UP * (half + 0.1), dt)
+	return true
+end
+
 -- STARTING A MOVE --------------------------------------------------------------------------------------------------------
 
 local function startPath(f: Arena.Feature, kind: string, a: Vector3, b: Vector3, share: number, pace: number, lift: number, longest: number)
@@ -483,6 +606,60 @@ local function tryRing(f: Arena.Feature, at: Vector3): boolean
 	return true
 end
 
+local function tryGeyser(f: Arena.Feature, feet: Vector3): boolean
+	local G = Moves.Geyser
+	if now - ringAt < 1 or Moves.geyser(f, ArenaView.clock) > G.Burst then
+		return false
+	elseif Vector3.new(feet.X - f.a.X, 0, feet.Z - f.a.Z).Magnitude > f.half + 0.6 or feet.Y > G.Reach then
+		return false
+	end
+	ringAt = now
+	local velocity, time = Moves.throw(feet, f.b + UP * 0.5, workspace.Gravity, G.Speed, G.MinTime, G.MaxTime)
+	local r = root :: BasePart
+	r.AssemblyLinearVelocity = velocity
+	Parkour.fling(velocity, time * 0.92, 0.75)
+	Parkour.refresh()
+	restUntil = now + 0.3
+	perform("Geyser", Moves.flatUnit(velocity))
+	return true
+end
+
+-- in here, out there, with all the speed you had
+local function tryPortal(f: Arena.Feature, feet: Vector3, body: Body): boolean
+	local P = Moves.Portal
+	if door == f then
+		if math.min((feet - f.a).Magnitude, (feet - f.b).Magnitude) > P.Again then
+			door = nil
+		end
+		return false
+	end
+	local other, turn
+	if Moves.inDoor(f.a, f.half, feet) then
+		other, turn = f.b, f.height
+	elseif Moves.inDoor(f.b, f.height, feet) then
+		other, turn = f.a, f.half
+	else
+		return false
+	end
+	door = f
+	local r = root :: BasePart
+	local way = -Moves.facing(turn)
+	local from = r.Position
+	local to = ArenaView.origin + other + way * P.Out + UP * (half + math.clamp(feet.Y - math.min(f.a.Y, f.b.Y), 0.2, 3))
+	local flat = Vector3.new(body.velocity.X, 0, body.velocity.Z).Magnitude
+	local velocity = way * math.max(flat, P.Speed) + UP * math.clamp(body.velocity.Y, 0, 40)
+	r.CFrame = CFrame.lookAlong(to, way)
+	r.AssemblyLinearVelocity = velocity
+	heading = way
+	Parkour.fling(velocity, P.Time, 0.9)
+	Parkour.refresh()
+	restUntil = now + 0.25
+	CameraRig.jump()
+	perform("Portal", way)
+	Bus.fire("PortalJump", { from = from, to = to })
+	return true
+end
+
 local function rideFan(f: Arena.Feature, feet: Vector3, body: Body, dt: number)
 	local reach = Vector3.new(feet.X - f.a.X, 0, feet.Z - f.a.Z).Magnitude
 	if reach > f.half or feet.Y < f.a.Y - 1 or feet.Y > f.a.Y + f.height then
@@ -517,8 +694,28 @@ local function tryFeatures(body: Body, dt: number): boolean
 			rideFan(f, feet, body, dt)
 		elseif kind == "Ring" then
 			tryRing(f, at)
+		elseif kind == "Geyser" then
+			tryGeyser(f, feet)
+		elseif kind == "Portal" then
+			if tryPortal(f, feet, body) then
+				return false -- everything else is somewhere else now
+			end
 		elseif now < restUntil then
 			continue
+		elseif kind == "Tube" then
+			local way = Moves.tubeStart(f, at, body.velocity, body.steer)
+			if way then
+				local a, b = origin + f.a, origin + f.b
+				if way < 0 then
+					a, b = b, a
+				end
+				local m = blank("Tube", "Tube", Moves.flatUnit(b - a), a, Moves.Tube.Time)
+				m.feature, m.a, m.b = f, a, b
+				m.pace = math.max(Moves.Tube.Speed, body.velocity:Dot(m.way))
+				hold(m)
+				Bus.fire("TubeIn", r.Position)
+				return true
+			end
 		elseif kind == "Zip" then
 			local share = Moves.zipStart(f, hands, body.velocity, body.steer, body.grounded)
 			if share then
@@ -572,7 +769,8 @@ local function edge(way: Vector3, ahead: number, low: number, high: number): (Ba
 	local feet = r.Position - UP * half
 	local from = feet + way * ahead + UP * (high + 0.4)
 	local hit = workspace:Raycast(from, -UP * (high - low + 0.4), rays)
-	if hit and hit.Normal.Y > 0.95 and hit.Instance:IsA("BasePart") then
+	-- not under something that hangs over the edge: the climb would end against it, again and again
+	if hit and hit.Normal.Y > 0.95 and hit.Instance:IsA("BasePart") and not workspace:Raycast(hit.Position + way * 0.7, UP * Moves.Ledge.Head, rays) then
 		return hit.Instance, hit.Position
 	end
 	return nil, Vector3.zero
@@ -625,6 +823,7 @@ function Parkour.start()
 	flow = Moves.newFlow()
 	now, restUntil, lastWall, ringAt, fanAt, tickAt, sentAt, skidAt = 0, 0, 0, -10, -10, 0, 0, 0
 	sent = ""
+	door = nil
 	heading = Vector3.zero
 	showFlow()
 end
@@ -641,6 +840,13 @@ function Parkour.jump(): boolean
 	local m = move
 	if not m then
 		return false
+	elseif m.kind == "Swing" then
+		letGo(m, true)
+		return true
+	elseif m.kind == "Tube" then
+		return true -- it is made of glass
+	elseif m.kind == "Launch" then
+		return true -- the anchor throws much farther than the legs
 	end
 	local velocity = m.way * GameConfig.Player.WalkSpeed + UP * GameConfig.Player.AirJumpSpeed
 	local seconds, keep, trick = 0.35, 0.25, "Flip"
@@ -655,6 +861,10 @@ function Parkour.jump(): boolean
 		seconds = 0.5
 	elseif m.kind == "Rail" then
 		velocity = m.way * m.pace + UP * Moves.Rail.JumpUp
+		seconds = 0.5
+	elseif m.kind == "Track" then -- always back onto the roof
+		local at = (root :: BasePart).Position
+		velocity = m.way * m.pace * 0.6 - Moves.flatUnit(at) * Moves.Track.JumpIn + UP * Moves.Track.JumpUp
 		seconds = 0.5
 	elseif m.kind == "Slide" then
 		velocity = m.way * m.pace + UP * Moves.Slide.JumpUp
@@ -682,6 +892,51 @@ function Parkour.hook(hold_: () -> Vector3?, up: number): boolean
 	local time = Skills.pullTime(way.Magnitude)
 	local m = blank("Hook", "Hook", Moves.flatUnit(way), r.Position, time + 0.15)
 	m.hold, m.b, m.pace, m.leaveUp = hold_, goal, time, up
+	hold(m)
+	return true
+end
+
+-- the rope sticks to an anchor. `rope` = its length once it is reeled in, `way` = where the hero wants to go
+function Parkour.swing(at: Vector3, rope: number, way: Vector3, held: () -> boolean, aim: (Vector3, Vector3) -> Vector3): boolean
+	local r = root
+	if not r then
+		return false
+	end
+	Parkour.cancel()
+	local offset = r.Position - at
+	local m = blank("Swing", "Swing", way, r.Position, Swings.Swing.Time + 0.2)
+	m.a, m.held, m.aim = at, held, aim
+	m.spin = Swings.start(r.AssemblyLinearVelocity, offset, way)
+	m.shortest = math.clamp(offset.Magnitude, math.min(Swings.Swing.Shortest, rope), rope)
+	m.rope = math.max(offset.Magnitude, m.shortest)
+	hold(m)
+	return true
+end
+
+function Parkour.launch(at: Vector3, way: Vector3, aim: (Vector3, Vector3) -> Vector3): boolean
+	local r = root
+	if not r then
+		return false
+	end
+	Parkour.cancel()
+	local goal = at - UP * (Swings.Launch.Under - half)
+	local time = Swings.launchTime((goal - r.Position).Magnitude)
+	local m = blank("Launch", "Hook", way, r.Position, time + 0.15)
+	m.b, m.pace, m.aim = goal, time, aim
+	hold(m)
+	return true
+end
+
+-- onto a rail that goes round in a ring: `line` gives its points in the world, `length` = one lap, `way` = 1 or -1
+function Parkour.grind(line: (number) -> Vector3, length: number, along: number, way: number, lap: () -> ()): boolean
+	local r = root
+	if not r or move then
+		return false
+	end
+	local direction = Moves.flatUnit((line(along + way) - line(along)))
+	local m = blank("Track", "Rail", direction, line(along) + UP * (half + 0.1), math.huge)
+	m.line, m.lap, m.along, m.rope, m.spot = line, lap, along, length, Vector3.new(way, 0, 0)
+	m.pace = math.clamp(r.AssemblyLinearVelocity:Dot(direction), Moves.Track.Speed, Moves.Track.Fastest)
 	hold(m)
 	return true
 end
@@ -733,8 +988,8 @@ local function keepAlive(clip: string, yaw: number)
 	end
 end
 
--- true while a move holds the body. `floor` = feet above the monsters' floor
-function Parkour.step(dt: number, floor: number, body: Body): boolean
+-- only goes on with a move that holds the body already. The hub has no arena, so nothing starts by itself there. False = the body is free
+function Parkour.ride(dt: number, floor: number, body: Body): boolean
 	local r, h = root, humanoid
 	if not r or not h then
 		return false
@@ -758,9 +1013,18 @@ function Parkour.step(dt: number, floor: number, body: Body): boolean
 		elseif update[m.kind](m, dt, body) and m.kind ~= "Ledge" and m.kind ~= "Bar" then
 			keepAlive(m.clip, m.heading)
 		end
+		return true
+	end
+	return false
+end
+
+-- true while a move holds the body. `floor` = feet above the monsters' floor
+function Parkour.step(dt: number, floor: number, body: Body): boolean
+	if not root or not humanoid then
+		return false
+	elseif Parkour.ride(dt, floor, body) then
 		return move ~= nil
 	end
-
 	skid(body, dt)
 	if tryFeatures(body, dt) or tryLedge(body) then
 		return true

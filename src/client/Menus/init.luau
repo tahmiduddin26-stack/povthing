@@ -1,6 +1,6 @@
 --!strict
 -- The menu window of the hub: opens and closes it, the wallet in its corner, controller focus, and everything the pages share.
--- Every menu stands alone: it has its own colours (UI.Themes) and no way over to another one. Tabs only lead to parts of the same menu.
+-- Every menu stands alone: its own colour is on the band, the window behind the cards has another one (UI.Themes), and there is no way over to another menu. Tabs only lead to parts of the same menu.
 -- One page is alive at a time, it is built when it opens and destroyed when it closes.
 --
 -- FOR EVERYONE   Menus.init()
@@ -18,7 +18,7 @@
 --                model(props) -> (view, set(name?, dark?))    a 3D picture, meshes arrive one per frame, dark = silhouette
 --                priceButton(props) -> { button, label, set(words, icon?, on, variant?) }
 --                pips(parent, count, props) -> set(n)         rewardRow(parent, reward, size, props) -> Frame
---                showcase(area, spec)             list on the left and a big stage beside it, for Weapons and Heroes
+--                showcase(area, items, onPick)    list on the left and a big stage beside it, for Weapons and Heroes
 --                later(fn)  every(seconds, fn)    both stop when the page closes
 
 local GuiService = game:GetService("GuiService")
@@ -30,6 +30,7 @@ local RunService = game:GetService("RunService")
 local Client = script.Parent
 local Bus = require(Client.Bus)
 local Icons = require(Client.Icons)
+local Cursor = require(Client.Cursor)
 local Input = require(Client.Input)
 local Reveal = require(Client.Reveal)
 local ScreenFx = require(Client.ScreenFx)
@@ -59,6 +60,7 @@ local PAGES: { [string]: PageModule } = {
 }
 
 local WIDTH, HEIGHT = 1100, 500
+local ROOM = Vector2.new(1150, 546) -- with the ribbon, the close button and the shadow
 local BAND = 60 -- height of the coloured header
 local MOTIFS = 7 -- pictures in it
 local TABS_LEFT, TABS_WIDTH = 284, 498
@@ -386,23 +388,27 @@ end
 
 export type PriceButton = { button: TextButton, label: TextLabel, set: (string, string?, boolean, string?) -> () }
 
+local PRICE_GAP = 6
+
 function Menus.priceButton(props: { [string]: any }): PriceButton
 	local button, label = UI.button(props)
-	local size = math.round(button.Size.Y.Offset * 0.62)
+	local size = math.round(button.Size.Y.Offset * 0.84)
 	local icon = UI.icon("coin", size, {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 12, 0.5, 0),
 		Visible = false,
 		Parent = button:FindFirstChild("Box"),
 	})
 	local function set(words: string, picture: string?, on: boolean, variant: string?)
-		local left = if picture then size + 14 else 12
+		local left = if picture then size + 10 else 12
 		icon.Visible = picture ~= nil
-		if picture then
+		if picture then -- right in front of the words, both together in the middle
 			icon.Image = Icons.id(picture)
+			local together = size + PRICE_GAP + UI.textWidth(words, props.TextSize, "title")
+			icon.Position = UDim2.new(0.5, -math.min(together, button.Size.X.Offset - 16) / 2, 0.5, 0)
+			left = size + PRICE_GAP + 8
 		end
 		label.Position = UDim2.fromOffset(left, 0)
-		label.Size = UDim2.new(1, -left - 12, 1, 0)
+		label.Size = UDim2.new(1, -left - 8, 1, 0)
 		label.Text = words
 		if variant then
 			UI.setVariant(button, variant)
@@ -426,7 +432,7 @@ function Menus.pips(parent: Instance, count: number, props: { [string]: any }): 
 	)
 	local width = (holder.Size.X.Offset - gap * (count - 1)) / count
 	local theme = UI.themeOf(parent)
-	local full, empty = if theme then theme.accent else C.Yellow, if theme then theme.card else C.Body
+	local full, empty = if theme then theme.accent else C.Yellow, if theme then theme.plain else C.Body
 	local list: { Frame } = {}
 	for i = 1, count do
 		list[i] = UI.new("Frame", {
@@ -461,7 +467,33 @@ function Menus.rewardParts(reward: any): { { icon: string, text: string } }
 	return parts
 end
 
-function Menus.rewardRow(parent: Instance, reward: any, size: number, props: { [string]: any }): Frame
+local REWARD = { icon = 1.45, gap = 2, edge = 8, between = 10, least = 16 } -- icon: times the text size, edge: room for the outline of the words
+
+-- the biggest text size up to `most` at which everything fits into the box
+local function rewardSize(parts: { { icon: string, text: string } }, most: number, box: UDim2, vertical: boolean?): number
+	local wide = if box.X.Offset > 0 then box.X.Offset else math.huge
+	local high = if box.Y.Offset > 0 then box.Y.Offset else math.huge
+	local size = most
+	while size > REWARD.least do
+		local width, height = 0, if vertical then 0 else size * REWARD.icon
+		for _, part in parts do
+			local cell = size * REWARD.icon + REWARD.gap + UI.textWidth(part.text, size, "title") + REWARD.edge
+			if vertical then
+				width, height = math.max(width, cell), height + size * REWARD.icon
+			else
+				width += cell + (if width > 0 then REWARD.between else 0)
+			end
+		end
+		if width <= wide and height <= high then
+			break
+		end
+		size -= 1
+	end
+	return size
+end
+
+-- size = the biggest text size, it shrinks until everything fits into props.Size
+function Menus.rewardRow(parent: Instance, reward: any, most: number, props: { [string]: any }): Frame
 	local row = UI.new("Frame", { Name = "Reward", BackgroundTransparency = 1, ZIndex = 4, Parent = parent })
 	for key, value in props do
 		if key ~= "Vertical" then
@@ -473,15 +505,16 @@ function Menus.rewardRow(parent: Instance, reward: any, size: number, props: { [
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, if props.Vertical then 0 else 10),
+		Padding = UDim.new(0, if props.Vertical then 0 else REWARD.between),
 		Parent = row,
 	})
-	local iconSize = math.round(size * 1.35)
-	local most = if row.Size.X.Offset > 0 then row.Size.X.Offset else math.huge
-	for i, part in Menus.rewardParts(reward) do
-		local words = math.min(UI.textWidth(part.text, size, "title") + 14, most - iconSize - 4)
+	local parts = Menus.rewardParts(reward)
+	local size = rewardSize(parts, most, row.Size, props.Vertical)
+	local iconSize = math.floor(size * REWARD.icon)
+	for i, part in parts do
+		local words = UI.textWidth(part.text, size, "title") + REWARD.edge
 		local cell = UI.new("Frame", {
-			Size = UDim2.fromOffset(iconSize + 4 + words, iconSize),
+			Size = UDim2.fromOffset(iconSize + REWARD.gap + words, iconSize),
 			BackgroundTransparency = 1,
 			LayoutOrder = i,
 			Parent = row,
@@ -491,7 +524,7 @@ function Menus.rewardRow(parent: Instance, reward: any, size: number, props: { [
 			Text = part.text,
 			TextSize = size,
 			Role = "title",
-			Position = UDim2.fromOffset(iconSize + 4, 0),
+			Position = UDim2.fromOffset(iconSize + REWARD.gap, 0),
 			Size = UDim2.fromOffset(words, iconSize),
 			Parent = cell,
 		})
@@ -502,35 +535,40 @@ end
 export type ShowItem = { id: string, title: string, blurb: string, color: Color3, icon: string? } -- with an icon there is no 3D model: the page fills the stage
 export type Showcase = {
 	first: GuiButton,
-	stage: Frame, -- 384 x 418
+	stage: Frame, -- 384 x 418, with the plate in the item's colour at STAGE_AT
 	foot: Frame, -- bottom of the stage, 372 x 44
 	side: Frame, -- right of the stage, 382 x 418
 	pick: (string) -> (),
 	status: (string, string, boolean) -> (), -- id, words under the name, equipped
 }
 
+Menus.STAGE_AT, Menus.STAGE_SIZE = Vector2.new(10, 84), Vector2.new(364, 270)
+
 -- the list of things to choose from (left) and the chosen one turning on a stage (middle)
 function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()): Showcase
 	local list = UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(276, 430), Padding = 12, Parent = area })
 	local stage = UI.panel({ Name = "Stage", Position = UDim2.fromOffset(282, 0), Size = UDim2.fromOffset(384, 418), Parent = area })
-	local rays = UI.rays(stage, C.White, 380, { ImageTransparency = 0.75 })
-	rays.Position = UDim2.fromOffset(192, 220)
-	stage.ClipsDescendants = true
+	local plate = UI.plate({
+		Color = C.White,
+		Position = UDim2.fromOffset(Menus.STAGE_AT.X, Menus.STAGE_AT.Y),
+		Size = UDim2.fromOffset(Menus.STAGE_SIZE.X, Menus.STAGE_SIZE.Y),
+		Parent = stage,
+	})
+	UI.rays(plate, C.White, Menus.STAGE_SIZE.Y - 8, { ImageTransparency = 0.6 }) -- turning things are not clipped, so they have to fit
 	local title = UI.label({ TextSize = 46, Role = "title", Position = UDim2.fromOffset(12, 8), Size = UDim2.fromOffset(360, 48), Parent = stage })
 	local blurb = UI.label({ TextSize = 18, Position = UDim2.fromOffset(12, 56), Size = UDim2.fromOffset(360, 24), Parent = stage })
-	local _, setBig = Menus.model({ Position = UDim2.fromOffset(52, 84), Size = UDim2.fromOffset(280, 274), Parent = stage })
+	local _, setBig = Menus.model({ Position = UDim2.fromOffset(52, 82), Size = UDim2.fromOffset(280, 274), Parent = stage })
 	local cells: { [string]: { button: TextButton, words: TextLabel } } = {}
 	local first: GuiButton? = nil
 
 	local function pick(id: string)
 		for _, entry in items do
 			local on = entry.id == id
-			UI.setVariant(cells[entry.id].button, if on then "yellow" else "plain")
+			UI.setVariant(cells[entry.id].button, if on then "yellow" else "card")
 			if on then
 				title.Text = entry.title
 				blurb.Text = entry.blurb
-				stage.BackgroundColor3 = UI.tint(entry.color)
-				rays.ImageColor3 = entry.color
+				plate.BackgroundColor3 = UI.plateColor(entry.color)
 				setBig(if entry.icon then nil else id)
 			end
 		end
@@ -540,7 +578,7 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 	for i, entry in items do
 		local button = UI.button({
 			Name = entry.id,
-			Variant = "plain",
+			Variant = "card",
 			Size = UDim2.fromOffset(240, 74),
 			LayoutOrder = i,
 			OnClick = function()
@@ -548,8 +586,9 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			end,
 			Parent = list,
 		})
+		UI.plate({ Color = entry.color, Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(60, 58), Parent = button })
 		if entry.icon then
-			UI.icon(entry.icon, 54, { Position = UDim2.fromOffset(14, 10), Parent = button })
+			UI.icon(entry.icon, 50, { Position = UDim2.fromOffset(14, 12), Parent = button })
 		else
 			local _, set = Menus.model({ Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(70, 66), Spin = false, Parent = button })
 			Menus.later(function()
@@ -570,9 +609,8 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 		first = first or button
 	end
 
-	-- there is more below: say so. A fat dark scroll bar, and a button that pages down and goes once you are at the end
+	-- there is more below: say so. A fat scroll bar, and a button that pages down and goes once you are at the end
 	list.ScrollBarThickness = 12
-	list.ScrollBarImageColor3 = BLACK
 	local more = UI.button({
 		Name = "More",
 		Text = "MORE BELOW",
@@ -656,15 +694,23 @@ local function showTabs(name: string, section: string?)
 	end
 end
 
+local closeWithSound: () -> ()
+
+local function showShoulders()
+	local current = page
+	local handle = current and current.handle
+	local there = Input.mode() == "Gamepad" and (next(tabButtons) ~= nil or (handle ~= nil and handle.shoulder ~= nil))
+	for _, key in shoulderKeys do
+		key.Visible = there
+	end
+end
+
 local function focus()
 	local current = page
-	if current and Input.mode() == "Gamepad" then
-		GuiService.SelectedObject = current.handle and current.handle.first or nil
+	if current then
+		Cursor.show("Menus", current.handle and current.handle.first, closeWithSound)
 	end
-	for _, key in shoulderKeys do
-		local handle = current and current.handle
-		key.Visible = Input.mode() == "Gamepad" and (next(tabButtons) ~= nil or (handle ~= nil and handle.shoulder ~= nil))
-	end
+	showShoulders()
 end
 
 -- MOVEMENT: the window comes out of goo, its page fills up in reading order, and it leaves towards where it came from
@@ -750,14 +796,12 @@ local function origin(layer: Frame): UDim2
 	return root and ScreenFx.atWorld(layer, root.Position) or UDim2.new(0, layer.AbsoluteSize.X / 2 / UI.scaleOf(layer), 1, 0)
 end
 
--- a pad may have lost its button while the page was still down there
+-- the cursor comes once the page stands still, on the button that matters
 local function refocus(at: number): Timeline.Beat
 	return {
 		at = at,
 		run = function()
-			if GuiService.SelectedObject == nil and not Reveal.busy() then
-				focus()
-			end
+			focus()
 		end,
 	}
 end
@@ -776,7 +820,7 @@ local function enterWindow(frame: Frame)
 		run = function(handle)
 			handle:add(restore)
 			layer = ScreenFx.layer(handle, gui, 20)
-			split = ScreenFx.goo(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().face, pace.grow)
+			split = ScreenFx.goo(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().window, pace.grow)
 			UI.sound("Open")
 			if first then
 				UI.sound("Goo")
@@ -790,7 +834,7 @@ local function enterWindow(frame: Frame)
 			split(pace.split)
 			if first then
 				local middle = UDim2.fromScale(0.5, 0.5)
-				ScreenFx.burst(handle, layer, middle, { count = 14, color = themeNow().header, speed = 2200, size = 40, life = 0.3 })
+				ScreenFx.burst(handle, layer, middle, { count = 14, color = themeNow().face, speed = 2200, size = 40, life = 0.3 })
 			end
 		end,
 	})
@@ -822,7 +866,7 @@ local function leaveWindow()
 			run = function(handle)
 				local layer = ScreenFx.layer(handle, gui, 20)
 				local to = origin(layer)
-				ScreenFx.shell(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().face, to, CLOSE)
+				ScreenFx.shell(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().window, to, CLOSE)
 				ScreenFx.burst(handle, layer, HOME, { count = 8, color = themeNow().accent, speed = 900, size = 34, life = 0.3 })
 			end,
 		},
@@ -910,7 +954,7 @@ function Menus.open(name: string, section: string?)
 	else
 		enterWindow(frame)
 	end
-	focus()
+	showShoulders()
 end
 
 function Menus.close()
@@ -924,12 +968,12 @@ function Menus.close()
 	openedByWalking = false
 	Input.setContext("Menu", false)
 	shoulders.Enabled = false
-	GuiService.SelectedObject = nil
+	Cursor.hide("Menus") -- back to the game
 	leaveWindow()
 	Bus.fire("MenuShown", false)
 end
 
-local function closeWithSound()
+function closeWithSound()
 	if page and not Reveal.busy() then
 		UI.sound("Close")
 		Menus.close()
@@ -957,14 +1001,16 @@ local function shoulder(direction: number)
 	end
 end
 
+-- on a light card: the yellow of the coins would get lost on a yellow band
 local function buildWallet()
 	for i, currency in { "coins", "gems" } do
 		local _, label = UI.pill({
 			Theme = if currency == "coins" then "Coins" else "Gems",
+			Color = themeNow().card,
 			Icon = if currency == "coins" then "coin" else "gem",
-			Position = UDim2.fromOffset(794 + (i - 1) * 128, 13),
-			Size = UDim2.fromOffset(120, 38),
-			TextSize = 26,
+			Position = UDim2.fromOffset(790 + (i - 1) * 130, 7),
+			Size = UDim2.fromOffset(124, 46),
+			TextSize = 34,
 			ZIndex = 5,
 			Parent = window,
 		})
@@ -993,18 +1039,18 @@ end
 -- L1 and R1 at both ends of the header
 local function buildShoulderKeys()
 	table.clear(shoulderKeys)
-	for i, name in { "L1", "R1" } do
+	for i, code in { Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1 } do
 		local key = UI.new("Frame", {
-			Name = name,
+			Name = code.Name,
 			AnchorPoint = CENTER,
-			Position = UDim2.fromOffset(if i == 1 then TABS_LEFT else TABS_LEFT + TABS_WIDTH, 8),
-			Size = UDim2.fromOffset(34, 28),
-			BackgroundColor3 = C.White,
+			Position = UDim2.fromOffset(if i == 1 then TABS_LEFT else TABS_LEFT + TABS_WIDTH - 14, 4),
+			Size = UDim2.fromOffset(38, 38),
+			BackgroundTransparency = 1,
 			ZIndex = 11,
 			Visible = false,
 			Parent = window,
-		}, { UI.new("UICorner", { CornerRadius = UDim.new(0, 6) }), UI.stroke(3, UI.edge(window)) })
-		UI.label({ Text = name, TextSize = 18, Dark = true, Fit = false, Parent = key })
+		})
+		Input.chip(key, code, { Position = UDim2.fromScale(0.5, 0.5) })
 		table.insert(shoulderKeys, key)
 	end
 end
@@ -1028,7 +1074,7 @@ local function buildBand(theme: UI.Theme)
 	local band = UI.new("Frame", {
 		Name = "Band",
 		Size = UDim2.new(1, 0, 0, BAND),
-		BackgroundColor3 = theme.header,
+		BackgroundColor3 = theme.face,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = window,
@@ -1041,7 +1087,7 @@ local function buildBand(theme: UI.Theme)
 			AnchorPoint = CENTER,
 			Position = UDim2.fromOffset(300 + (i - 1) * 118, if i % 2 == 1 then 18 else 44),
 			Rotation = if i % 2 == 1 then -14 else 12,
-			ImageColor3 = theme.face,
+			ImageColor3 = UI.shade(theme.face, 1.5),
 			ImageTransparency = 0.45,
 			ZIndex = 1,
 			Parent = band,
@@ -1071,7 +1117,7 @@ function dress(name: string)
 		AnchorPoint = CENTER,
 		Position = HOME,
 		Size = UDim2.fromOffset(WIDTH, HEIGHT),
-		Color = theme.face,
+		Color = theme.window,
 		Cut = 28,
 		Outline = 5,
 		Active = true, -- a tap inside never reaches the dark cover
@@ -1095,7 +1141,7 @@ function dress(name: string)
 	if State.profile then
 		showWallet(State.profile)
 	end
-	UI.closeButton(window, Menus.close)
+	Input.chip(UI.closeButton(window, Menus.close), "Close", { Position = UDim2.new(0, 2, 1, -2) })
 	buildShoulderKeys()
 end
 
@@ -1110,6 +1156,7 @@ end
 
 function Menus.init()
 	gui = UI.root("Menus", 50)
+	UI.fitRoot(gui, ROOM)
 	gui.Enabled = false
 	UI.dim(gui, closeWithSound)
 	UI.blurWhile("Menus", function()

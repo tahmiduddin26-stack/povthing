@@ -8,7 +8,7 @@ At most one accent colour, late.
 | Moment | TELL | GATHER | HOLD | HIT | ECHO | SETTLE |
 |---|---|---|---|---|---|---|
 | Ultimate (all 10) | 0 glint on the hero | 0.05-0.35 pulled in, floor darkens | 0.12 | 0.5 | 0.6 second ring, chunks | to 1.6 |
-| Loading picture (`src/first`, `Title`) | first frame: THE FLOOR IS, eyes in the goo, platforms | 0-0.65 goo pulled up to the empty place | 0.2, the sea stands still | 0.85 goo splat and MONSTERS! are there, white ring, wave through the sea | 0.93 yellow ring, green goo, drips grow | monsters, hero and planets join as they load; bar becomes JUMP IN! |
+| Loading picture (`src/first`, `Title`) | first frame: THE FLOOR IS, eyes in the goo, platforms | 0-0.65 goo pulled up to the empty place | 0.2, the sea stands still | 0.85 goo splat and MONSTERS! are there, white ring, wave through the sea | 0.93 yellow ring, green goo, drips grow | monsters, hero and planets join as they load; a full bar goes straight into the hub |
 | Way into the hub | button gone, hero leaps out | 0-0.42 the crowd jumps after him, goo draws back | - | 0.74 goo has covered everything | - | 0.84-1.39 it drains away |
 | Slam | in the air | falling streak | none | landing | 0.08 cracks, dust wave | to 0.8 |
 | Elite falls | swells 0.1, white | - | 0.06 | 0.16 | coins, ring | to 1 |
@@ -28,6 +28,18 @@ At most one accent colour, late.
 - Longer than 1.2 s: a tap finishes it, the reward was already given before.
 - Everything from pools or cleaned up at the end. Own ultimate in full, team mates' at one quality step less.
 - A sound per beat: rising on GATHER, silence on HOLD, low and bright together on HIT.
+
+## The effects kit
+16 meshes (`assets/blender/fxkit.py`) and 8 flipbooks of 4 x 4 frames (`fxbooks.py`, then `assets/ui/vfx/make_books.py`). Meshes are coloured by the ramp in `Shared.FxSkin`
+(a SurfaceAppearance with Overlay): it carries light and dark, `part.Color` gives the colour. TextureID cannot do that. New ramp = new id in `FxSkin.model.json`.
+Look at the ultimates in a playtest: `workspace:SetAttribute("Fx", "Quake")` on the client, or `"Ults"` for all ten.
+
+## Guns and abilities
+`GunFx` = muzzle, what flies, impact and boom of every gun, turret and drone. `AbilityFx` = the looks of the ten abilities by level (level 5 has the showpiece, evolved goes on top). `Game/Arsenal` only says when and where.
+Everything is counted by `Small.may` (Muzzle, Impact, Boom, Touch, Show: so many a second for each quality, team mates share 60% at one step lower, less with LESS FLASHING).
+Refused = the cheap version; a boom always shows how far it reached. Pieces come from "small" sets, which never take what an ultimate needs (`extra` in FxKit). During an ultimate booms are simple.
+Nothing of ours is red. Puddles, black holes and booms call `Vfx.cover`, which draws the outlines of red warnings over everything.
+Preview: `workspace:SetAttribute("Fx", "Guns")`, `"Arms"`, `"Saws 3"` (6 = evolved), `"Load"` for the worst case. All words are at the top of `FxPreview`. Works in the hub (toy targets) and in a run (hits do not count).
 
 ## The pack show
 `PackShow` plays on its own stage at (0, 1500, 0), seen by this client only, with a double of the player's character. Not in the hub, because stalls and players

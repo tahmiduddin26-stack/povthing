@@ -95,6 +95,7 @@ local function buildFloor(parent: Instance)
 	for side = -1, 1, 2 do
 		local a = collider(Vector3.new(half.X * 2, h, 4), CFrame.new(0, top + h / 2, side * (half.Y - inset + 2)), false, parent)
 		local b = collider(Vector3.new(4, h, half.Y * 2), CFrame.new(side * (half.X - inset + 2), top + h / 2, 0), false, parent)
+		a.Name, b.Name = "EdgeWall", "EdgeWall" -- riders of the edge rail pass through them (client/HubRail)
 		a.CanQuery = false
 		b.CanQuery = false
 	end
@@ -462,7 +463,7 @@ local function askedLevel(player: Player, data: any): (number?, string)
 		return nil, "UNKNOWN PLANET"
 	end
 	if level > openPlanet(player) then
-		return nil, Planets.need(level)
+		return nil, Planets.need(level, dataService().get(player))
 	end
 	return level, ""
 end
@@ -515,6 +516,16 @@ local function connectActions()
 			ignored[player] = true
 			leave(player)
 		end
+		return true, nil
+	end)
+	-- a planet that was left halfway goes back to its first sector
+	actions.handle("StartOver", function(player: Player, data: any): (boolean, any)
+		local level, problem = askedLevel(player, data)
+		if not level then
+			return false, problem
+		end
+		local progress = require(script.Parent:WaitForChild("Progress")) :: any
+		progress.forget(player, level)
 		return true, nil
 	end)
 	actions.handle("PlaySolo", function(player: Player, data: any): (boolean, any)

@@ -19,7 +19,9 @@ local LAST = 6 -- tutorial steps, saved in profile.tutorial
 local SKILLS = {
 	{ step = 7, name = "hook", action = "Hook", done = "HookThrown", touch = "TAP HOOK TO SWING UP", key = "%s = HOOK. SWING TO A TOWER" },
 	{ step = 8, name = "gadget", action = "Gadget", done = "GadgetThrown", touch = "TAP THE NEW BUTTON TO THROW", key = "%s = THROW YOUR GADGET" },
+	{ step = 9, name = "swing", action = "Hook", done = "SwingStarted", touch = "HOLD THE BUTTON WHEN IT PULSES", key = "SWING PULSES? HOLD %s" },
 }
+local TOASTS_OVER, TOASTS_ALONE = 104, 24 -- toasts share the lower edge with the hint
 local player = Players.LocalPlayer
 
 local gui: ScreenGui
@@ -33,6 +35,7 @@ local function say(text: string)
 		line.Text = text
 		card.Size = UDim2.fromOffset(UI.textWidth(text, 32) + 64, 60)
 		card.Visible = true
+		UI.toastLane(TOASTS_OVER)
 		UI.popIn(card)
 		UI.sound("Hover")
 	end
@@ -42,6 +45,9 @@ local function done()
 	UI.sound("Tick")
 	UI.popOut(card)
 	task.wait(0.35)
+	if State.run then
+		UI.toastLane(TOASTS_ALONE)
+	end
 end
 
 local function byMode(keyboard: string, gamepad: string, touch: string): string
@@ -155,7 +161,7 @@ local function teachSkills(mine: number)
 	end
 	for _, hint in SKILLS do
 		local run, profile = State.run, State.profile
-		if not run or not profile or profile.tutorial >= hint.step or not (run.skills :: any)[hint.name] then
+		if not run or not profile or profile.tutorial >= hint.step or not ((run.skills :: any)[hint.name] or hint.name == "swing") then
 			continue
 		end
 		task.wait(5)

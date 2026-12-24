@@ -1,5 +1,6 @@
 --!strict
 -- The REWARDS page: seven days of daily rewards on top, day 7 twice as wide, and six gifts for playing today along a line below.
+-- Days and gifts are two kinds of card, and the plate behind a picture says what is inside: coins, gems or both.
 -- A whole card is the button. What it says at the bottom is its state: CLAIM, the time that is left, CLAIMED or how many days to go.
 -- A claim pays with a burst and coins that fly into the wallet, day 7 gets the big reveal.
 
@@ -13,8 +14,10 @@ type State = "ready" | "done" | "soon" | "locked"
 type Card = {
 	button: TextButton,
 	size: Vector2,
+	base: string, -- the button's look while it waits
 	art: ViewportFrame,
-	rays: ImageLabel,
+	plate: Frame, -- behind the picture, in the colour of the reward
+	color: Color3,
 	tick: Frame,
 	strip: Frame, -- the word at the bottom lies on it
 	word: TextLabel,
@@ -34,9 +37,10 @@ local DAY, LAST = Vector2.new(123, 200), Vector2.new(262, 200)
 local DAYS_TOP = 30
 local LINE_TOP, LINE_HEIGHT, KNOB = 268, 12, 24
 local GIFT, GIFTS_TOP = Vector2.new(168, 124), 292
-local STRIP = 36
+local STRIP = 34
 local PULSE = 1 -- seconds between two beats of a card that is ready
-local COLORS = { coins = C.Yellow, gems = C.Pink, both = C.Orange }
+-- of the plates: gold stands out on blue, blue gems on pink
+local COLORS = { coins = Color3.fromHex("3F9BFF"), gems = Color3.fromHex("FF6FB0"), both = Color3.fromHex("FFB52E") }
 
 local DAY_LOOKS: { Look } = {
 	{ model = "LootCoin", fill = 0.8 },
@@ -115,8 +119,10 @@ type Place = {
 	name: string,
 	at: Vector2,
 	size: Vector2,
-	art: Vector2,
+	base: string,
+	art: Vector2, -- middle of the picture and its plate
 	artSize: number,
+	plate: Vector2,
 	tick: Vector2,
 	row: Vector2,
 	rowSize: Vector2,
@@ -130,7 +136,7 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 	local size = place.size
 	local button = UI.button({
 		Name = place.name,
-		Variant = "card",
+		Variant = place.base,
 		Position = UDim2.fromOffset(place.at.X, place.at.Y),
 		Size = UDim2.fromOffset(size.X, size.Y),
 		OnClick = function()
@@ -140,9 +146,13 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 	})
 	local holder =
 		UI.new("Frame", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2, Parent = button })
-	-- a turning picture is not clipped by its card, so it has to fit
-	local round = 2 * math.min(place.art.X, place.art.Y, size.X - place.art.X) - 4
-	local rays = UI.rays(holder, color, round, { Position = UDim2.fromOffset(place.art.X, place.art.Y), ImageTransparency = 0.35 })
+	local plate = UI.plate({
+		Color = color,
+		AnchorPoint = CENTER,
+		Position = UDim2.fromOffset(place.art.X, place.art.Y),
+		Size = UDim2.fromOffset(place.plate.X, place.plate.Y),
+		Parent = holder,
+	})
 	local big = place.artSize * look.fill
 	local art, set = menu.model({
 		AnchorPoint = CENTER,
@@ -190,8 +200,10 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 	card = {
 		button = button,
 		size = size,
+		base = place.base,
 		art = art,
-		rays = rays,
+		plate = plate,
+		color = color,
 		tick = buildTick(button, place.tick, 38),
 		strip = strip,
 		word = UI.label({ TextSize = 25, Role = "title", Position = UDim2.fromOffset(5, 0), Size = UDim2.new(1, -10, 1, 0), ZIndex = 2, Parent = strip }),
@@ -228,11 +240,10 @@ local function paint(card: Card, state: State, word: string, share: number?)
 	local before = card.state
 	card.state = state
 	local theme = UI.themeOf(card.button) :: UI.Theme
-	UI.setVariant(card.button, if state == "ready" then "yellow" elseif state == "done" then "done" else "card")
+	UI.setVariant(card.button, if state == "ready" then "yellow" elseif state == "done" then "done" else card.base)
 	box.BackgroundColor3 = if state == "ready" then C.Green elseif state == "done" then UI.tint(C.Green) elseif state == "soon" then C.White else theme.plain
 	card.word.TextColor3 = UI.tone(card.word, if state == "done" then "good" else "text")
-	card.rays.Visible = state ~= "done"
-	card.rays.ImageColor3 = if state == "ready" then C.White else card.rays.ImageColor3
+	card.plate.BackgroundColor3 = if state == "ready" then C.White elseif state == "done" then UI.tint(card.color) else UI.plateColor(card.color)
 	card.tick.Visible = state == "done"
 	if before and state == "done" then
 		UI.pop(card.tick, 1.8)
@@ -273,12 +284,14 @@ function Page.build(menu: any, area: Frame): any
 				name = if last then `DAY {i}: THE BIG ONE!` else `DAY {i}`,
 				at = Vector2.new((i - 1) * (DAY.X + GAP), DAYS_TOP),
 				size = size,
-				art = Vector2.new(size.X / 2, 74),
-				artSize = if last then 122 else 100,
+				base = "card",
+				art = Vector2.new(size.X / 2, 71),
+				artSize = if last then 128 else 112,
+				plate = Vector2.new(size.X - 18, 78),
 				tick = Vector2.new(size.X - 26, 48),
-				row = Vector2.new(size.X / 2, 136),
-				rowSize = Vector2.new(size.X - 8, 40),
-				number = if last then 33 else 30,
+				row = Vector2.new(size.X / 2, 135),
+				rowSize = Vector2.new(size.X - 6, 50),
+				number = 38,
 				stacked = false,
 				spin = last,
 			},
@@ -321,7 +334,6 @@ function Page.build(menu: any, area: Frame): any
 			ZIndex = 3,
 			Parent = area,
 		}, { UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }), UI.stroke(4, UI.edge(area)) })
-		local both = gift.reward.coins ~= nil and gift.reward.gems ~= nil
 		gifts[i] = buildCard(
 			menu,
 			area,
@@ -329,12 +341,14 @@ function Page.build(menu: any, area: Frame): any
 				name = `{gift.minutes} MINUTES`,
 				at = Vector2.new(x, GIFTS_TOP),
 				size = GIFT,
-				art = Vector2.new(43, 53),
-				artSize = 76,
+				base = "card2",
+				art = Vector2.new(39, 55),
+				artSize = 84,
+				plate = Vector2.new(64, 48),
 				tick = Vector2.new(62, 58),
-				row = Vector2.new(119, 54),
-				rowSize = Vector2.new(86, 54),
-				number = if both then 20 else 26,
+				row = Vector2.new(120, 55),
+				rowSize = Vector2.new(94, 52),
+				number = 36,
 				stacked = true,
 				spin = false,
 			},

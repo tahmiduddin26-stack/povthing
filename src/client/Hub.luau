@@ -223,6 +223,9 @@ local function buildNpc(spec: HubLayout.Npc, seed: number)
 		tag = flat * CFrame.new(0, 0.7, -2.2)
 		local _, speech = panel(flat * CFrame.new(0, 7, 0) * CFrame.Angles(math.rad(25), 0, 0), Vector2.new(9, 2.4))
 		label(box(speech, CREAM, INK, 0.7, 0.14), "WALK IN TO PLAY!", ORANGE, { 0.05, 0.1, 0.9, 0.8 }, 0.1)
+		if spec.talk then -- walking up to them opens it, as at a shop
+			floorText(flat * CFrame.new(0, 0, -5), string.upper(spec.talk), Vector2.new(9, 3))
+		end
 	end
 	local _, gui = panel(tag * CFrame.Angles(math.rad(25), 0, 0), Vector2.new(4.6, 1.3))
 	label(box(gui, NAVY, TEAL, 0.35, 0.1), spec.title, CREAM, { 0.06, 0.08, 0.88, 0.84 }, 0.07)
@@ -736,10 +739,22 @@ local function standAt(position: Vector3): string?
 	for _, shop in HubLayout.shops do
 		try(shop.menu, HubLayout.cframe(shop.x, shop.z, shop.yaw):PointToWorldSpace(HubLayout.STAND), HubLayout.STAND_RADIUS)
 	end
+	for _, npc in HubLayout.npcs do
+		if npc.talk then
+			try(npc.talk, HubLayout.npcCFrame(npc).Position, HubLayout.STAND_RADIUS)
+		end
+	end
 	return best
 end
 
+local STAND_EVERY = 0.1 -- seconds
+local standAgain = 0
+
 local function checkStand(position: Vector3)
+	if os.clock() < standAgain then
+		return
+	end
+	standAgain = os.clock() + STAND_EVERY
 	local stand = standAt(position)
 	if stand == menuOpen then
 		return

@@ -64,6 +64,44 @@ function Strokes.ring(set: Set, color: Color3, r0: number, r1: number, time: num
 	Pieces.go(plate, time, nil, V(r1 * 2, 0.05, r1 * 2), "out", 1, (wait or 0) + 0.002)
 end
 
+-- A mesh (or any piece) that springs up after `wait`, stands there for `stay` and is gone again. It grows out of the point it stands on.
+export type Spring = { wait: number?, grow: number?, stay: number?, gone: number?, ease: Pieces.Ease?, look: Pieces.Look? }
+function Strokes.spring(set: Set, kind: Pieces.Kind, color: Color3, at: CFrame, size: Vector3, how: Spring?): Pieces.Piece?
+	local h = how or {} :: Spring
+	local wait, grow = h.wait or 0, h.grow or 0.1
+	local piece = Pieces.take(set, kind, color, at, V(0.05, 0.05, 0.05), h.look)
+	Pieces.go(piece, grow, nil, size, h.ease or "out", nil, wait)
+	Pieces.go(piece, h.gone or 0.2, nil, V(0.05, 0.05, 0.05), "in", nil, wait + grow + (h.stay or 0.3))
+	return piece
+end
+
+-- a wave with a real, thick lip that rolls from radius r0 to r1 and sinks into the floor
+function Strokes.wall(set: Set, color: Color3, r0: number, r1: number, tall: number, time: number, wait: number?, spot: Vector3?)
+	local wave = Pieces.take(set, "Shock", color, CFrame.Angles(0, rng:NextNumber(0, 6), 0) + (spot or Vector3.zero), V(0.05, 0.05, 0.05))
+	local at = wait or 0
+	Pieces.go(wave, 0.001, nil, V(r0 * 2, tall * 0.6, r0 * 2), "line", nil, at)
+	Pieces.go(wave, time * 0.6, nil, V(r0 + (r1 - r0) * 0.85, tall / 2, r0 + (r1 - r0) * 0.85) * 2, "out", nil, at + 0.002)
+	Pieces.go(wave, time * 0.4, nil, V(r1 * 2, 0.05, r1 * 2), "line", 0.35, at + time * 0.6)
+	Pieces.go(wave, 0.03, nil, V(0.05, 0.05, 0.05), "line", nil, at + time)
+end
+
+-- the floor breaks: a dark gap, and light in it unless `light` is nil
+function Strokes.broken(set: Set, dark: Color3, light: Color3?, wide: number, grow: number, stay: number, wait: number?, at: CFrame?)
+	local seat = (at or CFrame.identity) * CFrame.Angles(0, rng:NextNumber(0, 6), 0)
+	local how: Spring = { wait = wait, grow = grow, stay = stay, gone = 0.35, look = { bare = true, dull = true } }
+	Strokes.spring(set, "Crack", dark, seat, V(wide, 0.16, wide * 0.95), how)
+	if light then
+		local inner: Spring = { wait = wait, grow = grow, stay = stay * 0.6, gone = 0.3, look = { bare = true } }
+		Strokes.spring(set, "Crack", light, seat + V(0, 0.12, 0), V(wide * 0.9, 0.16, wide * 0.86), inner)
+	end
+end
+
+-- a flat animated picture on the floor. It is not there at all until it has been loaded
+function Strokes.sheet(set: Set, color: Color3, texture: string, wide: number, time: number, height: number, wait: number?)
+	local seat = CFrame.Angles(0, rng:NextNumber(0, 6), 0) + V(0, height, 0)
+	Pieces.take(set, "Sheet", color, seat, V(wide, 0.05, wide), { texture = texture, plays = time, wait = wait })
+end
+
 -- the bright frame of a hit: a flat white blob that is big at once and gone at once
 function Strokes.core(set: Set, color: Color3, radius: number, height: number)
 	local core = Pieces.take(set, "Blob", color, CFrame.new(0, height, 0), V(radius * 0.5, 2, radius * 0.5), { clear = 0.08 })

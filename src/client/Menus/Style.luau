@@ -12,9 +12,8 @@ local UI = require(script.Parent.Parent.UI)
 local CONFIRM = 3 -- seconds in which the second tap buys
 local BITS = 22
 local VICTIM = "Blorbit"
-local VIEW = Vector2.new(376, 274) -- the part of the stage it plays in
-local HERO_AT = Vector2.new(236, 140)
-local MIDDLE = Vector2.new(188, 150)
+local HERO_AT = Vector2.new(230, 138)
+local MIDDLE = Vector2.new(182, 148)
 local WAIT, CYCLE = 0.8, 1.9 -- the monster bursts, and is back
 local STUD = 26 -- pixels
 local CENTER = Vector2.new(0.5, 0.5)
@@ -38,12 +37,12 @@ local function statusOf(style: Extras.Style, profile: any): string
 	return `{what}: {style.gems} GEMS`
 end
 
--- the little film on the stage. Returns what to show, and the hero to show it with
+-- the little film on the plate of the stage. Returns what to show, and the hero to show it with
 local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (string) -> ())
 	local view = UI.new("Frame", {
 		Name = "Film",
-		Position = UDim2.fromOffset(4, 84),
-		Size = UDim2.fromOffset(VIEW.X, VIEW.Y),
+		Position = UDim2.fromOffset(menu.STAGE_AT.X, menu.STAGE_AT.Y),
+		Size = UDim2.fromOffset(menu.STAGE_SIZE.X, menu.STAGE_SIZE.Y),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		ZIndex = 2,
@@ -177,8 +176,8 @@ local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (strin
 	return show, setHero
 end
 
-local function buildWorn(side: Frame, y: number, heading: string): TextLabel
-	local panel = UI.panel({ Name = heading, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, 80), Parent = side })
+local function buildWorn(side: Frame, y: number, heading: string, color: Color3): TextLabel
+	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, 80), Parent = side })
 	UI.label({
 		Text = heading,
 		TextSize = 17,
@@ -218,8 +217,9 @@ function Style.build(menu: any, area: Frame): any
 	film, setHero = buildFilm(menu, show.stage)
 	local side: Frame = show.side
 	local foot = UI.label({ TextSize = 28, Role = "title", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
-	local trail = buildWorn(side, 0, "YOUR TRAIL")
-	local burst = buildWorn(side, 94, "YOUR KILL EFFECT")
+	local theme = UI.themeOf(area) :: UI.Theme
+	local trail = buildWorn(side, 0, "YOUR TRAIL", theme.card)
+	local burst = buildWorn(side, 94, "YOUR KILL EFFECT", theme.card2)
 	UI.label({
 		Text = "JUST FOR LOOKS. ONE OF EACH AT A TIME",
 		TextSize = 18,

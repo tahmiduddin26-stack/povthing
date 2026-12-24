@@ -2,14 +2,15 @@
 -- What you see while walking around the hub: wallet and next goal, account level, the column of menu buttons, the starter offer
 -- and one thing at the bottom: PLAY and PLAY WITH FRIENDS, the countdown to a flight, how the pads work, or the pad you stand on.
 -- Hidden during a run (State.run or the RunId attribute). PLAY and the portal do the same: the server counts down from 5
--- (attributes FlyAt, FlyLevel, FlyPortal on the player). Bus "FlyCount" tells the portal which number to show.
+-- (attributes FlyAt, FlyLevel, FlyPortal on the player). Bus "FlyCount" tells the portal which number to show, "PadCount" is the same for
+-- the pad you stand on. client/Sound plays the countdown from both.
 -- Controller: Y = play, start now or pick a planet, X = play with friends, B = leave, L1 = pick from the column, D-pad = planet on a pad.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Bus = require(script.Parent.Bus)
+local Cursor = require(script.Parent.Cursor)
 local Input = require(script.Parent.Input)
 local Menus = require(script.Parent.Menus)
 local PlayPage = require(script.Parent.Menus.Play)
@@ -19,12 +20,14 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local HubLayout = require(ReplicatedStorage.Shared.HubLayout)
 local Planets = require(ReplicatedStorage.Shared.Planets)
+local Power = require(ReplicatedStorage.Shared.Power)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
 type Goal = { title: string, page: string, currency: "coins" | "gems", price: number }
 
 local C = UI.Colors
+local UserInputService = game:GetService("UserInputService")
 local MIN_PARTY = 2
 local CENTER = Vector2.new(0.5, 0.5)
 local TICK = 0.2
@@ -41,6 +44,8 @@ local COLUMN = { -- two side by side, each in the colours of its menu
 	{ page = "Index", icon = "book" },
 }
 local COLUMN_STEP = Vector2.new(88, 82)
+-- hidden for now: every page has a shop or a character in the hub that opens it by walking up
+local SHOW_COLUMN = false
 local BADGED = { "Rewards", "Quests", "Pass", "Index" }
 
 local HubHud = {}
@@ -49,6 +54,11 @@ local player = Players.LocalPlayer
 local root: Frame
 local menuSeen = 0 -- os.clock() when a menu was last open
 local wasReading = false
+
+-- the pad button that does the same, on its corner
+local function padKey(parent: Instance, key: Enum.KeyCode)
+	Input.chip(parent, key, { Position = UDim2.new(1, -6, 0, 4) })
+end
 
 -- WALLET, GOAL AND LEVEL --------------------------------------------------------------------------------------------
 
@@ -59,7 +69,15 @@ local goal: Goal? = nil
 local levelLabel: TextLabel
 local levelBar: UI.Bar
 local rankLabel: TextLabel
+local levelPill: Frame
 local shownLevel = 0
+
+local function pressGoal()
+	if goal then
+		UI.sound("Click")
+		Menus.open(goal.page)
+	end
+end
 
 local function buildWallet()
 	for _, entry in { { currency = "gems", icon = "gem", x = -72, width = 164 }, { currency = "coins", icon = "coin", x = -250, width = 180 } } do
@@ -77,7 +95,7 @@ local function buildWallet()
 		})
 		wallet[entry.currency] = { label = label, shown = -1 }
 	end
-	UI.iconButton({
+	local settings = UI.iconButton({
 		Name = "Settings",
 		Theme = "Settings",
 		Variant = "face",
@@ -85,11 +103,13 @@ local function buildWallet()
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -12, 0, 6),
 		Size = UDim2.fromOffset(46, 46),
+		ZIndex = 3, -- its sticker lies over the goal bar
 		OnClick = function()
 			Menus.open("Settings")
 		end,
 		Parent = root,
 	})
+	Input.chip(settings, Enum.KeyCode.ButtonL1, { Position = UDim2.fromScale(0, 1) })
 	goalButton = UI.new("TextButton", {
 		Name = "Goal",
 		Text = "",
@@ -101,16 +121,12 @@ local function buildWallet()
 		Parent = root,
 	})
 	goalBar = UI.bar({ Theme = "Level", Size = UDim2.fromScale(1, 1), Color = C.Teal, TextSize = 21, Value = 0, Parent = goalButton })
-	goalButton.Activated:Connect(function()
-		if goal then
-			UI.sound("Click")
-			Menus.open(goal.page)
-		end
-	end)
+	Input.chip(goalButton, Enum.KeyCode.DPadUp, { Position = UDim2.new(0, -4, 0.5, 0) })
+	goalButton.Activated:Connect(pressGoal)
 end
 
 local function buildLevel()
-	local _, label = UI.pill({
+	local pill, label = UI.pill({
 		Theme = "Level",
 		Position = UDim2.fromOffset(12, 8),
 		Size = UDim2.fromOffset(88, 42),
@@ -119,7 +135,7 @@ local function buildLevel()
 		ZIndex = 2,
 		Parent = root,
 	})
-	levelLabel = label
+	levelPill, levelLabel = pill, label
 	levelBar = UI.bar({ Theme = "Level", Position = UDim2.fromOffset(94, 15), Size = UDim2.fromOffset(200, 28), TextSize = 19, Value = 0, Parent = root })
 	rankLabel = UI.label({
 		TextSize = 24,
@@ -130,6 +146,13 @@ local function buildLevel()
 		Size = UDim2.fromOffset(280, 28),
 		Parent = root,
 	})
+end
+
+local function placeTop()
+	local by = UI.topRow(root)
+	levelPill.Position = UDim2.fromOffset(12 + by, 8)
+	levelBar.frame.Position = UDim2.fromOffset(94 + by, 15)
+	rankLabel.Position = UDim2.fromOffset(16 + by, 54)
 end
 
 local function showWallet(profile: any)
@@ -208,18 +231,19 @@ end
 
 -- MENU BUTTONS ------------------------------------------------------------------------------------------------------
 
-local firstOfColumn: TextButton? = nil
 local badges: { [string]: (string?) -> () } = {}
 
 local function buildColumn()
 	local column = UI.new("Frame", {
 		Name = "Column",
+		Visible = SHOW_COLUMN,
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 14, 0.5, 38),
 		Size = UDim2.fromOffset(62 + COLUMN_STEP.X, 62 + COLUMN_STEP.Y * (#COLUMN / 2 - 1)),
 		BackgroundTransparency = 1,
 		Parent = root,
 	})
+	local cells: { TextButton } = {}
 	for i, entry in COLUMN do
 		local button = UI.iconButton({
 			Name = entry.page,
@@ -234,11 +258,25 @@ local function buildColumn()
 			end,
 			Parent = column,
 		})
-		firstOfColumn = firstOfColumn or button
+		cells[i] = button
 		if table.find(BADGED, entry.page) then
 			badges[entry.page] = UI.badge(button)
 		end
 	end
+	-- on a phone the movement stick owns the lower left corner: four wide under the level bar instead of two wide at the side
+	local function arrange()
+		local touch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+		local across = if touch then 4 else 2
+		local down = math.ceil(#COLUMN / across)
+		column.AnchorPoint = Vector2.new(0, if touch then 0 else 0.5)
+		column.Position = if touch then UDim2.fromOffset(14, 122) else UDim2.new(0, 14, 0.5, 38)
+		column.Size = UDim2.fromOffset(62 + COLUMN_STEP.X * (across - 1), 62 + COLUMN_STEP.Y * (down - 1))
+		for i, button in cells do
+			button.Position = UDim2.fromOffset((i - 1) % across * COLUMN_STEP.X, (i - 1) // across * COLUMN_STEP.Y)
+		end
+	end
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(arrange)
+	arrange()
 end
 
 local function showBadges()
@@ -262,36 +300,8 @@ local friendsLabel: TextLabel
 local guide: Friends
 local guiding = false
 
--- the pad button that does the same, shown on its corner
-local function padKey(parent: Instance, action: string)
-	local key = UI.new("Frame", {
-		Name = "Key",
-		AnchorPoint = CENTER,
-		Position = UDim2.new(1, -6, 0, 4),
-		Size = UDim2.fromOffset(34, 32),
-		BackgroundColor3 = C.White,
-		ZIndex = 8,
-		Parent = parent,
-	}, { UI.new("UICorner", { CornerRadius = UDim.new(0, 6) }), UI.stroke(3) })
-	local label = UI.label({ TextSize = 20, Dark = true, Fit = false, Parent = key })
-	Input.onMode(function(mode)
-		key.Visible = mode == "Gamepad"
-		if key.Visible then
-			label.Text = Input.glyph(action)
-			key.Size = UDim2.fromOffset(math.max(34, UI.textWidth(label.Text, 20) + 16), 32)
-		end
-	end)
-end
-
 local function pressPlay()
 	Menus.act({ button = play, label = playLabel, name = "PlaySolo", quiet = true, quick = true })
-end
-
--- the button that was selected is gone, a controller goes on with this one
-local function refocus(button: TextButton)
-	if GuiService.SelectedObject then
-		GuiService.SelectedObject = button
-	end
 end
 
 local function showInvite()
@@ -311,7 +321,6 @@ local function pressFriends()
 		done = function()
 			guiding = true
 			guide.panel.Visible = true
-			refocus(guide.ok)
 			showInvite()
 			UI.sound("Open")
 			UI.popIn(guide.panel, 0.7)
@@ -342,7 +351,7 @@ local function buildPlay()
 		OnClick = pressPlay,
 		Parent = buttons,
 	})
-	padKey(play, "Ult") -- Y
+	padKey(play, Enum.KeyCode.ButtonY) -- Y
 	friends, friendsLabel = UI.button({
 		Name = "Friends",
 		Text = "PLAY WITH FRIENDS",
@@ -353,13 +362,13 @@ local function buildPlay()
 		OnClick = pressFriends,
 		Parent = buttons,
 	})
-	padKey(friends, "Smart") -- X
+	padKey(friends, Enum.KeyCode.ButtonX) -- X
 end
 
 local function buildGuide()
 	local panel = UI.panel({
 		Name = "Friends",
-		Theme = "Heroes", -- pink like the pads
+		Theme = "Pad",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = BOTTOM,
 		Size = UDim2.fromOffset(600, 150),
@@ -397,7 +406,8 @@ local function buildGuide()
 		end,
 		Parent = panel,
 	})
-	padKey(ok, "Close")
+	padKey(ok, Enum.KeyCode.ButtonB)
+	padKey(invite, Enum.KeyCode.ButtonX)
 	guide = { panel = panel, invite = invite, ok = ok }
 end
 
@@ -455,7 +465,7 @@ local function buildTrip()
 		OnClick = pickPlanet,
 		Parent = panel,
 	})
-	padKey(planets, "Ult") -- Y
+	padKey(planets, Enum.KeyCode.ButtonY) -- Y
 	local stay, stayLabel = UI.button({
 		Variant = "red",
 		TextSize = 36,
@@ -464,7 +474,7 @@ local function buildTrip()
 		OnClick = stayHere,
 		Parent = panel,
 	})
-	padKey(stay, "Close")
+	padKey(stay, Enum.KeyCode.ButtonB)
 	trip = {
 		panel = panel,
 		title = UI.label({ TextSize = 64, Role = "title", Position = UDim2.fromOffset(20, 8), Size = UDim2.fromOffset(560, 70), Parent = panel }),
@@ -494,15 +504,18 @@ local function showCount()
 		trip.title.Text = if left > 0 then `FLYING IN {left}` else "HERE WE GO!"
 		trip.planets.Visible = left > 0
 		trip.stay.Visible = left > 0
-		if left > 0 then
-			UI.sound("Tick")
-		end
 	end
 end
 
 local function tripLines()
 	local level, walking = player:GetAttribute("FlyLevel"), player:GetAttribute("FlyPortal") == true
-	local planet = Worlds.level(if typeof(level) == "number" then level else 1).title
+	local index = if typeof(level) == "number" then level else 1
+	local planet = Worlds.level(index).title
+	local profile = State.profile
+	if profile then
+		local save = profile.saves[tostring(index)]
+		planet ..= if save then `  -  BACK TO SECTOR {save.sector}` else `  -  POWER {Power.ofProfile(profile)} OF {Power.need(index)}`
+	end
 	trip.line.Text = if walking then `{planet}  -  WALK OUT TO CANCEL` else planet
 	trip.stayLabel.Text = if walking then "LEAVE" else "CANCEL"
 end
@@ -677,10 +690,7 @@ local function onFlight()
 			Bus.fire("PlayPressed")
 			UI.popIn(trip.panel, 0.7)
 			trip.panel.Visible = true
-			refocus(trip.stay)
 		end
-	elseif before and player:GetAttribute("RunId") == nil then
-		UI.sound("Close")
 	end
 	showCount()
 	showBottom()
@@ -740,7 +750,7 @@ end
 local function buildPadBar()
 	local panel = UI.panel({
 		Name = "PadBar",
-		Theme = "Heroes", -- pink like the pad
+		Theme = "Pad",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -18),
 		Size = UDim2.fromOffset(600, 172),
@@ -808,13 +818,20 @@ local function buildPadBar()
 		OnClick = pressPlay,
 		Parent = panel,
 	})
+	padKey(start, Enum.KeyCode.ButtonY)
+	padKey(solo, Enum.KeyCode.ButtonY)
+	padKey(leave, Enum.KeyCode.ButtonB)
+	padKey(invite, Enum.KeyCode.ButtonX)
+	local left, right = arrow("<", 20, -1), arrow(">", 518, 1)
+	Input.chip(left, Enum.KeyCode.DPadLeft, { Position = UDim2.fromOffset(4, 4) })
+	Input.chip(right, Enum.KeyCode.DPadRight, { Position = UDim2.new(1, -4, 0, 4) })
 	bar = {
 		panel = panel,
 		clock = clock,
 		title = UI.label({ TextSize = 36, Role = "title", Position = UDim2.fromOffset(92, 28), Size = UDim2.fromOffset(416, 42), Parent = panel }),
 		line = UI.label({ TextSize = 18, Tone = "soft", Position = UDim2.fromOffset(92, 70), Size = UDim2.fromOffset(416, 24), Parent = panel }),
-		left = arrow("<", 20, -1),
-		right = arrow(">", 518, 1),
+		left = left,
+		right = right,
 		start = start,
 		startLabel = startLabel,
 		leave = leave,
@@ -874,6 +891,18 @@ local function showClock()
 	end
 end
 
+local padCount: number? = nil
+
+-- seconds until the pad under your feet starts, for client/Sound. Goes on behind an open menu, the server counts there too
+local function countPad()
+	local ends = if pad then number(pad, "EndsAt") else 0
+	local left = if ends > 0 then math.max(math.ceil(ends - Menus.now()), 0) else nil
+	if left ~= padCount then
+		padCount = left
+		Bus.fire("PadCount", left)
+	end
+end
+
 -- CONTROLLER --------------------------------------------------------------------------------------------------------
 
 local pads: InputContext
@@ -895,14 +924,26 @@ local function buildPadKeys()
 			[K.ButtonX] = function()
 				if buttons.Visible then
 					pressFriends()
+				elseif (pad and bar.invite.Visible) or (guiding and guide.invite.Visible) then
+					task.spawn(PlayPage.invite)
 				end
 			end,
 			[K.ButtonL1] = function()
-				GuiService.SelectedObject = firstOfColumn
+				Menus.open("Settings")
+			end,
+			[K.DPadUp] = function()
+				pressGoal()
+			end,
+			[K.ButtonSelect] = function() -- a cursor for everything else
+				if Cursor.on() then
+					Cursor.hide("Hub")
+				elseif os.clock() - Cursor.offAt > TICK * 2 then
+					Cursor.show("Hub", if buttons.Visible then play else nil, function() end)
+				end
 			end,
 			[K.ButtonB] = function()
-				if GuiService.SelectedObject then
-					GuiService.SelectedObject = nil
+				if Cursor.on() or os.clock() - Cursor.offAt < TICK * 2 then
+					Cursor.hide("Hub")
 				elseif flyAt then
 					stayHere()
 				elseif pad then
@@ -912,14 +953,10 @@ local function buildPadKeys()
 				end
 			end,
 			[K.DPadLeft] = function()
-				if not GuiService.SelectedObject then
-					turnLevel(-1)
-				end
+				turnLevel(-1)
 			end,
 			[K.DPadRight] = function()
-				if not GuiService.SelectedObject then
-					turnLevel(1)
-				end
+				turnLevel(1)
 			end,
 		} :: { [Enum.KeyCode]: () -> () }
 	do
@@ -936,6 +973,31 @@ local function buildPadKeys()
 	pads.Parent = ReplicatedStorage
 end
 
+-- the cursor has no button of its own on the screen, so its sticker stands in the corner
+local function buildCursorHint()
+	local hint = UI.new("Frame", {
+		Name = "CursorHint",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 14, 1, -14),
+		Size = UDim2.fromOffset(170, 40),
+		BackgroundTransparency = 1,
+		Parent = root,
+	})
+	Input.chip(hint, Enum.KeyCode.ButtonSelect, { Position = UDim2.new(0, 20, 0.5, 0) })
+	UI.label({
+		Text = "CURSOR",
+		TextSize = 24,
+		Role = "title",
+		Align = "Left",
+		Position = UDim2.fromOffset(48, 0),
+		Size = UDim2.fromOffset(120, 40),
+		Parent = hint,
+	})
+	Input.onMode(function(mode)
+		hint.Visible = mode == "Gamepad"
+	end)
+end
+
 -- LIFE --------------------------------------------------------------------------------------------------------------
 
 local function show()
@@ -944,6 +1006,9 @@ local function show()
 	if root.Visible ~= visible then
 		root.Visible = visible
 		pads.Enabled = visible
+		if not visible then
+			Cursor.hide("Hub")
+		end
 	end
 end
 
@@ -957,6 +1022,7 @@ local function onProfile(profile: any)
 end
 
 local function tick()
+	placeTop()
 	show()
 	local reading = Menus.isOpen()
 	if reading then
@@ -966,6 +1032,7 @@ local function tick()
 		menuSeen = os.clock()
 	end
 	wasReading = reading
+	countPad()
 	if root.Visible then
 		if guiding and not nearPads() then
 			guiding = false
@@ -975,6 +1042,13 @@ local function tick()
 		showClock()
 		showBoost()
 	end
+end
+
+-- a countdown is looked at right when its next number comes, so the beats are even
+local function untilNext(): number
+	local ends = flyAt or if pad then number(pad, "EndsAt") else 0
+	local left = ends - Menus.now()
+	return if left > 0 then math.min(TICK, left % 1 + 0.004) else TICK
 end
 
 function HubHud.init()
@@ -988,6 +1062,7 @@ function HubHud.init()
 	buildBoost()
 	buildPadBar()
 	buildPadKeys()
+	buildCursorHint()
 	show()
 	Bus.on("Profile", onProfile)
 	if State.profile then
@@ -1004,7 +1079,7 @@ function HubHud.init()
 	task.spawn(function()
 		while true do
 			tick()
-			task.wait(TICK)
+			task.wait(untilNext())
 		end
 	end)
 end

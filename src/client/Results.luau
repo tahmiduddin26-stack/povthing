@@ -17,6 +17,7 @@ local UI = require(script.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
+local Power = require(ReplicatedStorage.Shared.Power)
 local Rigs = require(ReplicatedStorage.Shared.Rigs)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -118,6 +119,18 @@ local function stampStar(handle: Timeline.Handle, layer: Frame, slot: Frame, i: 
 	end
 end
 
+-- what helps next time: under the planet's power it says so
+local function tip(data: any): string
+	local profile = State.profile
+	if profile and type(data.level) == "number" then
+		local have, need = Power.ofProfile(profile), Power.need(data.level)
+		if have < need then
+			return `POWER {have} OF {need}. TIME TO UPGRADE!`
+		end
+	end
+	return "YOUR COINS MAKE YOU STRONGER"
+end
+
 -- instead of stars after a loss
 local function buildComfort(panel: Frame, data: any)
 	local length = if State.run then State.run.length else 0
@@ -132,7 +145,7 @@ local function buildComfort(panel: Frame, data: any)
 		Parent = panel,
 	})
 	UI.label({
-		Text = "YOUR COINS MAKE YOU STRONGER",
+		Text = tip(data),
 		TextSize = 21,
 		Position = UDim2.fromOffset(34, 124),
 		Size = UDim2.fromOffset(COLUMN, 32),
@@ -574,7 +587,11 @@ end
 local function buildButtons(panel: Frame, data: any)
 	onward = data.next ~= nil or not data.win
 	local alone = not onward
-	local word = if data.next then `FLY TO {levelTitle(data.next)}` elseif onward then "TRY AGAIN" else "HUB"
+	local word = if data.next
+		then `FLY TO {levelTitle(data.next)}`
+		elseif onward and (data.sector or 1) > 1 then `BACK TO SECTOR {data.sector}`
+		elseif onward then "TRY AGAIN"
+		else "HUB"
 	local main = UI.button({
 		Text = word,
 		AnchorPoint = CENTER,

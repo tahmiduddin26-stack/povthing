@@ -7,8 +7,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Extras = require(ReplicatedStorage.Shared.Extras)
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Planets = require(ReplicatedStorage.Shared.Planets)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
@@ -134,6 +136,11 @@ function Progress.spend(player: Player, currency: "coins" | "gems", price: numbe
 	return true, ""
 end
 
+function Progress.hasBoost(player: Player, id: string): boolean
+	local profile = DataService.get(player)
+	return profile ~= nil and (profile.boosts[id] or 0) > 0
+end
+
 -- takes one boost out of the pocket. False when there is none
 function Progress.useBoost(player: Player, id: string): boolean
 	local profile = DataService.get(player)
@@ -197,6 +204,57 @@ function Progress.loadout(player: Player): Stats.Loadout & { runs: number }
 	}
 end
 
+local function knownCard(id: string): boolean
+	local base = string.gsub(id, "!$", "")
+	return id == Weapons.GUN_EVOLVED or (Weapons.abilityById[base] or Weapons.passiveById[id] or Weapons.gunCardById[id]) ~= nil
+end
+
+-- a sector was beaten: from now on this planet goes on with `sector`, whatever happens
+function Progress.saveSector(player: Player, planet: number, sector: number, level: number, xp: number, cards: { [string]: number })
+	local profile = DataService.get(player)
+	if not profile then
+		return
+	end
+	local kept = {}
+	for id, count in cards do
+		if knownCard(id) then -- not the hidden ones
+			kept[id] = count
+		end
+	end
+	profile.saves[tostring(planet)] = { sector = sector, level = level, xp = math.floor(xp), cards = kept }
+	DataService.changed(player)
+	task.spawn(DataService.save, player)
+end
+
+-- where this player goes on with a planet, nil = from the start
+function Progress.saved(player: Player, planet: number): DataService.Save?
+	local profile = DataService.get(player)
+	local save: any = profile and profile.saves[tostring(planet)]
+	if type(save) ~= "table" or type(save.sector) ~= "number" or type(save.cards) ~= "table" then
+		return nil
+	end
+	local cards = {}
+	for id, count in save.cards do
+		if knownCard(id) and type(count) == "number" then
+			cards[id] = math.clamp(math.floor(count), 1, GameConfig.Run.MaxCardLevel)
+		end
+	end
+	return {
+		sector = math.clamp(math.floor(save.sector), 1, Sectors.COUNT),
+		level = math.max(math.floor(tonumber(save.level) or 1), 1),
+		xp = math.max(tonumber(save.xp) or 0, 0),
+		cards = cards,
+	}
+end
+
+function Progress.forget(player: Player, planet: number)
+	local profile = DataService.get(player)
+	if profile and profile.saves[tostring(planet)] then
+		profile.saves[tostring(planet)] = nil
+		DataService.changed(player)
+	end
+end
+
 -- leaving right away is not a run, so it can not be farmed
 local function counts(result: RunResult): boolean
 	return result.win or result.time >= Economy.RUN.CountTime
@@ -223,18 +281,15 @@ local function runCoins(player: Player, profile: Profile, result: RunResult): nu
 	return math.floor(coins)
 end
 
--- Stars and planet unlocks. Returns the gems for it, whether it was the first clear, and the planet it opened.
--- A win opens one planet at most. A guest on a planet they have not reached moves on by one from their own, without stars.
-local function clearLevel(profile: Profile, level: number, stars: number): (number, boolean, number?)
-	local opened: number? = nil
+-- Stars of a win. Returns the gems for it, whether it was the first clear, and whether it was a friend's planet they
+-- have not reached: that one gets no stars, but counts as finishing their own (shared/Planets.advance).
+local function clearLevel(profile: Profile, level: number, stars: number): (number, boolean, boolean)
 	local open = Planets.open(profile)
 	local guest = level > open
-	if level >= profile.unlocked and profile.unlocked < Worlds.COUNT then
-		profile.unlocked = if guest then profile.unlocked + 1 else level + 1
-		opened = if profile.unlocked > open then profile.unlocked else nil
-	end
 	if guest then
-		return 0, false, opened
+		return 0, false, true
+	elseif level < open then -- already open further on
+		profile.unlocked = math.max(profile.unlocked, level + 1)
 	end
 	local key = tostring(level)
 	local before = profile.levels[key] or 0
@@ -246,7 +301,7 @@ local function clearLevel(profile: Profile, level: number, stars: number): (numb
 	if stars == 3 and before < 3 then
 		gems += Economy.RUN.StarGems
 	end
-	return gems, before == 0, opened
+	return gems, before == 0, false
 end
 
 -- counts kills in the index. Returns monsters met for the first time and how many elites there were
@@ -308,8 +363,19 @@ function Progress.finishRun(player: Player, result: RunResult): RunRewards
 	countStats(profile, result)
 	local new, elites = countMonsters(profile, result.byMonster)
 	rewards.newMonsters = new
+	local carried = false
 	if result.win then
-		rewards.gems, rewards.firstClear, rewards.unlocked = clearLevel(profile, result.level, stars)
+		rewards.gems, rewards.firstClear, carried = clearLevel(profile, result.level, stars)
+		profile.saves[tostring(result.level)] = nil
+	end
+	if counts(result) then
+		Planets.refuel(profile, result.time)
+	end
+	rewards.unlocked = Planets.advance(profile, carried)
+	local nextPlanet = Planets.open(profile) + 1
+	if not rewards.unlocked and counts(result) and nextPlanet <= Worlds.COUNT then
+		local title = Worlds.level(nextPlanet).title
+		DataService.toast(player, `ROCKET FUEL {Planets.fuelShare(profile)}% FOR {title}`, "info")
 	end
 	local ups, levelGems = addXp(profile, rewards.accountXp)
 	rewards.levelUps = ups

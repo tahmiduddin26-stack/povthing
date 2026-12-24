@@ -25,8 +25,7 @@ local function buildFacts(side: Frame): (Skills.Gadget) -> ()
 		local panel = UI.panel({ Name = "Fact", Position = UDim2.fromOffset(4, (i - 1) * 62), Size = UDim2.fromOffset(374, 52), Parent = side })
 		rows[i] = UI.label({ TextSize = 24, Role = "title", Position = UDim2.fromOffset(12, 6), Size = UDim2.fromOffset(350, 40), Parent = panel })
 	end
-	local ready =
-		UI.label({ TextSize = 24, Role = "title", Tone = "strong", Position = UDim2.fromOffset(4, 192), Size = UDim2.fromOffset(374, 32), Parent = side })
+	local ready = UI.label({ TextSize = 24, Role = "title", Position = UDim2.fromOffset(4, 192), Size = UDim2.fromOffset(374, 32), Parent = side })
 	return function(gadget)
 		for i, row in rows do
 			row.Text = gadget.facts[i]

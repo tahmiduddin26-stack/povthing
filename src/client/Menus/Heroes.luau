@@ -26,8 +26,8 @@ local function statusOf(hero: Weapons.Hero, profile: any): string
 	return `{UI.number(hero.coins)} COINS`
 end
 
-local function buildInfo(side: Frame, y: number, height: number, heading: string, icon: string): Info
-	local panel = UI.panel({ Name = heading, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, height), Parent = side })
+local function buildInfo(side: Frame, y: number, height: number, heading: string, icon: string, color: Color3): Info
+	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, height), Parent = side })
 	UI.icon(icon, 54, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = panel })
 	UI.label({
 		Text = heading,
@@ -75,9 +75,10 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		end
 	end)
 	local side: Frame = show.side
+	local theme = UI.themeOf(area) :: UI.Theme
 	local bonus = UI.label({ TextSize = 32, Role = "title", Tone = "good", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
-	local starts = buildInfo(side, 0, 92, "STARTS EVERY RUN WITH", "star")
-	local ultimate = buildInfo(side, 104, 110, "ULTIMATE", "flame")
+	local starts = buildInfo(side, 0, 92, "STARTS EVERY RUN WITH", "star", theme.card)
+	local ultimate = buildInfo(side, 104, 110, "ULTIMATE", "flame", theme.card2)
 	UI.label({
 		Text = "FILL THE ULTIMATE BY DEFEATING MONSTERS",
 		TextSize = 17,

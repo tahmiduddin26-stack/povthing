@@ -1,7 +1,7 @@
 --!strict
 -- What you see while playing: bars, timer, boss bar, combo, the two round buttons, banners, damage numbers, the red edge and the DOWN card.
 -- It only reads State.run and the Hp/MaxHp/Down/Reviving attributes of players with my RunId, and fires SMART's friends:
--- LeavePressed and RevivePressed. Hidden whenever State.run is nil or the results are up.
+-- LeavePressed, RevivePressed and GiveUpPressed. Hidden whenever State.run is nil or the results are up.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,8 +15,11 @@ local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
+local Bosses = require(ReplicatedStorage.Shared.Bosses)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
-local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local Gates = require(ReplicatedStorage.Shared.Gates)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
+local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
 local Hud = {}
 local C = UI.Colors
@@ -82,20 +85,23 @@ local timer: Frame
 local timerLabel: TextLabel
 local surge: Frame
 local surgeLabel: TextLabel
-local surgeBox: Frame
 local bossBar: UI.Bar
+local pipRow: Frame
+local pips: { { box: Frame, fill: Frame } } = {} -- one for each sector
+local PIP, PIP_GAP = 26, 5 -- together as wide as the timer
 local shownBoss: string? = nil
+local BOSS_WIDTH, BOSS_LEAST = 480, 380
 
 local function buildTimer()
 	timer, timerLabel =
 		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 30), Size = UDim2.fromOffset(150, 44), TextSize = 34, Parent = root })
 	surge, surgeLabel =
-		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 80), Size = UDim2.fromOffset(170, 28), TextSize = 20, Parent = root })
-	surgeBox = surge:FindFirstChild("Box") :: Frame
+		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 98), Size = UDim2.fromOffset(170, 28), TextSize = 20, Parent = root })
+	local surgeBox = surge:FindFirstChild("Box") :: Frame
+	surgeBox.BackgroundColor3 = C.Orange
 	bossBar = UI.bar({
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 32),
-		Size = UDim2.fromOffset(480, 38),
+		Size = UDim2.fromOffset(BOSS_WIDTH, 38), -- placeTop() finds its place
 		Color = C.Orange,
 		TextSize = 28,
 		Visible = false,
@@ -103,22 +109,82 @@ local function buildTimer()
 	})
 end
 
+-- five little boxes under the timer: done, the one you are in fills up, still to come
+local function buildPips()
+	pipRow = UI.new("Frame", {
+		Name = "Sectors",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 80),
+		Size = UDim2.fromOffset(Sectors.COUNT * (PIP + PIP_GAP) - PIP_GAP, 10),
+		BackgroundTransparency = 1,
+		Parent = root,
+	})
+	for i = 1, Sectors.COUNT do
+		local box = UI.new("Frame", {
+			Position = UDim2.fromOffset((i - 1) * (PIP + PIP_GAP), 0),
+			Size = UDim2.fromOffset(PIP, 10),
+			BackgroundColor3 = C.Line,
+			BorderSizePixel = 0,
+			Parent = pipRow,
+		})
+		UI.new("UICorner", { CornerRadius = UDim.new(0, 5), Parent = box })
+		UI.new("UIStroke", { Color = C.Line, Thickness = 3, Parent = box })
+		local fill = UI.new("Frame", {
+			Size = UDim2.fromScale(0, 1),
+			BackgroundColor3 = if i == Sectors.COUNT then C.Pink else C.Teal,
+			BorderSizePixel = 0,
+			Parent = box,
+		})
+		UI.new("UICorner", { CornerRadius = UDim.new(0, 5), Parent = fill })
+		table.insert(pips, { box = box, fill = fill })
+	end
+	-- where the boss changes its moves
+	for _, share in Bosses.Phases do
+		UI.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(share, 0),
+			Size = UDim2.new(0, 4, 1, 0),
+			BackgroundColor3 = C.Line,
+			BorderSizePixel = 0,
+			ZIndex = 3,
+			Parent = bossBar.frame,
+		})
+	end
+end
+
+local function stepPips(run: State.Run)
+	local long = run.length / Sectors.FIGHTS
+	for i, pip in pips do
+		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp((run.time - (i - 1) * long) / long, 0, 1)
+		share = math.floor(share * PIP) / PIP -- only when a pixel changes
+		if pip.fill.Size.X.Scale ~= share then
+			pip.fill.Size = UDim2.fromScale(share, 1)
+			pip.fill.Visible = share > 0
+		end
+	end
+end
+
 local function countdown(seconds: number): string
 	return if seconds > 0 then UI.time(seconds) else "FINAL FIGHT!"
 end
 local SURGE_WARNING = -1000
--- positive: seconds until the next surge. Negative: seconds of this surge, minus one.
+local TEAM_WAIT = -2000
+local hush = false -- the heroes cheer (client/Cheer): nothing may lie over them
+
+local function gateText(key: number): string
+	return if key == TEAM_WAIT then "WAITING FOR YOUR TEAM" else `GO TO THE GATE! {key}`
+end
+
 local function surgeText(key: number): string
-	if key == SURGE_WARNING then
-		return "GET UP HIGH!"
-	end
-	return if key < 0 then `STAY UP! {-key - 1}` else `SURGE IN {UI.time(key)}`
+	return if key == SURGE_WARNING then "GET UP HIGH!" else `STAY UP! {key}`
 end
 
 local function stepTimer(run: State.Run)
+	stepPips(run)
 	local boss = run.boss
 	timer.Visible = boss == nil
 	bossBar.frame.Visible = boss ~= nil
+	pipRow.Visible = boss == nil
 	if boss then
 		bossBar.set(boss.hp)
 		if boss.title ~= shownBoss then
@@ -131,47 +197,31 @@ local function stepTimer(run: State.Run)
 		shownBoss = nil
 		write(timerLabel, math.max(math.ceil(run.length - run.time), 0), countdown)
 	end
-	local on = run.surge ~= nil
-	surgeBox.BackgroundColor3 = if on then C.Orange else C.Raised
-	if on then
-		surge.Visible = true
+	local on, gate = run.surge ~= nil, run.gate
+	surge.Visible = on or gate ~= nil and not hush
+	if gate then
+		write(surgeLabel, if gate.through then TEAM_WAIT else math.max(math.ceil(gate.ends - os.clock()), 0), gateText)
+	elseif on then
 		local left = math.max(math.ceil(run.surgeEnds - os.clock()), 0)
-		write(surgeLabel, if run.surge == "warning" then SURGE_WARNING else -left - 1, surgeText)
-	else
-		local left = math.ceil(run.nextSurge)
-		surge.Visible = left > 0 and left < 600
-		write(surgeLabel, left, surgeText)
+		write(surgeLabel, if run.surge == "warning" then SURGE_WARNING else left, surgeText)
 	end
 end
 
--- TOP LEFT: HEALTH, CARDS, TEAM -------------------------------------------------------------------------------------
+-- TOP LEFT: HEALTH, TEAM -------------------------------------------------------------------------------------
 
 type TeamRow = { bar: UI.Bar, text: string }
-type Chip = { frame: Frame, label: TextLabel, level: number }
 
 local hpBar: UI.Bar
 local heart: ImageLabel
 local shownHp = -1
-local cardRow: Frame
-local chips: { [string]: Chip } = {}
-local chipCount = 0
 local teamRows: { TeamRow } = {}
 
 local function buildHealth()
 	hpBar = UI.bar({ Position = UDim2.fromOffset(34, 48), Size = UDim2.fromOffset(240, 32), Color = C.Pink, TextSize = 24, Parent = root })
 	heart = UI.icon("heart", 50, { AnchorPoint = CENTER, Position = UDim2.fromOffset(32, 64), ZIndex = 4, Parent = root })
-	cardRow = UI.new("Frame", {
-		Name = "Cards",
-		Position = UDim2.fromOffset(14, 94),
-		Size = UDim2.fromOffset(440, 40),
-		BackgroundTransparency = 1,
-		Parent = root,
-	}, {
-		UI.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }),
-	})
 	for i = 1, GameConfig.MaxParty - 1 do
 		local bar =
-			UI.bar({ Position = UDim2.fromOffset(14, 144 + (i - 1) * 33), Size = UDim2.fromOffset(190, 25), Color = C.Pink, Visible = false, Parent = root })
+			UI.bar({ Position = UDim2.fromOffset(14, 94 + (i - 1) * 33), Size = UDim2.fromOffset(190, 25), Color = C.Pink, Visible = false, Parent = root })
 		table.insert(teamRows, { bar = bar, text = "" })
 	end
 end
@@ -187,58 +237,6 @@ local function stepHealth(run: State.Run)
 		hpBar.label.Text = `{hp} / {math.ceil(run.maxHp)}`
 	end
 	hpBar.set(if run.maxHp > 0 then run.hp / run.maxHp else 0, 0.12)
-end
-
-local function newChip(id: string): Chip?
-	local ability, passive = Weapons.abilityById[id], Weapons.passiveById[id]
-	local info: any = ability or passive or Weapons.legendaryById[id]
-	if not info then
-		return nil
-	end
-	chipCount += 1
-	local frame = UI.new("Frame", {
-		Name = id,
-		Size = UDim2.fromOffset(37, 37),
-		BackgroundColor3 = UI.shade(info.color, 0.55),
-		LayoutOrder = chipCount,
-		Parent = cardRow,
-	}, { UI.cut(11), UI.stroke(3) })
-	if ability then
-		UI.viewport({ Model = ability.model, Size = UDim2.fromScale(1, 1), Spin = false, Parent = frame })
-	else
-		UI.icon(info.icon, 32, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Parent = frame })
-	end
-	local label = UI.label({
-		TextSize = 18,
-		Role = "title",
-		Fit = false,
-		AnchorPoint = CENTER,
-		Position = UDim2.new(1, -5, 1, -4),
-		Size = UDim2.fromOffset(18, 18),
-		ZIndex = 5,
-		Parent = frame,
-	})
-	return { frame = frame, label = label, level = 0 }
-end
-
-local function stepCards(run: State.Run)
-	for id, level in run.cards do
-		local evolved = string.sub(id, -1) == "!" -- "OrbitSaw!" is the evolved OrbitSaw
-		local base = if evolved then string.sub(id, 1, -2) else id
-		local rank = if evolved then 100 else level
-		local chip = chips[base] or newChip(base)
-		if chip then
-			chips[base] = chip
-			if rank > chip.level then
-				chip.level = rank
-				chip.label.Text = if evolved then "!" else tostring(level)
-				chip.label.TextColor3 = if rank >= GameConfig.Run.MaxCardLevel then C.Yellow else C.White
-				if evolved then
-					chip.frame.BackgroundColor3 = C.Yellow
-				end
-			end
-		end
-	end
 end
 
 local function stepTeam()
@@ -301,6 +299,12 @@ local function buildScore()
 		Parent = root,
 	})
 	UI.cross(leaveButton:FindFirstChild("Box") :: Frame, 24)
+	Input.chip(leaveButton, "Leave", { Position = UDim2.new(0.5, 0, 1, 4) })
+	Input.on("Leave", function()
+		if State.run then
+			pressLeave()
+		end
+	end)
 	leaveHint = UI.panel({
 		AnchorPoint = corner,
 		Position = UDim2.new(1, -14, 0, 118),
@@ -312,7 +316,7 @@ local function buildScore()
 		ZIndex = 6,
 		Parent = root,
 	})
-	UI.label({ Text = "TAP AGAIN TO LEAVE", TextSize = 26, Role = "title", Parent = leaveHint })
+	UI.label({ Text = "PRESS AGAIN TO LEAVE", TextSize = 26, Role = "title", Parent = leaveHint })
 end
 
 local function killText(kills: number): string
@@ -354,7 +358,6 @@ local cheer: Frame
 local cheerLabel: TextLabel
 local cheerTurn = 0
 local CHEER_TIME = 1.3
-local CHEER_BIG = 50 -- from this combo on it splashes
 
 local function buildCombo()
 	combo = UI.new("Frame", {
@@ -439,8 +442,10 @@ local function stepCombo(run: State.Run)
 		setCombo(run.combo)
 	end
 	if combo.Visible and not run.paused then
-		local left = math.clamp(1 - (os.clock() - comboAt) / COMBO_TIME, 0, 1)
-		comboFill.Size = UDim2.new(left, -24 * left, 0, 6)
+		local left = math.ceil(math.clamp(1 - (os.clock() - comboAt) / COMBO_TIME, 0, 1) * 100) / 100
+		if comboFill.Size.X.Scale ~= left then
+			comboFill.Size = UDim2.new(left, -24 * left, 0, 6)
+		end
 	end
 end
 
@@ -462,21 +467,7 @@ local function showCheer(count: number)
 	end
 	cheerLabel.Text = CHEERS[count] or `{count} COMBO!`
 	UI.unroll(cheer, 0.2)
-	UI.pop(combo, 1.5)
-	if root.Visible then
-		local big = count >= CHEER_BIG
-		Timeline.play({
-			{
-				at = 0,
-				run = function(handle)
-					local layer = ScreenFx.layer(handle, root, 4)
-					local at = ScreenFx.at(layer, combo)
-					ScreenFx.ring(handle, layer, at, color, if big then 340 else 220, 0.4, if big then 16 else 9)
-					ScreenFx.burst(handle, layer, at, { count = if big then 20 else 9, color = color, speed = if big then 800 else 500, stars = big })
-				end,
-			},
-		}, { length = 0.9 })
-	end
+	UI.pop(combo, 1.35) -- box and banner are enough: nothing flies over the number
 	task.delay(CHEER_TIME, function()
 		if turn == cheerTurn then
 			UI.rollUp(cheer)
@@ -515,6 +506,8 @@ local smart: Round
 local ult: Round
 local hook: Round
 local gadget: Round
+local hookBeckon: (boolean) -> ()
+local jump: Round -- only on a controller, a phone has Roblox's own
 local ultGlow: ImageLabel
 local ultReady = false
 local wasAirborne: boolean? = nil
@@ -576,9 +569,12 @@ local function buildButtons()
 	smart = roundButton("Smart", "Smart", 124, C.Teal)
 	ult = roundButton("Ult", "Ult", 104, C.Line)
 	hook = roundButton("Hook", "Hook", SKILL_SIZE, HOOK_COLOR, SKILL_FACE)
+	hookBeckon = UI.beckon(hook.disc)
 	gadget = roundButton("Gadget", "Gadget", SKILL_SIZE, C.Pink, SKILL_FACE)
+	jump = roundButton("Jump", "Jump", 78, C.Line)
+	jump.label.Text = "JUMP"
 	ult.label.Text = "ULT"
-	ultGlow = UI.rays(ult.button, C.Yellow, 220, { ZIndex = 1, ImageTransparency = 0.1, Visible = false })
+	ultGlow = UI.rays(ult.button, C.Yellow, 156, { ZIndex = 1, ImageTransparency = 0.45, Visible = false })
 end
 
 -- the word when it is ready, the seconds while it is not
@@ -594,7 +590,17 @@ local function stepSkill(round: Round, skill: State.Skill?, down: boolean)
 end
 
 local function stepButtons(run: State.Run)
-	stepSkill(hook, run.skills.hook, run.down)
+	if run.swing and not run.down then -- an anchor is in reach: free, whatever the hook itself is doing
+		hook.button.Visible = true
+		setCharge(hook, 1)
+		if hook.label.Text ~= run.swing then
+			hook.label.Text = run.swing
+			UI.pop(hook.button, 1.12)
+		end
+	else
+		stepSkill(hook, run.skills.hook, run.down)
+	end
+	hookBeckon((run.swing ~= nil or run.hookReach == true) and not run.down)
 	stepSkill(gadget, run.skills.gadget, run.down)
 	if run.airborne ~= wasAirborne then
 		wasAirborne = run.airborne
@@ -610,14 +616,15 @@ local function stepButtons(run: State.Run)
 		ult.disc.BackgroundColor3 = if ready then C.Yellow else C.Line
 	end
 	smart.button.Visible = not run.down
+	jump.button.Visible = not run.down and Input.mode() == "Gamepad"
 	ult.button.Visible = not run.down
 end
 
 local function jumpButton(): GuiObject?
 	local gui = player:WaitForChild("PlayerGui"):FindFirstChild("TouchGui")
-	local jump = gui and gui:FindFirstChild("JumpButton", true)
-	if jump and jump:IsA("GuiObject") and jump.AbsoluteSize.X > 0 then
-		return jump
+	local found = gui and gui:FindFirstChild("JumpButton", true)
+	if found and found:IsA("GuiObject") and found.AbsoluteSize.X > 0 then
+		return found
 	end
 	return nil
 end
@@ -631,21 +638,22 @@ end
 
 -- SMART sits left of Roblox's jump button and ULT above it, measured from the real thing. HOOK and GADGET go round SMART, left and above
 local function placeButtons()
-	local jump = if Input.mode() == "Touch" then jumpButton() else nil
-	local size = if jump then SKILL_SIZE else SKILL_FACE
+	put(jump, -318, -74)
+	local touch = if Input.mode() == "Touch" then jumpButton() else nil
+	local size = if touch then SKILL_SIZE else SKILL_FACE
 	if hook.button.Size.X.Offset ~= size then
 		hook.button.Size, gadget.button.Size = UDim2.fromOffset(size, size), UDim2.fromOffset(size, size)
 	end
-	if not jump then
+	if not touch then
 		put(smart, -92, -100)
 		put(ult, -218, -90)
 		put(hook, -196, -212)
-		put(gadget, -82, -236)
+		put(gadget, -82, -214)
 	else
 		local s = UI.scale()
 		local far = root.AbsolutePosition + root.AbsoluteSize
-		local low = (far - jump.AbsolutePosition - jump.AbsoluteSize) / s -- from the screen corner to the button's, in design pixels
-		local wide = jump.AbsoluteSize / s
+		local low = (far - touch.AbsolutePosition - touch.AbsoluteSize) / s -- from the screen corner to the button's, in design pixels
+		local wide = touch.AbsoluteSize / s
 		local smartRadius, ultRadius = smart.button.Size.X.Offset / 2, ult.button.Size.X.Offset / 2
 		local smartX, smartY = -(low.X + wide.X + 18 + smartRadius), -math.max(low.Y + wide.Y / 2, smartRadius + 12)
 		local ultX = -math.max(low.X + wide.X / 2, ultRadius + 12)
@@ -669,8 +677,8 @@ local hazards: { Frame } = {}
 local queue: { Banner } = {}
 local showing = false
 local bannerWord = 0
-local BANNER_SIZE = Vector2.new(500, 76) -- wider than the screen by this much, and its height
-local BANNER_Y = 152 -- from the top: under the timer, over the hero's head
+local BANNER_SIZE = Vector2.new(500, 54) -- wider than the screen by this much, and its height
+local BANNER_Y = 140 -- from the top: under the timer, over the hero's head
 local BANNER_IN, BANNER_OUT = 0.14, 0.12
 local BANNER_LEAST = 0.8 -- a surge warning waits this long for another banner
 local SPLASHES = { -0.36, 0.36 } -- where goo flies off the band
@@ -734,7 +742,7 @@ local function buildBanner()
 	}, { UI.stroke(5), UI.shadow(9, 5) })
 	UI.texture("rbxassetid://101194285864095", 56, 0).Parent = bannerFace
 	hazards = { hazardStrip(0), hazardStrip(1) }
-	bannerTitle = UI.label({ TextSize = 60, Role = "title", Stroke = 6, Fit = false, ZIndex = 4, Parent = banner })
+	bannerTitle = UI.label({ TextSize = 42, Role = "title", Stroke = 6, Fit = false, ZIndex = 4, Parent = banner })
 	bannerSubBox = UI.panel({
 		AnchorPoint = CENTER,
 		Position = UDim2.new(0.5, 0, 1, 18),
@@ -770,7 +778,7 @@ local function splash(b: Banner)
 		{
 			at = 0,
 			run = function(handle)
-				local layer = ScreenFx.layer(handle, root, 19)
+				local layer = ScreenFx.layer(handle, root, 1) -- behind the words
 				for _, x in SPLASHES do
 					local at = UDim2.fromOffset((0.5 + x) * layer.AbsoluteSize.X / UI.scaleOf(layer), BANNER_Y)
 					ScreenFx.burst(handle, layer, at, { count = 12, color = b.color, speed = 900, size = 34, life = 0.6 })
@@ -811,7 +819,7 @@ local function playBanner(b: Banner)
 	while os.clock() - started < b.time do
 		local nextUp = queue[1]
 		local run = State.run
-		if not run or run.paused or nextUp and nextUp.hazard and os.clock() - started > BANNER_LEAST then
+		if not run or run.paused or hush or nextUp and nextUp.hazard and os.clock() - started > BANNER_LEAST then
 			break -- a surge warning does not wait for anybody
 		end
 		task.wait(0.05)
@@ -1013,7 +1021,9 @@ local downText: TextLabel
 local downCount: TextLabel
 local downBar: UI.Bar
 local reviveButton: TextButton
+local giveUpButton: TextButton
 local downSince = 0
+local DOWN_SIZE, DOWN_SMALL = UDim2.fromOffset(500, 260), UDim2.fromOffset(500, 150) -- with the buttons, and when nothing can be pressed
 
 -- bought revives, for when the free ones are gone
 local function packedRevives(): number
@@ -1034,12 +1044,21 @@ local function pressRevive()
 	end
 end
 
+-- no need to sit through the seconds when the whole crew is down
+local function pressGiveUp()
+	local run = State.run
+	if run and run.down and run.fallen and giveUpButton.Visible then
+		UI.setEnabled(giveUpButton, false)
+		Bus.fire("GiveUpPressed")
+	end
+end
+
 local function buildDown()
 	downCard = UI.panel({
 		Name = "Down",
 		AnchorPoint = CENTER,
 		Position = UDim2.new(0.5, 0, 0.5, 20),
-		Size = UDim2.fromOffset(500, 260),
+		Size = DOWN_SIZE,
 		Texture = true,
 		Shadow = 10,
 		Visible = false,
@@ -1066,6 +1085,17 @@ local function buildDown()
 		Parent = downCard,
 	})
 	Input.chip(reviveButton, "Smart", { Position = UDim2.new(1, -4, 0, 4) })
+	giveUpButton = UI.button({
+		Text = "GIVE UP",
+		Variant = "navy",
+		TextSize = 28,
+		AnchorPoint = CENTER,
+		Position = UDim2.new(0.5, 0, 1, 40),
+		Size = UDim2.fromOffset(190, 54),
+		OnClick = pressGiveUp,
+		Parent = downCard,
+	})
+	Input.chip(giveUpButton, "GiveUp", { Position = UDim2.new(1, -4, 0, 4) })
 	downCount = UI.label({
 		TextSize = 20,
 		Color = C.Soft,
@@ -1079,11 +1109,11 @@ local function buildDown()
 		Role = "title",
 		Color = C.Yellow,
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(250, 200),
+		Position = UDim2.new(0, 250, 1, -60),
 		Size = UDim2.fromOffset(450, 36),
 		Parent = downCard,
 	})
-	downBar = UI.bar({ AnchorPoint = CENTER, Position = UDim2.fromOffset(250, 234), Size = UDim2.fromOffset(380, 18), Value = 0, Parent = downCard })
+	downBar = UI.bar({ AnchorPoint = CENTER, Position = UDim2.new(0, 250, 1, -26), Size = UDim2.fromOffset(380, 18), Value = 0, Parent = downCard })
 end
 
 local function reviveText(left: number): string
@@ -1094,15 +1124,27 @@ local function reviveText(left: number): string
 		else `{left} FREE REVIVES LEFT`
 end
 
+local function downWords(run: State.Run, able: boolean, left: number): string
+	local fallen = run.fallen
+	if not fallen then
+		return if #teammates() > 0 then "A FRIEND CAN HELP YOU UP" else ""
+	elseif not fallen.hope then
+		return "NO REVIVES LEFT"
+	end
+	return if able then `{math.ceil(left)} SECONDS LEFT` else "A FRIEND CAN STILL GET UP"
+end
+
 local function stepDown(run: State.Run)
 	if run.down ~= downCard.Visible then
 		if run.down then
 			downSince = os.clock()
 			UI.setEnabled(reviveButton, true)
+			UI.setEnabled(giveUpButton, true)
 			UI.popIn(downCard)
 			UI.sound("Open")
 		else
 			downCard.Visible = false
+			Input.setContext("Fallen", false)
 		end
 	end
 	if not run.down then
@@ -1111,19 +1153,24 @@ local function stepDown(run: State.Run)
 	if os.clock() > downSince + 1 then
 		UI.setEnabled(reviveButton, true)
 	end
-	local alone = #teammates() == 0
 	local packed = packedRevives()
-	reviveButton.Visible = run.revives + packed > 0
+	local able = run.revives + packed > 0
+	local fallen = run.fallen
+	local left = if fallen then math.max(fallen.ends - os.clock(), 0) else 0
+	reviveButton.Visible = able
+	giveUpButton.Visible = able and fallen ~= nil
+	Input.setContext("Fallen", giveUpButton.Visible)
+	downCard.Size = if able then DOWN_SIZE else DOWN_SMALL
+	downCount.Visible = able
 	write(downCount, if run.revives > 0 then run.revives else -packed, reviveText)
-	write(downText, alone, function()
-		return if alone then "THE MONSTERS ARE WAITING..." else "A FRIEND CAN HELP YOU UP"
-	end)
-	downBar.frame.Visible = not alone
-	downBar.set((player:GetAttribute("Reviving") or 0) :: number, 0.1)
+	write(downText, downWords(run, able, left), tostring)
+	downBar.frame.Visible = if fallen then fallen.hope else #teammates() > 0
+	downBar.set(if fallen then left / fallen.seconds else (player:GetAttribute("Reviving") or 0) :: number, 0.2)
 end
 
 -- EVERYTHING TOGETHER -----------------------------------------------------------------------------------------------
 
+local TOASTS_ABOVE = 24 -- from the lower edge
 local lastRun: State.Run? = nil
 local ended = false
 local slowClock = 0
@@ -1132,29 +1179,45 @@ local function reset()
 	ended = false
 	hurt = 0
 	shownLevel, shownXp, shownHp = 0, 0, -1
-	chipCount = 0
-	for _, chip in chips do
-		chip.frame:Destroy()
-	end
-	table.clear(chips)
 	table.clear(queue)
 	table.clear(written)
 	setCombo(0)
 	cheer.Visible = false
 	downCard.Visible = false
+	Input.setContext("Fallen", false)
 	disarmLeave()
+end
+
+-- The HUD starts at the very top, in the row of Roblox's own buttons. The left column and the experience bar begin
+-- to the right of those buttons so nothing sits under them. The boss takes the place of the timer where the health
+-- leaves enough room, else (phones) the row below.
+local function placeTop()
+	local by = UI.topRow(root)
+	xpBar.frame.Position, xpBar.frame.Size = UDim2.new(0.5, by / 2, 0, 8), UDim2.new(1, -32 - by, 0, 14)
+	levelBadge.Position = UDim2.fromOffset(12 + by, 2)
+	hpBar.frame.Position = UDim2.fromOffset(34 + by, 48)
+	heart.Position = UDim2.fromOffset(32 + by, 64)
+	local room = 2 * (root.AbsoluteSize.X / UI.scaleOf(root) / 2 - (34 + by + 240) - 18)
+	local beside = room >= BOSS_LEAST
+	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if beside then 34 else 88)
+	bossBar.frame.Size = UDim2.fromOffset(if beside then math.min(room, BOSS_WIDTH) else BOSS_WIDTH, 38)
+	for i, row in teamRows do
+		row.bar.frame.Position = UDim2.fromOffset(14 + by, 94 + (i - 1) * 33)
+	end
 end
 
 local function step(dt: number)
 	local run = State.run
 	if run ~= lastRun then
 		lastRun = run
+		UI.toastLane(if run then TOASTS_ABOVE else nil)
 		if run then
 			reset()
 		end
 	end
 	stepNumbers()
-	local on = run ~= nil and not ended
+	-- hidden behind the level up cards: a blur does not touch UI, so bars and buttons would stay sharp
+	local on = run ~= nil and not ended and (not run.paused or run.down) and not hush
 	if root.Visible ~= on then
 		root.Visible = on
 		setEdge(0)
@@ -1172,10 +1235,10 @@ local function step(dt: number)
 	slowClock += dt
 	if slowClock > 0.2 then
 		slowClock = 0
-		stepCards(run)
 		stepTeam()
 		stepDown(run)
 		placeButtons()
+		placeTop()
 	end
 end
 
@@ -1185,6 +1248,7 @@ local function listen()
 	end)
 	Bus.on("RunEnd", function()
 		ended = true
+		Input.setContext("Fallen", false)
 		table.clear(queue)
 	end)
 	Bus.on("Hit", onHit)
@@ -1195,8 +1259,37 @@ local function listen()
 	Bus.on("SurgeWarning", function()
 		announce("THE FLOOR IS MONSTERS!", "GET UP HIGH!", C.Orange, 1.7, "hazard")
 	end)
-	Bus.on("SurgeEnd", function()
-		UI.toast("SURGE OVER! NICE CLIMBING", "good")
+	Bus.on("Sector", function(data)
+		if data.title then
+			announce(`SECTOR {data.n} OF {Sectors.COUNT}`, data.title, C.Teal, 1.6)
+		end
+	end)
+	Bus.on("Gate", function(data)
+		local run = State.run
+		local show = if run then Gates.show(Worlds.list[run.level.world].id) else nil
+		local gate = if run then run.gate else nil
+		table.clear(queue) -- warnings of a sector that is over
+		hush = true
+		task.spawn(function()
+			local left = data.opens - 0.4
+			while left > 0 and State.run == run and run and run.gate == gate do
+				local dt = task.wait()
+				left -= if run.paused then 0 else dt
+			end
+			hush = false
+			if run and State.run == run and run.gate == gate then
+				local call = if data.n == Sectors.COUNT then "THE BOSS IS NEXT!" elseif show then show.call else ""
+				announce(`SECTOR {data.n - 1} CLEAR!`, `SAVED! {call}`, C.Teal, 1.5)
+			end
+		end)
+	end)
+	Bus.on("GateThrough", function(who)
+		if who and who ~= Players.LocalPlayer then
+			UI.toast(`{string.upper(who.DisplayName)} WENT IN! HURRY!`, "good")
+		end
+	end)
+	Bus.on("BossPhase", function(data)
+		announce(data.title, if data.phase == 3 then "LAST STAND!" else "NEW MOVES!", C.Pink, 1)
 	end)
 	Bus.on("Elite", function(data)
 		announce(data.title, "TOUGH ONE INCOMING", C.Line, 1.2)
@@ -1218,9 +1311,20 @@ local function listen()
 		end
 	end)
 	Input.on("Smart", pressRevive)
+	Input.on("GiveUp", pressGiveUp)
 end
 
 -- where flying coins land
+-- while it shows, nothing else may lie over the upper middle of the screen
+function Hud.bannerUp(): boolean
+	return banner.Visible or hush
+end
+
+-- the cheer has the whole screen
+function Hud.hushed(): boolean
+	return hush
+end
+
 function Hud.coinCounter(): GuiObject
 	return coinPill
 end
@@ -1229,6 +1333,7 @@ function Hud.init()
 	root = UI.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = UI.root("Hud", 10) })
 	buildXp()
 	buildTimer()
+	buildPips()
 	buildHealth()
 	buildScore()
 	buildCombo()
@@ -1238,6 +1343,7 @@ function Hud.init()
 	buildNumbers()
 	buildDown()
 	placeButtons()
+	placeTop()
 	setEdge(0)
 	listen()
 	RunService.RenderStepped:Connect(step)

@@ -147,7 +147,25 @@ for _, m in Monsters.list do
 	Monsters.byName[m.model] = m
 end
 
+-- A boss that splits itself: the small ones look like it and fight like anybody. Both sides know them by their size.
+Monsters.COPY = 0.9
+local copies: { [string]: Monster } = {}
+function Monsters.copyOf(m: Monster): Monster
+	local copy = copies[m.model]
+	if not copy then
+		copy = table.clone(m)
+		copy.tier, copy.role = "regular", "chaser"
+		copies[m.model] = copy
+	end
+	return copy
+end
+
 -- health, speed and damage of a monster in a level. `power` comes from Worlds.level().
+-- how much harder monsters hit on a planet whose monsters have `power` times the health
+function Monsters.hurt(power: number): number
+	return 1 + (power - 1) * 0.18
+end
+
 function Monsters.stats(m: Monster, power: number): RoleStats
 	local base = Monsters.roles[m.role]
 	local hp, damage, gem = base.hp, base.damage, base.gem
@@ -156,7 +174,7 @@ function Monsters.stats(m: Monster, power: number): RoleStats
 		damage *= Monsters.eliteDamage
 		gem = 3
 	end
-	return { hp = hp * power, speed = base.speed, damage = damage * (1 + (power - 1) * 0.35), gem = gem }
+	return { hp = hp * power, speed = base.speed, damage = damage * Monsters.hurt(power), gem = gem }
 end
 
 return Monsters

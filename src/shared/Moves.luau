@@ -31,6 +31,10 @@ Moves.clips = {
 	"HookThrow",
 	"Hook",
 	"GadgetThrow",
+	"Swing", -- the clip is Zip
+	"Tube", -- the clip is Superman
+	"Portal", -- the clip is Twist
+	"Geyser", -- the clip is Star
 }
 Moves.idOf = {} :: { [string]: number }
 for i, name in Moves.clips do
@@ -57,6 +61,10 @@ Moves.counts = {
 	Roll = "Roll",
 	Slide = "Slide",
 	Hook = "Hook",
+	Swing = "Swing",
+	Tube = "Tube",
+	Portal = "Portal",
+	Geyser = "Geyser",
 } :: { [string]: string }
 
 Moves.Flow = {
@@ -77,6 +85,7 @@ Moves.Ledge = {
 	Reach = 4.8, -- edges this far above the feet are caught
 	Quick = 2.2, -- lower than this: vault instead of grab
 	MaxRise = 18, -- not while still shooting up
+	Head = 4.6, -- room there has to be over the edge
 	Time = 0.36,
 	VaultTime = 0.3,
 	VaultMin = 1.2,
@@ -104,10 +113,17 @@ Moves.Climb = { Snap = 2.6, Gap = 1.75, Speed = 21, Side = 10, Time = 4, OverUp 
 Moves.Zip = { Snap = 3.6, Speed = 36, Top = 64, Gain = 48, Time = 9, Up = 20, JumpUp = 60, Hands = 3.6, Stop = 7, Ease = 20, EndSpeed = 20 }
 Moves.Rail =
 	{ Snap = 2.4, Below = 1.6, Above = 2.2, Speed = 38, Top = 46, Gain = 40, Slope = 26, Time = 8, Up = 24, JumpUp = 62, Stop = 0, Ease = 26, EndSpeed = 24 }
+-- the rail round the hub never ends: Lap = how much faster every time round
+Moves.Track = { Speed = 34, Top = 52, Lap = 6, Fastest = 82, Gain = 34, Slope = 34, JumpIn = 30, JumpUp = 60 }
 Moves.Bar = { Snap = 3.8, Hands = 3.9, Time = 17 / 30, From = -62, To = 72, Speed = 24, Up = 28, JumpSpeed = 36, JumpUp = 62 }
 Moves.Slide = { Speed = 34, Top = 50, Gain = 60, Side = 13, Time = 4, Fling = 0.4, JumpUp = 62 }
 Moves.Fan = { Speed = 42, Gain = 420, Calm = 7 }
 Moves.Ring = { Speed = 62, MinTime = 0.4, MaxTime = 1.25, Rest = 0.6 }
+Moves.Tube = { Snap = 3.4, Speed = 40, Top = 78, Gain = 90, Time = 4, Up = 20, EndSpeed = 24 }
+-- Side, Up = size of the doorway, Deep = this close to it you are through, Out = where you come out, seen from the other door
+Moves.Portal = { Side = 3.6, Up = 9, Deep = 1.3, Out = 2.8, Speed = 34, Time = 0.35, Again = 7 }
+-- a burst every Beat seconds, it lasts Burst and is announced Tell seconds before
+Moves.Geyser = { Beat = 3.6, Burst = 0.8, Tell = 0.9, Reach = 7, Speed = 42, MinTime = 0.9, MaxTime = 1.3 }
 Moves.Roll = { Fall = 13, Speed = 36, Time = 0.3 }
 Moves.Skid = { Speed = 17, Time = 0.3 }
 Moves.Blocked = 6 -- farther than this off its path: something is in the way, let go
@@ -238,6 +254,37 @@ function Moves.onRamp(f: Arena.Feature, feet: Vector3): (number?, number, number
 		return nil, 0, 0
 	end
 	return s, side, f.a.Y + (f.b.Y - f.a.Y) * s
+end
+
+-- TUBE: which way through it (1 = a to b, -1 = back), nil = not at a mouth or not on the way in
+function Moves.tubeStart(f: Arena.Feature, body: Vector3, velocity: Vector3, steer: Vector3): number?
+	local way = Moves.flatUnit(f.b - f.a)
+	local wish = if steer.Magnitude > 0.2 then steer.Unit else Moves.flatUnit(velocity)
+	for _, direction in { 1, -1 } do
+		local mouth = if direction == 1 then f.a else f.b
+		if (body - mouth).Magnitude < Moves.Tube.Snap and wish:Dot(way) * direction > 0.35 then
+			return direction
+		end
+	end
+	return nil
+end
+
+-- the flat way out of a door, degrees as in the layout
+function Moves.facing(degrees: number): Vector3
+	return Vector3.new(math.sin(math.rad(degrees)), 0, math.cos(math.rad(degrees)))
+end
+
+-- PORTAL: is the body in the doorway at `sill`?
+function Moves.inDoor(sill: Vector3, degrees: number, feet: Vector3): boolean
+	local out = Moves.facing(degrees)
+	local gap = feet - sill
+	local side = gap.X * out.Z - gap.Z * out.X
+	return math.abs(gap:Dot(out)) < Moves.Portal.Deep and math.abs(side) < Moves.Portal.Side and gap.Y > -1.5 and gap.Y < Moves.Portal.Up
+end
+
+-- GEYSER: seconds since its last burst began
+function Moves.geyser(f: Arena.Feature, clock: number): number
+	return (clock / Moves.Geyser.Beat + f.height) % 1 * Moves.Geyser.Beat
 end
 
 -- the throw that carries a body from one point to another: velocity and flight time

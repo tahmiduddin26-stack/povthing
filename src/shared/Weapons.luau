@@ -42,6 +42,30 @@ export type Ability = {
 	evolvedBlurb: string,
 }
 export type Passive = { id: string, title: string, blurb: string, stat: string, per: number, color: Color3, icon: string }
+-- a card that changes how the gun shoots. `count` and `share` belong to the little shots it adds: how many, and what part of the gun's damage they do
+export type GunCard = {
+	id: string,
+	title: string,
+	blurb: string,
+	blurbs: { [string]: string }?, -- other words for some kinds of guns
+	color: Color3,
+	icon: string,
+	source: number?,
+	count: { number }?,
+	share: { number }?,
+}
+-- the last form of a gun. Numbers are times, `count` and `pierce` are added
+export type GunEvolution = {
+	title: string,
+	blurb: string,
+	damage: number?,
+	rate: number?,
+	count: number?,
+	pierce: number?,
+	radius: number?,
+	spread: number?,
+	size: number?,
+}
 export type Legendary = { id: string, title: string, blurb: string, color: Color3, icon: string }
 export type Hero = {
 	id: string,
@@ -73,7 +97,7 @@ Weapons.gunUpgradeCost = function(level: number): number
 	return math.floor(80 * 1.32 ^ (level - 1) / 10) * 10
 end
 
--- sources 1-19 are guns, 20-49 abilities, 60+ moves
+-- sources 1-16 are guns, 17-19 the little shots of the gun cards, 20-49 abilities, 60+ moves
 Weapons.guns = {
 	{
 		id = "GunPopper",
@@ -116,7 +140,7 @@ Weapons.guns = {
 		color = rgb("FF8A3D"),
 		bullet = v(0.6, 0.6, 1.5),
 		sound = "GunScatter",
-		coins = 900,
+		coins = 500,
 		gems = 0,
 	},
 	{
@@ -138,7 +162,7 @@ Weapons.guns = {
 		color = rgb("FFE94A"),
 		bullet = v(0.5, 0.5, 1.6),
 		sound = "GunBuzz",
-		coins = 2600,
+		coins = 2500,
 		gems = 0,
 	},
 	{
@@ -160,7 +184,7 @@ Weapons.guns = {
 		color = rgb("5CF2C8"),
 		bullet = v(0.6, 0.6, 5),
 		sound = "GunRanger",
-		coins = 6000,
+		coins = 8000,
 		gems = 0,
 	},
 	{
@@ -182,7 +206,7 @@ Weapons.guns = {
 		color = rgb("8FE3FF"),
 		bullet = v(1, 1, 1),
 		sound = "GunFrostray",
-		coins = 12000,
+		coins = 20000,
 		gems = 0,
 	},
 	{
@@ -204,7 +228,7 @@ Weapons.guns = {
 		color = rgb("FF5A4A"),
 		bullet = v(1.1, 1.1, 3),
 		sound = "GunBoomtube",
-		coins = 24000,
+		coins = 45000,
 		gems = 0,
 	},
 	{
@@ -441,6 +465,69 @@ Weapons.passives = {
 	{ id = "Duration", title = "EXTRA BATTERIES", blurb = "+15% ABILITY TIME", stat = "duration", per = 0.15, color = rgb("B48CFF"), icon = "gear" },
 } :: { Passive }
 
+-- Cards for the gun in your hands. What they do: Stats.gun and client/Game/Arsenal. One level is worth about as much as HOT SAUCE
+Weapons.gunCards = {
+	{
+		id = "GunExtra",
+		title = "DOUBLE TROUBLE",
+		blurb = "EXTRA SHOTS AT OTHER MONSTERS",
+		color = rgb("FFD23F"),
+		icon = "gun",
+		source = 17,
+		count = { 1, 1, 2, 2, 3 },
+		share = { 0.2, 0.3, 0.25, 0.32, 0.28 }, -- of everything the gun fires at once
+	},
+	{
+		id = "GunBig",
+		title = "BIG SHOTS",
+		blurb = "BIGGER BULLETS THAT HIT HARDER",
+		blurbs = { rocket = "BIGGER ROCKETS, BIGGER BOOMS", chain = "STRONGER LIGHTNING THAT JUMPS FARTHER", beam = "A WIDER, STRONGER BEAM" },
+		color = rgb("FF8A3D"),
+		icon = "dumbbell",
+	},
+	{
+		id = "GunDrill",
+		title = "DRILL TIPS",
+		blurb = "SHOTS FLY THROUGH MORE MONSTERS",
+		blurbs = { rocket = "ROCKETS BLOW UP WIDER", chain = "LIGHTNING HITS MORE MONSTERS", beam = "THE BEAM HITS MORE MONSTERS" },
+		color = rgb("4FC3FF"),
+		icon = "wind",
+	},
+	{
+		id = "GunBounce",
+		title = "BOUNCY BULLETS",
+		blurb = "SHOTS BOUNCE TO ANOTHER MONSTER",
+		color = rgb("7CF23F"),
+		icon = "rebirth",
+		source = 18,
+		count = { 1, 1, 2, 2, 3 },
+		share = { 0.2, 0.3, 0.26, 0.34, 0.3 },
+	},
+	{
+		id = "GunSplit",
+		title = "SPLITTERS",
+		blurb = "HITS BREAK INTO LITTLE SHOTS",
+		color = rgb("FF6FA5"),
+		icon = "star",
+		source = 19,
+		count = { 2, 3, 3, 4, 5 },
+		share = { 0.12, 0.13, 0.18, 0.18, 0.18 },
+	},
+} :: { GunCard }
+
+-- offered once: a gun card at its highest level and a second one next to it. Card id: Weapons.GUN_EVOLVED
+Weapons.GUN_EVOLVED = "Gun!"
+Weapons.gunEvolutions = {
+	GunPopper = { title = "POP STORM", blurb = "THREE BULLETS AT ONCE", count = 2, damage = 0.55, spread = 10, size = 1.2 },
+	GunScatter = { title = "WALL OF DOOM", blurb = "TWICE THE PELLETS", count = 6, damage = 0.8, spread = 1.4 },
+	GunBuzz = { title = "HORNET NEST", blurb = "SHOOTS MUCH FASTER", rate = 1.6 },
+	GunRanger = { title = "SUN PIERCER", blurb = "GIANT SHOTS THROUGH EVERYTHING", damage = 1.4, pierce = 30, size = 2 },
+	GunFrostray = { title = "BLIZZARD BEAM", blurb = "A HUGE BEAM THROUGH THE WHOLE HORDE", damage = 1.35, radius = 1.6, pierce = 8 },
+	GunBoomtube = { title = "BIG BERTHA", blurb = "ENORMOUS EXPLOSIONS", damage = 1.35, radius = 1.45, size = 1.6 },
+	GunZapcoil = { title = "THUNDERSTORM", blurb = "LIGHTNING THAT HARDLY EVER ENDS", damage = 1.3, count = 5, radius = 1.3 },
+	GunStarcannon = { title = "SUPERNOVA", blurb = "FASTER AND WIDER STAR BLASTS", rate = 1.25, damage = 1.2, radius = 1.3, size = 1.4 },
+} :: { [string]: GunEvolution }
+
 -- Rare cards that change how you play. What they do: server/Legends, numbers: GameConfig.Legendary
 Weapons.legendaries = {
 	{ id = "StormHeart", title = "STORM HEART", blurb = "EVERY KILL ZAPS TWO MORE MONSTERS", color = rgb("B48CFF"), icon = "star" },
@@ -498,7 +585,7 @@ Weapons.heroes = {
 		ultTitle = "KING QUAKE",
 		ultBlurb = "THREE GIANT SHOCKWAVES",
 		color = rgb("5C8CFF"),
-		coins = 1500,
+		coins = 800,
 		gems = 0,
 	},
 	{
@@ -514,7 +601,7 @@ Weapons.heroes = {
 		ultTitle = "LIGHTNING STORM",
 		ultBlurb = "ZAPS THE WHOLE SCREEN",
 		color = rgb("FFE94A"),
-		coins = 4500,
+		coins = 4000,
 		gems = 0,
 	},
 	{
@@ -530,7 +617,7 @@ Weapons.heroes = {
 		ultTitle = "DINNER BELL",
 		ultBlurb = "FULL HEAL FOR THE WHOLE TEAM",
 		color = rgb("FF7A5A"),
-		coins = 9000,
+		coins = 12000,
 		gems = 0,
 	},
 	{
@@ -546,7 +633,7 @@ Weapons.heroes = {
 		ultTitle = "DEEP FREEZE",
 		ultBlurb = "FREEZES EVERY MONSTER",
 		color = rgb("8FE3FF"),
-		coins = 16000,
+		coins = 30000,
 		gems = 0,
 	},
 	{
@@ -562,7 +649,7 @@ Weapons.heroes = {
 		ultTitle = "BOOM SHOWER",
 		ultBlurb = "BOMBS FALL EVERYWHERE",
 		color = rgb("FF5A3D"),
-		coins = 28000,
+		coins = 60000,
 		gems = 0,
 	},
 	{
@@ -667,6 +754,14 @@ for _, m in Weapons.moves do
 end
 for _, p in Weapons.passives do
 	Weapons.passiveById[p.id] = p
+end
+Weapons.gunCardById = {} :: { [string]: GunCard }
+Weapons.gunCardBySource = {} :: { [number]: GunCard }
+for _, c in Weapons.gunCards do
+	Weapons.gunCardById[c.id] = c
+	if c.source then
+		Weapons.gunCardBySource[c.source] = c
+	end
 end
 Weapons.legendaryById = {} :: { [string]: Legendary }
 for _, l in Weapons.legendaries do

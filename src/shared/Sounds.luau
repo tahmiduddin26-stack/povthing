@@ -141,6 +141,16 @@ Sounds.clips = {
 	PackFirework = owned(118499009187337, 0, 0.4, 1),
 	PackCatch = owned(140554455719242, 0, 0.3, 1),
 	PackFanfare = owned(139677897959237, 0, 1.5, 1),
+	CountBeat = owned(87902195133003, 0, 0.36, 1), -- drum and marimba on C, so the countdown climbs in tune
+	CountGo = owned(81618311954168, 0, 1.05, 1),
+	CountCancel = owned(86436388529024, 0, 0.49, 1), -- the beat twice, G down to C
+	PowerHealth = owned(70996842745384, 0, 0.62, 1),
+	PowerRage = owned(86070176565983, 0, 0.62, 1),
+	PowerSpeed = owned(84074491248224, 0, 0.46, 1),
+	PowerShield = owned(86356826007871, 0, 0.6, 1),
+	PowerMagnet = owned(79106324421998, 0, 0.62, 1),
+	PowerBomb = owned(116359471543666, 0, 0.95, 1),
+	PowerEnd = owned(81172079181286, 0, 0.5, 1),
 } :: { [string]: Clip }
 
 local function slot(
@@ -219,6 +229,7 @@ Sounds.slots = {
 	Swing = slot({ "Swing" }, 0.36, 0.96, 1.04, 2, 0.1),
 	Hoop = slot({ "Hoop" }, 0.42, 1, 1, 2, 0.1),
 	Draft = slot({ "Draft" }, 0.28, 0.97, 1.03, 1, 0.5),
+	GeyserBurst = slot({ "Cannon" }, 0.3, 1.25, 1.4, 2, 0.2),
 	Tumble = slot({ "Tumble" }, 0.36, 0.97, 1.05, 2, 0.1),
 	Vault = slot({ "Vault" }, 0.32, 0.96, 1.06, 2, 0.08),
 	Zip = slot({ "Zip" }, 0.36, 0.98, 1.02, 1, 0.3),
@@ -241,6 +252,22 @@ Sounds.slots = {
 	Combo100 = slot({ "Combo100" }, 0.72, 1, 1, 1, 0.3, { flat = true }),
 	Reveal = slot({ "Reveal" }, 0.68, 1, 1, 1, 0.3, { flat = true }),
 	Heal = slot({ "Sparkle" }, 0.24, 1.25, 1.35, 1, 0.4, { flat = true }),
+
+	-- what lies around on the map: Power + its kind, from Bus "PowerTaken"
+	PowerSpawn = slot({ "Sparkle" }, 0.14, 1.1, 1.2, 2, 0.15, { length = 0.5 }),
+	PowerHealth = slot({ "PowerHealth" }, 0.55, 0.84, 0.86, 2, 0.1), -- lower than recorded: warmer
+	PowerRage = slot({ "PowerRage" }, 0.58, 0.98, 1.02, 2, 0.1),
+	PowerSpeed = slot({ "PowerSpeed" }, 0.52, 0.98, 1.04, 2, 0.1),
+	PowerShield = slot({ "PowerShield" }, 0.52, 0.98, 1.02, 2, 0.1),
+	PowerMagnet = slot({ "PowerMagnet" }, 0.52, 0.98, 1.02, 2, 0.1),
+	PowerBomb = slot({ "PowerBomb" }, 0.8, 0.97, 1.02, 2, 0.1),
+	PowerEnd = slot({ "PowerEnd" }, 0.34, 1, 1, 2, 0.15, { flat = true }),
+
+	-- the countdown to a flight (Sounds.count), and the last seconds of an open gate
+	CountBeat = slot({ "CountBeat" }, 0.62, 1, 1, 3, 0.05, { flat = true }),
+	CountGo = slot({ "CountGo" }, 0.85, 1, 1, 1, 0.5, { flat = true }),
+	CountCancel = slot({ "CountCancel" }, 0.42, 1, 1, 1, 0.3, { flat = true }),
+	GateTick = slot({ "UiTick" }, 0.24, 1, 1, 1, 0.3, { flat = true }),
 
 	-- alarms and big moments
 	SurgeSiren = slot({ "SurgeSiren" }, 0.42, 1, 1, 1, 2, { flat = true }),
@@ -327,12 +354,42 @@ Sounds.ui = {
 	LevelUp = "LevelUp",
 	Star = "UiStar",
 	Tick = "UiTick",
+	GateRise = "PackThump",
+	GateOpen = "Reveal",
+	GateRide = "SkyRush",
 } :: { [string]: string }
 
+-- 5, 4, 3, 2, 1 before a flight, by the seconds left. Longer countdowns are silent until then
+Sounds.count = {
+	steps = { 12, 9, 7, 4, 0 }, -- semitones above the first beat
+	loud = { 1, 0.92, 0.84, 0.77, 0.7 },
+	double = 2, -- from here on a light hit follows every beat
+	doubleAfter = 0.5,
+	doubleLoud = 0.4,
+	duckFrom = 3, -- the music steps back from here on
+	gate = 3, -- so many seconds tick before a gate closes
+}
+
+Sounds.powerFar = 0.4 -- how loud a power-up is that somebody else took
+
+-- client/Music plays them. Files and ids: assets/music
 Sounds.music = {
-	volume = 0.32,
+	volume = 0.32, -- in the hub
+	fightVolume = 0.28, -- the fight tracks are dense, so they sit a little lower under the effects
 	hub = { "rbxassetid://79222705141789", "rbxassetid://138726365241906" },
-	run = { "rbxassetid://107990265382024", "rbxassetid://87469625635237", "rbxassetid://124314912598855" },
+	battle = {
+		"rbxassetid://109340218059820", -- breakbeat
+		"rbxassetid://125614298958399", -- rock and brass
+		"rbxassetid://72971100873421", -- drum and bass
+		"rbxassetid://106262947232595", -- chiptune hardcore
+		"rbxassetid://132332613298928", -- taiko
+		"rbxassetid://86523174433549", -- funk chase
+	},
+	boss = {
+		"rbxassetid://123316773537554", -- metal and orchestra
+		"rbxassetid://89263153794552", -- heavy bass
+	},
+	overdrive = "rbxassetid://93792723406560",
 }
 
 return Sounds

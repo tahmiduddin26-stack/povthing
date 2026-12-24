@@ -1,6 +1,7 @@
 --!strict
 -- The local player's moves in a run: speed, double jump, dash, ground slam, bounce pads, cannons, riding movers.
 -- The moves that happen by themselves (ledges, walls, zips, rails, ...) live in Parkour, this module steps it and lends it the pushes.
+-- Also gets a hero out who is caught between things, and out of the way of a platform that comes up again.
 -- Everything here is local for zero lag. The server only ever trusts positions, not moves.
 
 local Players = game:GetService("Players")
@@ -18,6 +19,11 @@ local State = require(script.Parent.Parent.State)
 
 local P = GameConfig.Player
 local player = Players.LocalPlayer
+
+local UP = Vector3.yAxis
+local BODY, TALL = 1.2, 5 -- half the width of a hero with a little room, and the height
+local KNEES, CHEST = 2, 4.2 -- where the walls round a hero are felt for, lower things are walked over
+local FEEL, SHUT = 3, 6 -- this far, and with this many of the eight ways shut a hero is closed in
 
 local Movement = {}
 Movement.position = Vector3.zero -- of the feet, in the world
@@ -47,6 +53,12 @@ local launchedAt = -10
 local active = false
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
+-- how long the stick has been pushed without getting away from `at`
+local stuck = { at = Vector3.zero, time = 0, hopped = false, hopUntil = 0 }
+local walls = RaycastParams.new()
+walls.FilterType = Enum.RaycastFilterType.Include
+local insides = OverlapParams.new()
+insides.FilterType = Enum.RaycastFilterType.Include
 
 local function setup(c: Model)
 	local h = c:WaitForChild("Humanoid", 10) :: Humanoid?
@@ -158,7 +170,12 @@ local function jumpRequest()
 	lastRequest = now
 	local r = root
 	local run = State.run
-	if not active or not fresh or not r or not run or run.down or run.paused then
+	if not active then
+		if fresh then
+			Parkour.jump() -- in the hub: off the rope
+		end
+		return
+	elseif not fresh or not r or not run or run.down or run.paused then
 		return
 	elseif Parkour.jump() or grounded then
 		return
@@ -182,17 +199,33 @@ local function bounce(r: BasePart)
 	Bus.fire("Bounce", Movement.position)
 end
 
--- the hook pulls: `hold` = where the feet go, in the world
-function Movement.hook(hold: () -> Vector3?, up: number): boolean
-	if not active then
-		return false
-	end
+-- a rope takes the body: whatever pushed it so far is over
+local function letGo()
 	slamming = false
 	Movement.dashing = false
 	if thrust then
 		thrust.Enabled = false
 	end
+end
+
+-- the hook pulls: `hold` = where the feet go, in the world
+function Movement.hook(hold: () -> Vector3?, up: number): boolean
+	if not active then
+		return false
+	end
+	letGo()
 	return Parkour.hook(hold, up)
+end
+
+-- the rope sticks to an anchor, see client/Game/Swinger. Works in the hub too
+function Movement.swing(at: Vector3, rope: number, held: () -> boolean, aim: (Vector3, Vector3) -> Vector3): boolean
+	letGo()
+	return Parkour.swing(at, rope, Movement.bearing(at), held, aim)
+end
+
+function Movement.launch(at: Vector3, aim: (Vector3, Vector3) -> Vector3): boolean
+	letGo()
+	return Parkour.launch(at, Movement.bearing(at), aim)
 end
 
 -- which way the stick points, else where the hero looks
@@ -201,6 +234,28 @@ function Movement.heading(): Vector3
 	local way = if h and h.MoveDirection.Magnitude > 0.1 then h.MoveDirection else Movement.facing
 	local flat = Vector3.new(way.X, 0, way.Z)
 	return if flat.Magnitude > 0.01 then flat.Unit else Vector3.new(0, 0, -1)
+end
+
+-- where the hero wants to go: the stick, else the way it flies, else towards `at`, else where it looks
+function Movement.bearing(at: Vector3?): Vector3
+	local h, r = humanoid, root
+	if h and r and h.MoveDirection.Magnitude <= 0.1 then
+		local v = r.AssemblyLinearVelocity
+		local flat = Vector3.new(v.X, 0, v.Z)
+		if flat.Magnitude > 12 then
+			return flat.Unit
+		end
+		local there = if at then (at - r.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+		if there.Magnitude > 3 then
+			return there.Unit
+		end
+	end
+	return Movement.heading()
+end
+
+-- in the air, or on a rope
+function Movement.flying(): boolean
+	return not body.grounded
 end
 
 function Movement.init()
@@ -223,6 +278,7 @@ function Movement.start()
 	dashAt, slamAt = -10, -10
 	slamming = false
 	peak = 0
+	stuck.time, stuck.hopped, stuck.hopUntil = 0, false, 0
 	Parkour.start()
 end
 
@@ -244,6 +300,50 @@ function Movement.stop()
 	end
 	if r then
 		r.Anchored = false
+	end
+end
+
+-- upright, or hanging on a rope with the head towards it
+local function posture(): CFrame
+	local look = Movement.facing
+	local lean = Parkour.lean
+	if not lean then
+		return CFrame.lookAlong(Vector3.zero, look)
+	end
+	local up = (Vector3.yAxis * 0.3 + lean * 0.7).Unit
+	local right = look:Cross(up)
+	return if right.Magnitude > 0.1 then CFrame.fromMatrix(Vector3.zero, right.Unit, up) else CFrame.lookAlong(Vector3.zero, look)
+end
+
+-- every frame in the hub: Roblox moves the hero there, only ropes and what follows them belong to us
+function Movement.stroll(dt: number, floor: number)
+	local h, r, a, t = humanoid, root, align, thrust
+	if active or not h or not r or not a or not t or not r.Parent then
+		return
+	end
+	local now = os.clock()
+	local feet = r.Position.Y - r.Size.Y / 2 - h.HipHeight
+	Movement.position = Vector3.new(r.Position.X, feet, r.Position.Z)
+	body.grounded = Parkour.locked == nil and h.FloorMaterial ~= Enum.Material.Air
+	body.above, body.steer, body.velocity = feet - floor, h.MoveDirection, r.AssemblyLinearVelocity
+	if t.Enabled then
+		if now > thrustEnds or body.grounded and now - fling.at > 0.15 then
+			t.Enabled = false
+		elseif fling.seconds > 0 then
+			steerFling(h, t, now)
+		end
+	end
+	Parkour.ride(dt, feet - floor, body)
+	local v = if Parkour.locked then r.AssemblyLinearVelocity else r.CFrame.LookVector
+	local flat = Vector3.new(v.X, 0, v.Z)
+	if flat.Magnitude > 0.5 then
+		Movement.facing = flat.Unit
+	end
+	if Parkour.locked then
+		a.Enabled, h.AutoRotate = true, false
+		a.CFrame = posture()
+	elseif a.Enabled then
+		a.Enabled, h.AutoRotate = false, true
 	end
 end
 
@@ -284,6 +384,145 @@ local function usePlatforms(r: BasePart, clock: number, dt: number)
 	end
 end
 
+-- CAUGHT ---------------------------------------------------------------------------------------------------------------
+
+local function free(from: Vector3, to: Vector3): boolean
+	return workspace:Raycast(from, to - from, walls) == nil
+end
+
+local function shut(feet: Vector3, way: Vector3): boolean
+	local low, high = feet + UP * KNEES, feet + UP * CHEST
+	return not (free(low, low + way * FEEL) and free(high, high + way * FEEL))
+end
+
+local function closedIn(feet: Vector3): boolean
+	local count = 0
+	for i = 0, 7 do
+		if shut(feet, CFrame.Angles(0, i * math.pi / 4, 0).LookVector) then
+			count += 1
+		end
+	end
+	return count >= SHUT
+end
+
+-- room to stand at `spot`, not closed in there, and a way to it: straight up first, then across. Never through a wall
+local function goodSpot(feet: Vector3, spot: Vector3): boolean
+	local middle = spot + UP * (TALL / 2 + 0.2)
+	if #workspace:GetPartBoundsInBox(CFrame.new(middle), Vector3.new(BODY * 2, TALL - 0.4, BODY * 2), insides) > 0 then
+		return false
+	end
+	local height = math.max(feet.Y, spot.Y) + KNEES
+	local above = Vector3.new(feet.X, height, feet.Z)
+	return free(feet + UP * KNEES, above) and free(above, Vector3.new(spot.X, height, spot.Z)) and not closedIn(spot)
+end
+
+-- the nearest floor or top to get to, the way the stick points first
+local function freeSpot(feet: Vector3, push_: Vector3): Vector3?
+	local best: Vector3?, cost = nil, math.huge
+	local reach = 2.5
+	while reach <= P.StuckReach do
+		for i = 0, 11 do
+			local turn = math.ceil(i / 2) * (if i % 2 == 0 then 1 else -1) * math.pi / 6
+			local at = feet + CFrame.Angles(0, turn, 0):VectorToWorldSpace(push_) * reach
+			for _, from in { CHEST, P.StuckRise } do
+				local hit = workspace:Raycast(at + UP * from, -UP * (from + feet.Y - ArenaView.origin.Y + 1), walls)
+				if hit and hit.Normal.Y > 0.95 then
+					local price = reach + math.abs(hit.Position.Y - feet.Y) + i * 0.1
+					if price < cost and goodSpot(feet, hit.Position) then
+						best, cost = hit.Position, price
+					end
+				end
+			end
+		end
+		reach += 1.5
+	end
+	return best
+end
+
+local function hopTo(r: BasePart, feet: Vector3, spot: Vector3)
+	local rise = math.max(spot.Y - feet.Y, 0)
+	local up = math.sqrt(2 * P.Gravity * (rise + 3))
+	local time = (up + math.sqrt(up * up - 2 * P.Gravity * rise)) / P.Gravity
+	local way = (spot - feet) * Vector3.new(1, 0, 1)
+	stuck.hopUntil = os.clock() + time
+	r.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+	push(way.Unit, way.Magnitude / time, time)
+end
+
+-- the stick is pushed and the hero gets nowhere: first a hop out, then placed on the nearest free spot.
+-- Running against a wall in the open changes nothing: the way it pushes is shut, most others are not
+local function unstick(h: Humanoid, r: BasePart, dt: number)
+	local feet = Movement.position
+	local own = os.clock() < stuck.hopUntil
+	if Parkour.locked or slamming or (thrust and thrust.Enabled and not own) then
+		return -- something else moves the hero right now
+	end
+	if h.MoveDirection.Magnitude < 0.5 or ((feet - stuck.at) * Vector3.new(1, 0, 1)).Magnitude > P.StuckMove then
+		stuck.at, stuck.time, stuck.hopped = feet, 0, false
+		return
+	end
+	stuck.time += dt
+	local place = stuck.time >= P.StuckPlace
+	if not place and (stuck.hopped or stuck.time < P.StuckHop) then
+		return
+	end
+	local arena = workspace:FindFirstChild("Arena")
+	walls.FilterDescendantsInstances = { arena :: Instance }
+	insides.FilterDescendantsInstances = { arena :: Instance }
+	local way = h.MoveDirection.Unit
+	local spot = if arena and (not shut(feet, way) or closedIn(feet)) then freeSpot(feet, way) else nil
+	if place then
+		stuck.time, stuck.hopped = 0, false
+		if spot then
+			if thrust then
+				thrust.Enabled = false
+			end
+			r.CFrame += spot + UP * 0.1 - feet
+			r.AssemblyLinearVelocity = Vector3.zero
+		end
+	else
+		stuck.hopped = true
+		if spot then
+			hopTo(r, feet, spot)
+		end
+	end
+end
+
+-- a sunk platform comes up where the hero is: onto it, or out of its way. Never left inside
+local function makeWay(r: BasePart, clock: number)
+	local layout = ArenaView.layout
+	if not layout then
+		return
+	end
+	for _, p in layout.platforms do
+		local part = ArenaView.rising(p.id, clock)
+		if not part then
+			continue
+		end
+		local half = part.Size / 2
+		local at = Movement.position - part.Position
+		local top = part.Position.Y + half.Y
+		local under = Movement.position.Y + TALL <= top - part.Size.Y -- it floats and the head is below it
+		local x, z = math.abs(at.X) - half.X, math.abs(at.Z) - half.Z
+		if Movement.position.Y > top - 0.05 or under or math.max(x, z) >= BODY then
+			continue
+		end
+		local shift
+		if x < 0 and z < 0 then
+			Parkour.cancel()
+			shift = UP * (top + 0.1 - Movement.position.Y)
+			local v = r.AssemblyLinearVelocity
+			r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, 0), v.Z)
+		elseif x > z then
+			shift = Vector3.xAxis * math.sign(at.X) * (BODY - x)
+		else
+			shift = Vector3.zAxis * math.sign(at.Z) * (BODY - z)
+		end
+		r.CFrame += shift
+		Movement.position += shift
+	end
+end
+
 function Movement.step(clock: number, dt: number, speed: number)
 	local h, r, run = humanoid, root, State.run
 	if not h or not r or not run or not character or not character.Parent then
@@ -299,13 +538,17 @@ function Movement.step(clock: number, dt: number, speed: number)
 	h.AutoRotate = false
 	if align then
 		align.Enabled = not run.down
-		align.CFrame = CFrame.lookAlong(Vector3.zero, Movement.facing)
+		align.CFrame = posture()
 	end
 	if thrust and thrust.Enabled and now > thrustEnds then
 		thrust.Enabled = false
 		Movement.dashing = false
 	elseif thrust and thrust.Enabled and fling.seconds > 0 then
 		steerFling(h, thrust, now)
+	end
+	if not run.paused then
+		makeWay(r, clock)
+		feet = Movement.position.Y
 	end
 	if held then
 		slamming = false
@@ -354,6 +597,7 @@ function Movement.step(clock: number, dt: number, speed: number)
 	peak = if grounded then feet else math.max(peak, feet)
 	body.grounded = grounded
 	Animator.setGrounded(character, grounded)
+	slamming = slamming and now - slamAt < P.SlamLongest
 	if slamming then
 		r.AssemblyLinearVelocity = Vector3.new(0, -P.SlamSpeed, 0)
 	end
@@ -364,6 +608,7 @@ function Movement.step(clock: number, dt: number, speed: number)
 	if not slamming then
 		Parkour.step(dt, floor, body)
 	end
+	unstick(h, r, dt)
 	-- fell out of the world somehow: back to the middle
 	if r.Position.Y < ArenaView.origin.Y - 30 then
 		r.CFrame = CFrame.new(ArenaView.origin + Vector3.new(0, 6, 26))

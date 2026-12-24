@@ -11,11 +11,14 @@ local Models = require(Shared.Models)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
 local Rigs = require(Shared.Rigs)
+local Sectors = require(Shared.Sectors)
 local Worlds = require(Shared.Worlds)
 local Bus = require(script.Parent.Parent.Bus)
 local Heat = require(script.Parent.Parent.Heat)
 local Motion = require(script.Parent.Parent.Motion)
 local ArenaView = require(script.Parent.ArenaView)
+local Sight = require(script.Parent.Sight)
+local Slices = require(script.Parent.Slices)
 local Track = require(script.Parent.Track)
 
 export type Body = { parts: { BasePart }, sizes: { Vector3 }, shadow: BasePart, gold: Model? } -- gold: holds the parts while they shine
@@ -62,6 +65,11 @@ local DELAY_LEAST, DELAY_MOST = 0.15, 0.36
 local delay = 0.17
 local lateness = 0 -- how late the latest packets came, slowly forgotten
 local AWAY = CFrame.new(0, -5000, 0)
+-- outside of the picture a monster still walks and aims every frame, but its body is only moved every few frames
+local UNSEEN_EVERY = 4
+local SPARE = 10 -- studs around the picture that count as seen
+local GIANTS = 8 -- bodies of each kind that wait in a sector where everybody is big
+local round = 0 -- counts frames up to UNSEEN_EVERY
 local STATE = Protocol.STATE
 
 local folder: Folder? = nil
@@ -78,8 +86,8 @@ local GOLD = Color3.fromHex("FFD23F")
 local moveParts: { BasePart } = {}
 local moveFrames: { CFrame } = {}
 local colors: { [string]: Color3 } = {}
-for _, w in Worlds.list do
-	colors[w.id] = w.color
+for _, family in Worlds.families do
+	colors[family.id] = family.color
 end
 
 local function newBody(model: string, scale: number): Body
@@ -148,6 +156,21 @@ local function giveBack(model: string, scale: number, body: Body)
 	body.shadow.CFrame = AWAY
 end
 
+-- makes bodies while the loading curtain is still closed, a few per frame. False when clear() was called meanwhile
+local function fill(model: string, scale: number, count: number): boolean
+	local mine = folder
+	local key = poolKey(model, scale)
+	local pool = pools[key] or {}
+	pools[key] = pool
+	while #pool < count do
+		if Slices.rest() and folder ~= mine then
+			return false
+		end
+		table.insert(pool, newBody(model, scale))
+	end
+	return true
+end
+
 function MonsterView.start(at: Vector3, level: Worlds.Level)
 	MonsterView.clear()
 	local f = Instance.new("Folder")
@@ -156,20 +179,19 @@ function MonsterView.start(at: Vector3, level: Worlds.Level)
 	folder = f
 	origin = CFrame.new(at)
 	originPos = at
-	-- fill the pools while the loading curtain is still closed
+	local twist: Sectors.Twist? = Sectors.plan(level.index, level.regulars)[ArenaView.area] -- none in the last sector
+	local size = if twist then twist.size else 1
 	for i, model in level.regulars do
-		local pool = {}
-		pools[model] = pool
-		for _ = 1, if i <= 4 then 20 else 12 do
-			table.insert(pool, newBody(model, 1))
+		if not fill(model, 1, if i <= 4 then 20 else 12) or (size ~= 1 and not fill(model, size, GIANTS)) then
+			return
 		end
-		task.wait()
 	end
 	for _, model in level.elites do
-		pools[model] = { newBody(model, 1) }
+		if not fill(model, 1, 1) then
+			return
+		end
 	end
-	local key = poolKey(level.final, if level.finalIsBoss then 1 else 1.34)
-	pools[key] = pools[key] or { newBody(level.final, if level.finalIsBoss then 1 else 1.34) }
+	fill(level.final, if level.finalIsBoss then 1 else 1.34, 1)
 end
 
 function MonsterView.clear()
@@ -185,6 +207,9 @@ end
 
 function MonsterView.spawn(s: Protocol.Spawned, clock: number)
 	local m = Monsters.list[s.kind]
+	if m.tier ~= "regular" and s.scale < Monsters.COPY then
+		m = Monsters.copyOf(m) -- a boss that split itself
+	end
 	local rig = Rigs.models[m.model]
 	local e: Entry = {
 		id = s.id,
@@ -421,7 +446,7 @@ function MonsterView.step(clock: number, dt: number, player: Vector3)
 	table.clear(moveParts)
 	table.clear(moveFrames)
 	local wanted = math.clamp(0.12 + lateness, DELAY_LEAST, DELAY_MOST)
-	delay += math.clamp(wanted - delay, -0.03 * dt, 0.25 * dt)
+	delay += math.clamp(wanted - delay, -0.03 * dt, 0.12 * dt)
 	lateness = math.max(lateness - 0.01 * dt, 0)
 	local show = clock - delay
 	local follow = 1 - math.exp(-28 * dt)
@@ -429,6 +454,8 @@ function MonsterView.step(clock: number, dt: number, player: Vector3)
 	local now = os.clock()
 	local real = math.min(now - steppedAt, 0.1) -- bursts go on while the cards are open
 	steppedAt = now
+	round = (round + 1) % UNSEEN_EVERY
+	Sight.look()
 	for _, e in MonsterView.list do
 		if e.deadAt then
 			if now - e.deadAt > 1.5 then
@@ -500,6 +527,13 @@ function MonsterView.step(clock: number, dt: number, player: Vector3)
 			e.phase += dt * 1.5
 			e.yaw += math.sin(clock * 6 + e.id) * dt * 7
 			rise += math.abs(math.sin(clock * 7 + e.id % 2 * 0.4)) * 1.1
+		end
+		if
+			(e.id + round) % UNSEEN_EVERY ~= 0
+			and not e.arrives
+			and not Sight.sees(originPos.X + e.x, originPos.Y + e.y, originPos.Z + e.z, SPARE + e.y + e.height + e.radius) -- e.y: its shadow lies below
+		then
+			continue
 		end
 		local root = origin * CFrame.new(e.x, e.y + rise, e.z) * CFrame.Angles(0, e.yaw, 0)
 		if e.state == STATE.Sleep then

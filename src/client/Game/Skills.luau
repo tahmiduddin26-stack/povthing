@@ -7,35 +7,22 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
-local Models = require(Shared.Models)
 local Remotes = require(Shared.Remotes)
-local Rigs = require(Shared.Rigs)
 local Rules = require(Shared.Skills)
+local Swings = require(Shared.Swings)
 local ArenaView = require(script.Parent.ArenaView)
 local Bus = require(script.Parent.Parent.Bus)
 local MonsterView = require(script.Parent.MonsterView)
 local Movement = require(script.Parent.Movement)
 local Parkour = require(script.Parent.Parkour)
+local Ropes = require(script.Parent.Ropes)
 local Sound = require(script.Parent.Parent.Sound)
 local State = require(script.Parent.Parent.State)
+local Swinger = require(script.Parent.Swinger)
 local Vfx = require(script.Parent.Parent.Vfx)
 
-type Spot = () -> Vector3? -- where something is right now, in the world. Nil = gone
-type Prop = { name: string, model: Model, parts: { BasePart }, sizes: { Vector3 }, centers: { Vector3 }, joints: { Vector3 } }
-type Rope = {
-	a: Attachment,
-	b: Attachment,
-	beams: { Beam },
-	head: Prop,
-	who: Player?,
-	mine: boolean,
-	goal: Spot,
-	at: Vector3, -- the last known goal
-	time: number,
-	hold: number, -- seconds it stays stuck
-	stuck: boolean,
-	live: boolean,
-}
+type Spot = Ropes.Spot
+type Prop = Ropes.Prop
 type Toy = {
 	id: number,
 	def: Rules.Gadget,
@@ -54,15 +41,13 @@ type Look = { step: (Toy, number) -> (), land: (Toy) -> (), over: (Toy) -> () }
 local H, FLIGHT = Rules.Hook, Rules.FLIGHT
 local UP, WHITE = Vector3.yAxis, Color3.new(1, 1, 1)
 local GOO, GOO_DARK = Color3.fromHex("7CF23F"), Color3.fromHex("1C6B2E")
-local PREY = Color3.fromHex("FFB03C")
 local FRONT = CFrame.Angles(0, math.pi, 0) -- gadgets look at the camera
 local CLOSED = CFrame.Angles(-math.rad(110), 0, 0) -- the lid of the spring box is modelled open
 local WAND = Vector3.new(0, 0.616, -0.788)
-local HEAD_SCALE = 1.4
-local BACK = 0.14 -- seconds the rope needs to come back
-local AWAY = CFrame.new(0, -500, 0)
+local AWAY = Ropes.AWAY
 
 local player = Players.LocalPlayer
+local plain, place, hand, throwRope = Ropes.plain, Ropes.place, Ropes.hand, Ropes.throw
 local Skills = {}
 
 local folder: Folder? = nil
@@ -70,67 +55,17 @@ local clock = 0
 local hookAt, gadgetAt = 0, 0 -- ready from this clock on
 local pull: { at: number, goal: Spot, up: number, hit: boolean }? = nil
 local impact: { at: number, goal: Spot }? = nil
-local found: Spot? = nil
 local lookAt = 0
-local ropes: { Rope } = {}
 local toys: { Toy } = {}
 local spare: { [string]: { Prop } } = {}
-local marker: BillboardGui? = nil
-local markerSeat: Attachment? = nil
-local markerRing: UIStroke? = nil
 local rays = RaycastParams.new()
 rays.FilterType = Enum.RaycastFilterType.Include
 
 -- PIECES --------------------------------------------------------------------------------------------------------------------
 
-local function plain(shape: Enum.PartType, color: Color3): Part
-	local part = Instance.new("Part")
-	part.Shape = shape
-	part.Color = color
-	part.Material = Enum.Material.SmoothPlastic
-	part.Anchored = true
-	part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
-	part.CFrame = AWAY
-	return part
-end
-
--- an attachment in the world, on a part of its own
-local function seat(): (Part, Attachment)
-	local part = plain(Enum.PartType.Block, WHITE)
-	part.Transparency = 1
-	part.CFrame = CFrame.identity
-	part.Parent = folder
-	local spot = Instance.new("Attachment")
-	spot.Parent = part
-	return part, spot
-end
-
--- a model from Blender, or a coloured ball while there is none
-local function newProp(name: string, color: Color3): Prop
-	local rig = Rigs.models[name]
-	local prop: Prop = { name = name, model = Instance.new("Model"), parts = {}, sizes = {}, centers = {}, joints = {} }
-	if rig then
-		prop.model = Models.build(name)
-		for piece, data in rig.pieces do
-			table.insert(prop.parts, prop.model:FindFirstChild(piece) :: BasePart)
-			table.insert(prop.sizes, data.size)
-			table.insert(prop.centers, data.center)
-			table.insert(prop.joints, data.joint)
-		end
-	else
-		local part = plain(Enum.PartType.Ball, color)
-		part.Name = "Body"
-		part.Parent = prop.model
-		prop.parts, prop.sizes = { part }, { Vector3.one * 3 }
-		prop.centers, prop.joints = { UP * 1.5 }, { Vector3.zero }
-	end
-	prop.model.Parent = folder
-	return prop
-end
-
 local function take(name: string, color: Color3): Prop
 	local list = spare[name]
-	return if list and #list > 0 then table.remove(list) :: Prop else newProp(name, color)
+	return if list and #list > 0 then table.remove(list) :: Prop else Ropes.newProp(name, color, folder :: Folder)
 end
 
 local function giveBack(prop: Prop)
@@ -140,135 +75,6 @@ local function giveBack(prop: Prop)
 	local list = spare[prop.name] or {}
 	spare[prop.name] = list
 	table.insert(list, prop)
-end
-
--- stands it at `base`, `scale` big. turns: piece -> its turn round its joint, grows: piece -> its own size
-local function place(prop: Prop, base: CFrame, scale: number, turns: { [string]: CFrame }?, grows: { [string]: number }?)
-	for i, part in prop.parts do
-		local k = scale * (if grows then grows[part.Name] or 1 else 1)
-		local turn = if turns then turns[part.Name] or CFrame.identity else CFrame.identity
-		local size = prop.sizes[i] * math.max(k, 0.02)
-		if part.Size ~= size then
-			part.Size = size
-		end
-		part.CFrame = base * CFrame.new(prop.joints[i] * scale) * turn * CFrame.new((prop.centers[i] - prop.joints[i]) * k)
-	end
-end
-
-local function hand(who: Player?): Vector3?
-	local character = who and who.Character
-	local part = character and (character:FindFirstChild("LeftHand") or character.PrimaryPart)
-	return if part and part:IsA("BasePart") then part.Position else nil
-end
-
--- ROPE ------------------------------------------------------------------------------------------------------------------------
-
--- dark rim, full colour, bright core
-local ROPE = {
-	{ color = GOO_DARK, width = 0.95, z = -0.1 },
-	{ color = GOO, width = 0.62, z = 0 },
-	{ color = GOO:Lerp(WHITE, 0.75), width = 0.2, z = 0.1 },
-}
-
-local function newRope(goal: Spot): Rope
-	local part, a = seat()
-	local b = Instance.new("Attachment")
-	b.Parent = part
-	local beams = {}
-	for _, layer in ROPE do
-		local beam = Instance.new("Beam")
-		beam.Attachment0, beam.Attachment1 = a, b
-		beam.Color = ColorSequence.new(layer.color)
-		beam.Width0, beam.Width1 = layer.width, layer.width * 0.7
-		beam.ZOffset = layer.z
-		beam.FaceCamera = true
-		beam.LightInfluence = 0
-		beam.Segments = 1
-		beam.Transparency = NumberSequence.new(0)
-		beam.Parent = part
-		table.insert(beams, beam)
-	end
-	return {
-		a = a,
-		b = b,
-		beams = beams,
-		head = newProp("GadgetHook", GOO),
-		who = nil,
-		mine = false,
-		goal = goal,
-		at = Vector3.zero,
-		time = 0,
-		hold = 0,
-		stuck = false,
-		live = false,
-	}
-end
-
-local function throwRope(who: Player?, goal: Spot, hold: number)
-	local at = goal()
-	if not who or not at then
-		return
-	end
-	local rope: Rope? = nil
-	for _, r in ropes do
-		if r.who == who or not r.live then
-			rope = r
-			break
-		end
-	end
-	if not rope then
-		rope = newRope(goal)
-		table.insert(ropes, rope :: Rope)
-	end
-	local r = rope :: Rope
-	r.who, r.mine, r.goal, r.at, r.time, r.hold, r.stuck, r.live = who, who == player, goal, at, 0, hold, false, true
-	for _, beam in r.beams do
-		beam.Enabled = true
-	end
-	Sound.play("HookThrow", hand(who))
-end
-
-local function endRope(rope: Rope)
-	rope.live = false
-	for _, beam in rope.beams do
-		beam.Enabled = false
-	end
-	place(rope.head, AWAY, 1)
-end
-
-local function stick(rope: Rope)
-	rope.stuck = true
-	if rope.hold > 0 then
-		Sound.play("HookStick", rope.at)
-		Vfx.emit("Goo", rope.at, GOO, 5, 1)
-		Vfx.emit("Glow", rope.at, WHITE, 4, 1)
-		Vfx.ring(rope.at, 5, GOO, 0.25)
-	end
-end
-
-local function stepRope(rope: Rope, dt: number)
-	rope.time += dt
-	local from = hand(rope.who)
-	local t = rope.time
-	if not from or t > H.Out + rope.hold + BACK then
-		endRope(rope)
-		return
-	end
-	rope.at = rope.goal() or rope.at
-	local k = if t < H.Out then t / H.Out elseif t < H.Out + rope.hold then 1 else 1 - (t - H.Out - rope.hold) / BACK
-	local tip = from:Lerp(rope.at, k)
-	local way = tip - from
-	local far = way.Magnitude
-	local along = if far > 0.5 then way.Unit else Vector3.zAxis
-	rope.a.WorldPosition, rope.b.WorldPosition = from, tip - along * math.min(far, 2.4)
-	place(rope.head, CFrame.lookAlong(tip - along * math.min(far, 2.6), along), HEAD_SCALE)
-	if t >= H.Out and not rope.stuck then
-		stick(rope)
-	end
-	-- goo drips off while it is tight
-	if far > 5 and Vfx.quality(rope.mine) > 1 and math.floor(t * 20) ~= math.floor((t - dt) * 20) then
-		Vfx.emit("Drops", from + way * math.random(), GOO, 1.6, 1)
-	end
 end
 
 -- AIMING ------------------------------------------------------------------------------------------------------------------------
@@ -338,63 +144,14 @@ local function surfaceOf(middle: Spot, id: number): Spot
 	end
 end
 
-local function circle(gui: BillboardGui, size: number, width: number, color: Color3, clearness: number): UIStroke
-	local frame = Instance.new("Frame")
-	frame.AnchorPoint = Vector2.new(0.5, 0.5)
-	frame.Position = UDim2.fromScale(0.5, 0.5)
-	frame.Size = UDim2.fromScale(size, size)
-	frame.BackgroundColor3 = WHITE
-	frame.BackgroundTransparency = clearness
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = frame
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = width
-	stroke.Color = color
-	stroke.Parent = frame
-	frame.Parent = gui
-	return stroke
-end
-
--- the ring on whatever the hook would take
-local function buildMarker()
-	local part, spot = seat()
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "HookAim"
-	gui.Size = UDim2.fromOffset(36, 36)
-	gui.AlwaysOnTop = true
-	gui.LightInfluence = 0
-	gui.Enabled = false
-	gui.Adornee = spot
-	circle(gui, 0.7, 6, GOO_DARK, 1)
-	markerRing = circle(gui, 0.7, 3, GOO, 1)
-	circle(gui, 0.16, 2, GOO_DARK, 0)
-	gui.Parent = part
-	marker, markerSeat = gui, spot
-end
-
-local function stepMarker(run: State.Run, dt: number)
-	local gui, spot, ring = marker, markerSeat, markerRing
-	if not gui or not spot or not ring then
-		return
-	elseif not run.skills.hook or clock < hookAt or run.down or pull or Parkour.locked == "Hook" then
-		gui.Enabled = false
-		found = nil
-		return
-	end
-	if clock >= lookAt then
+-- the HOOK button pulses while there is something to pull on. Nothing on the screen looks like a button that is none
+local function stepReach(run: State.Run)
+	if not run.skills.hook or clock < hookAt or run.down or pull or Swinger.target or Swinger.busy() or Parkour.locked == "Hook" then
+		run.hookReach = false
+	elseif clock >= lookAt then
 		lookAt = clock + 0.1
-		local target = aim()
-		found = if target then spotOf(target) else nil
-		if target then
-			ring.Color = if target.kind == "edge" then GOO else PREY
-		end
+		run.hookReach = aim() ~= nil
 	end
-	local at = found and found()
-	if at then
-		spot.WorldPosition = if gui.Enabled then spot.WorldPosition:Lerp(at, math.min(dt * 18, 1)) else at
-	end
-	gui.Enabled = at ~= nil
 end
 
 -- BUTTONS --------------------------------------------------------------------------------------------------------------------------
@@ -413,8 +170,11 @@ end
 
 local function pressHook()
 	local run = free()
+	if run and Swinger.press() then
+		return -- an anchor: no cooldown, and everybody may use them
+	end
 	local slot = run and run.skills.hook
-	if not slot or clock < hookAt or pull then
+	if not slot or clock < hookAt or pull or Swinger.busy() then
 		return
 	end
 	local way = Movement.heading()
@@ -711,17 +471,38 @@ function Skills.start()
 	folder = f
 	local arena = workspace:FindFirstChild("Arena")
 	rays.FilterDescendantsInstances = if arena then { arena } else {}
-	buildMarker()
+	local layout = ArenaView.layout
+	if layout then
+		local action = Remotes.event("RunAction")
+		Swinger.open({
+			action = "Hook",
+			anchors = layout.anchors,
+			origin = ArenaView.origin,
+			limit = Vector2.new(Arena.PLAY_HALF - 8, Arena.PLAY_HALF - 8),
+			solid = arena,
+			view = ArenaView.anchors,
+			range = Swings.Range,
+			zoom = Swings.Camera,
+			early = false,
+			grabbed = function(id)
+				action:FireServer("Swing", { id = id })
+			end,
+			released = function()
+				action:FireServer("Swing", { id = 0 })
+			end,
+		})
+	end
 end
 
 function Skills.clear()
+	Swinger.close()
+	Ropes.clear()
 	if folder then
 		folder:Destroy()
 	end
-	folder, marker, markerSeat, markerRing = nil, nil, nil, nil
-	pull, impact, found = nil, nil, nil
+	folder = nil
+	pull, impact = nil, nil
 	clock, hookAt, gadgetAt, lookAt = 0, 0, 0, 0
-	table.clear(ropes)
 	table.clear(toys)
 	table.clear(spare)
 end
@@ -733,12 +514,10 @@ function Skills.step(time: number, dt: number)
 	end
 	clock = time
 	stepPull(run)
-	stepMarker(run, dt)
-	for _, rope in ropes do
-		if rope.live then
-			stepRope(rope, dt)
-		end
-	end
+	Swinger.step(dt, not run.down and not pull and Parkour.locked ~= "Hook")
+	run.swing = Swinger.word()
+	stepReach(run)
+	Ropes.step(dt)
 	for i = #toys, 1, -1 do
 		stepToy(i)
 	end
@@ -764,6 +543,25 @@ Skills.handlers = {
 		if run.skills.hook then
 			run.skills.hook.total = d.wait
 		end
+	end,
+	-- a team mate hangs on an anchor, or let go of it. My own hero is far ahead of this message
+	Swing = function(d)
+		local layout, who = ArenaView.layout, Players:GetPlayerByUserId(d.userId)
+		if not folder or not layout or d.userId == player.UserId then
+			return
+		end
+		local a = layout.anchors[d.id]
+		if a then
+			local at = ArenaView.origin + Vector3.new(a.x, a.y, a.z)
+			throwRope(who, function()
+				return at
+			end, math.huge)
+		else
+			Ropes.free(who)
+		end
+	end,
+	SwingChain = function(d)
+		Swinger.chain(d.count, d.coins)
 	end,
 	GadgetUsed = function(d, run)
 		local def = Rules.byId[d.gadget]

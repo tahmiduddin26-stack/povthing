@@ -6,7 +6,7 @@ local Bus = require(script.Parent.Bus)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-export type Boss = { title: string, hp: number, elite: boolean } -- hp is 0..1
+export type Boss = { title: string, hp: number, elite: boolean, phase: number } -- hp is 0..1, phase 1 to 3
 export type Skill = { title: string, left: number, total: number } -- the word on the button, seconds until ready, and of how many
 export type Run = {
 	level: any, -- Worlds.Level
@@ -25,13 +25,17 @@ export type Run = {
 	airborne: boolean, -- high enough that the smart button says SLAM
 	surge: string?, -- "warning", "on" or nil
 	surgeEnds: number, -- os.clock() when the warning or the surge ends
-	nextSurge: number, -- seconds
+	sector: number, -- 1 to 5, see shared/Sectors
+	gate: { ends: number, through: boolean }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
 	boss: Boss?,
 	cards: { [string]: number }, -- card id -> level
 	down: boolean,
+	fallen: { ends: number, seconds: number, hope: boolean }?, -- the whole crew is down until then (os.clock()). hope = somebody can still get up
 	paused: boolean, -- cards are on screen
 	revives: number, -- free revives left
 	skills: { hook: Skill?, gadget: Skill? }, -- nil = not unlocked yet, no button
+	hookReach: boolean?, -- the HOOK skill is ready and has something to pull on
+	swing: string?, -- "SWING" or "LAUNCH" while an anchor is in reach of the hook, also without the HOOK skill
 	camp: number?, -- 0..1, how long you have been on the same high spot
 }
 

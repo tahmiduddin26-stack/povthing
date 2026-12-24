@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Bus = require(script.Parent.Bus)
+local FxKit = require(script.Parent.FxKit)
 local Heat = require(script.Parent.Heat)
 local Pieces = require(script.Parent.Pieces)
 local State = require(script.Parent.State)
@@ -52,6 +53,11 @@ local SPLAT_STAYS = { 0.6, 1.4, 2.4 } -- seconds a kill stays on the floor
 local quality = 2
 local ceiling = 2
 local frameTime = 1 / 60
+-- it goes down soon after the frames get slow, and up again only after a long calm, or it would swing to and fro
+local CHECK = 0.5 -- seconds between two looks at the frame time
+local SLOW, CALM = 1 / 38, 1 / 52 -- seconds per frame
+local SLOW_CHECKS, CALM_CHECKS = 2, 16 -- in a row
+local HITCH = 0.1 -- a single long frame counts as this much
 
 local function readCeiling(): number
 	local saved = 0
@@ -65,13 +71,16 @@ local function readCeiling(): number
 end
 
 local function watchQuality()
+	local slow, calm = 0, 0
 	while true do
-		task.wait(2)
+		task.wait(CHECK)
 		ceiling = readCeiling()
-		if frameTime > 1 / 38 then
-			quality = math.max(1, quality - 1)
-		elseif frameTime < 1 / 52 then
-			quality += 1
+		slow = if frameTime > SLOW then slow + 1 else 0
+		calm = if frameTime < CALM then calm + 1 else 0
+		if slow >= SLOW_CHECKS then
+			quality, slow = math.max(1, quality - 1), 0
+		elseif calm >= CALM_CHECKS then
+			quality, calm = quality + 1, 0
 		end
 		quality = math.min(quality, ceiling)
 	end
@@ -109,6 +118,8 @@ type Kind = {
 	light: number?,
 	spin: number?,
 	book: boolean?,
+	upright: boolean?, -- keeps its foot down
+	spare: string?, -- the kind that stands in until its picture is loaded. Such pictures are not asked for earlier
 }
 type Source = { seat: Attachment, emitter: ParticleEmitter }
 
@@ -178,6 +189,25 @@ local KINDS: { [string]: Kind } = {
 		light = 0.2,
 		spin = 180,
 	},
+	-- the effects kit
+	FxGoo = { texture = T.FxGoo, copies = 6, life = { 0.5, 0.5 }, size = { 1, 1.1 }, clear = { 0, 0 }, light = 0, book = true, spare = "Goo" },
+	FxBoom = { texture = T.FxBoom, copies = 10, life = { 0.5, 0.55 }, size = { 1, 1.12 }, clear = { 0, 0 }, light = 0, book = true, spare = "Burst" },
+	FxPuff = { texture = T.FxPuff, copies = 8, life = { 0.6, 0.75 }, size = { 1, 1.2 }, clear = { 0, 0 }, light = 0, book = true, spin = 25, spare = "Smoke" },
+	FxArc = { texture = T.FxArc, copies = 12, life = { 0.38, 0.45 }, size = { 1, 1.05 }, clear = { 0, 0 }, light = 0.6, book = true, spare = "Flare" },
+	FxFrost = { texture = T.FxFrost, copies = 5, life = { 0.8, 0.85 }, size = { 1, 1.06 }, clear = { 0, 0 }, light = 0.4, book = true, spare = "Rays" },
+	FxFire = {
+		texture = T.FxFire,
+		copies = 12,
+		life = { 0.45, 0.6 },
+		size = { 1, 1.1 },
+		clear = { 0, 0 },
+		light = 0.4,
+		book = true,
+		upright = true,
+		spare = "Glow",
+	},
+	FxImpact = { texture = T.FxImpact, copies = 12, life = { 0.3, 0.32 }, size = { 1, 1.15 }, clear = { 0, 0 }, light = 0.6, book = true, spare = "Flare" },
+	FxSwirl = { texture = T.FxSwirl, copies = 4, life = { 0.5, 0.55 }, size = { 1, 1.1 }, clear = { 0, 0 }, light = 0.4, book = true, spare = "Rays" },
 }
 
 local base = Instance.new("Part")
@@ -207,7 +237,7 @@ local function newSource(kind: Kind): Source
 	local e = Instance.new("ParticleEmitter")
 	e.Enabled = false
 	e.Rate = 0
-	e.Texture = kind.texture
+	e.Texture = if kind.spare then "" else kind.texture
 	e.Lifetime = NumberRange.new(kind.life[1], kind.life[2])
 	e.Transparency = sequence(kind.clear, 1)
 	e.Speed = NumberRange.new(0)
@@ -222,7 +252,7 @@ local function newSource(kind: Kind): Source
 		e.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
 		e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 	end
-	e.Rotation = NumberRange.new(0, 360)
+	e.Rotation = if kind.upright then NumberRange.new(-12, 12) else NumberRange.new(0, 360)
 	if kind.spin then
 		e.RotSpeed = NumberRange.new(-kind.spin, kind.spin)
 	end
@@ -231,6 +261,10 @@ local function newSource(kind: Kind): Source
 end
 
 local function emit(name: string, position: Vector3, color: Color3, size: number, count: number)
+	local spare = KINDS[name] and KINDS[name].spare
+	if spare and not FxKit.ready(KINDS[name].texture) then
+		name = spare
+	end
 	local list = sources[name]
 	if not list then
 		return
@@ -245,6 +279,9 @@ local function emit(name: string, position: Vector3, color: Color3, size: number
 		sizes[name][step] = curve
 	end
 	local e = source.emitter
+	if e.Texture == "" then
+		e.Texture = kind.texture
+	end
 	source.seat.WorldPosition = position
 	e.Size = curve
 	e.Color = ColorSequence.new(color)
@@ -657,17 +694,37 @@ function Vfx.shake(amount: number, time: number)
 	end
 end
 
+-- one clear movement of the whole picture, there and back, unlike a shake: a jolt down, a sway to one side.
+-- by = studs in the picture (right, up, back), roll = degrees
+local kickBy, kickRoll, kickBorn, kickTime = Vector3.zero, 0, -10, 0.3
+function Vfx.kick(by: Vector3, roll: number, time: number)
+	kickBy, kickRoll, kickBorn, kickTime = by, math.rad(math.clamp(roll, -4, 4)), os.clock(), math.max(time, 0.08)
+end
+
+local function kicked(now: number): CFrame
+	local t = (now - kickBorn) / kickTime
+	if t < 0 or t >= 1 then
+		return CFrame.identity
+	end
+	local k = math.sin(math.pi * math.sqrt(t)) -- fast there, slow back
+	return CFrame.new(kickBy * k) * CFrame.Angles(0, 0, kickRoll * k)
+end
+
 -- the camera multiplies this in after placing itself
 function Vfx.shakeOffset(): CFrame
 	local now = os.clock()
 	local left = shakeLeft(now)
 	local settings = State.profile and State.profile.settings
-	if left <= 0.001 or (settings and settings.shake == false) then
+	if settings and settings.shake == false then
 		return CFrame.identity
+	end
+	local jolt = kicked(now)
+	if left <= 0.001 then
+		return jolt
 	end
 	local speed = now * 26
 	local x, y, roll = math.noise(speed, 1.3), math.noise(speed, 7.7), math.noise(speed, 13.1)
-	return CFrame.new(x * left * 3.2, y * left * 3.2, 0) * CFrame.Angles(0, 0, roll * left * 0.05)
+	return jolt * CFrame.new(x * left * 3.2, y * left * 3.2, 0) * CFrame.Angles(0, 0, roll * left * 0.05)
 end
 
 -- shake that gets weaker the further away it happens
@@ -691,11 +748,12 @@ local function lensLeft(now: number): number
 	return lensAmount * (1 - t) ^ 3
 end
 
--- amount: 0.04 an elite, 0.13 the biggest there is. Closer at once, stays for `hold`, then back out within `time`
+-- amount: 0.04 an elite, 0.13 the biggest there is. Closer at once, stays for `hold`, then back out within `time`.
+-- Below zero the picture gets wider instead
 function Vfx.punch(amount: number, time: number, hold: number?)
 	local now = os.clock()
-	if amount >= lensLeft(now) then
-		lensAmount, lensBorn, lensHold, lensTime = math.min(amount, 0.15), now, hold or 0, math.max(time, 0.05)
+	if math.abs(amount) >= math.abs(lensLeft(now)) then
+		lensAmount, lensBorn, lensHold, lensTime = math.clamp(amount, -0.12, 0.15), now, hold or 0, math.max(time, 0.05)
 	end
 end
 
@@ -704,7 +762,7 @@ function Vfx.lens(): number
 	local now = os.clock()
 	local left = lensLeft(now)
 	local settings = State.profile and State.profile.settings
-	if left <= 0.0005 or (settings and settings.shake == false) then
+	if math.abs(left) <= 0.0005 or (settings and settings.shake == false) then
 		return 1
 	end
 	return 1 - left * math.min((now - lensBorn) / 0.05, 1)
@@ -830,11 +888,21 @@ local GUARDS = 12 -- of each kind
 local ringGuards: { Guard } = {}
 local boxGuards: { Guard } = {}
 local ringTurn, boxTurn = 0, 0
-local bigUntil = 0
+local bigUntil, coveredUntil = 0, 0
 
 -- a big effect covers the floor for so long: warnings get an outline drawn over everything
 function Vfx.big(time: number)
 	bigUntil = math.max(bigUntil, os.clock() + time)
+end
+
+-- such a show is running: guns and abilities keep it simple meanwhile
+function Vfx.isBig(): boolean
+	return os.clock() < bigUntil
+end
+
+-- a small one that lies on the floor (a puddle, a boom): warnings get the outline too
+function Vfx.cover(time: number)
+	coveredUntil = math.max(coveredUntil, os.clock() + time)
 end
 
 local function prepareGuard(shape: HandleAdornment): HandleAdornment
@@ -884,8 +952,14 @@ local function guardRail(frame: CFrame, size: Vector3, time: number)
 	guard.ends = os.clock() + time
 end
 
+local guardsOn = false
+
 local function updateGuards(now: number)
-	local covered = now < bigUntil
+	local covered = now < math.max(bigUntil, coveredUntil)
+	if not covered and not guardsOn then
+		return
+	end
+	guardsOn = covered
 	for _, guard in ringGuards do
 		(guard.ring :: CylinderHandleAdornment).Visible = covered and now < guard.ends
 	end
@@ -903,26 +977,14 @@ function Vfx.ring(position: Vector3, radius: number, color: Color3, time: number
 	wave("Wave", position, color, radius * 0.25, radius, time)
 end
 
--- power: how hot the streak of the shooter is, 0 to 6
-function Vfx.muzzle(position: Vector3, direction: Vector3, color: Color3, power: number?)
-	local hot = power or 0
-	emit("Flare", position + direction * 0.6, color:Lerp(WHITE, 0.35), 3 + hot * 0.4, 1)
-	if quality > 1 then
-		emit("Spark", position + direction, color, 1, 2)
-		if hot >= 3 then
-			shine("Soft", position, position + direction * (3 + hot), color, 0.8 + hot * 0.12, 0.1)
-		end
-	end
-end
-
 function Vfx.beam(a: Vector3, b: Vector3, color: Color3, width: number)
 	shine("Soft", a, b, color, width * 3.4, 0.18)
 	shine("Core", a, b, color:Lerp(WHITE, 0.6), width * 0.55, 0.16)
 	emit("Spark", b, color, 1.5, some(3))
 end
 
--- a chunky zigzag, new every time
-function Vfx.lightning(a: Vector3, b: Vector3, color: Color3)
+-- a chunky zigzag, new every time. plain: fewer bends and no white core, for team mates
+function Vfx.lightning(a: Vector3, b: Vector3, color: Color3, plain: boolean?)
 	local along = b - a
 	local length = along.Magnitude
 	if length < 0.1 then
@@ -930,13 +992,13 @@ function Vfx.lightning(a: Vector3, b: Vector3, color: Color3)
 	end
 	local side = along:Cross(UP)
 	side = if side.Magnitude < 0.1 then Vector3.xAxis else side.Unit
-	local joints = math.clamp(math.round(length / 6), 2, if quality == 1 then 3 else 6)
+	local joints = math.clamp(math.round(length / 6), 2, if quality == 1 or plain then 3 else 6)
 	local from, sign = a, if rng:NextNumber() < 0.5 then 1 else -1
 	for i = 1, joints do
 		local bend = if i == joints then 0 else sign * math.min(length * 0.12, 2.6) * rng:NextNumber(0.5, 1)
 		local to = a + along * (i / joints) + side * bend + UP * bend * 0.4
 		shine("Core", from, to, color, 1.3, 0.24)
-		if quality > 1 then
+		if quality > 1 and not plain then
 			shine("Core", from, to, WHITE, 0.5, 0.2)
 		end
 		from, sign = to, -sign
@@ -1221,8 +1283,8 @@ end
 
 -- parkour: a puff where the feet or hands push off, streaks along fast rides, a ring that grows with the flow
 local FLOW_COLORS = { WHITE, ICE, rgb("50DC78"), GOLD, rgb("FF6FD0") }
-local PUFFS = { Vault = 3, Mantle = 3, WallKick = 5, WallLeft = 2, WallRight = 2, Climb = 2, Roll = 6, Slide = 5 }
-local STREAKS = { Zip = true, Rail = true, Bar = true, Twist = true }
+local PUFFS = { Geyser = 6, Vault = 3, Mantle = 3, WallKick = 5, WallLeft = 2, WallRight = 2, Climb = 2, Roll = 6, Slide = 5 }
+local STREAKS = { Zip = true, Rail = true, Bar = true, Twist = true, Tube = true, Geyser = true, Portal = true }
 
 local function onMove(data: any)
 	local feet, name = data.position, data.name
@@ -1251,9 +1313,11 @@ local function onGrind(data: any)
 		emit("Spark", at + UP * 0.2, GOLD, 2, some(3))
 	elseif data.kind == "Zip" then
 		emit("Spark", at + UP * 7, ICE, 1.6, some(2))
+	elseif data.kind == "Tube" then
+		emit("Glow", at + UP * 3, ICE, 3, 1)
 	elseif data.kind == "Updraft" then
 		emit("Glow", at + UP, ICE, 2.5, 1)
-	elseif data.kind ~= "Climb" then
+	elseif data.kind ~= "Climb" and data.kind ~= "Swing" then
 		emit("Smoke", at + UP * 0.4, DUST, 1.8, 1)
 	end
 end
@@ -1336,6 +1400,19 @@ local function listen()
 		onJump(position, true)
 	end)
 	Bus.on("Move", onMove)
+	Bus.on("PortalJump", function(data)
+		for _, at in { data.from, data.to } do
+			wave("Shine", at, rgb("8FFFE0"), 3, 13, 0.35)
+			emit("Stars", at, rgb("8FFFE0"), 3, some(7))
+		end
+	end)
+	Bus.on("TubeOut", function(position)
+		wave("Shine", position, ICE, 2, 9, 0.3)
+		emit("Smoke", position, WHITE, 3, some(6))
+	end)
+	Bus.on("GeyserBurst", function(position)
+		Vfx.ring(position, 7, WHITE, 0.3)
+	end)
 	Bus.on("Grind", onGrind)
 	Bus.on("Skid", function(position)
 		emit("Smoke", position + UP * 0.4, DUST, 2.4, some(4))
@@ -1468,7 +1545,7 @@ local function step(dt: number)
 	local now = os.clock()
 	local slowed = dt * Timeline.speed * (if now < slowUntil then slowRate else 1)
 	fxNow += slowed
-	frameTime += (dt - frameTime) * 0.04
+	frameTime += (math.min(dt, HITCH) - frameTime) * 0.04
 	for i = #live, 1, -1 do
 		if not updateShape(live[i], if live[i].warns then now else fxNow) then
 			live[i].part.CFrame = PARKED
@@ -1515,6 +1592,7 @@ function Vfx.init()
 	buildFlash()
 	buildGuards()
 	listen()
+	FxKit.init()
 	task.spawn(buildPools)
 	task.spawn(Pieces.init, folder, GameConfig.Effects.Share[ceiling])
 	task.spawn(watchQuality)

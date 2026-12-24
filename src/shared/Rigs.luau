@@ -16,6 +16,7 @@ Rigs.assets = {
 	bone_env = 90473327038452,
 	candy = 124037110600243,
 	candy_env = 109699910353839,
+	carnival_env = 121211458639151,
 	cocoa_env = 80782296170597,
 	cosmos = 128663533193416,
 	cosmos_env = 87166675527907,
@@ -24,11 +25,17 @@ Rigs.assets = {
 	docks = 130419538294658,
 	docks_env = 131233497482839,
 	forge_env = 107107061707602,
+	fx = 130979053706651,
 	gadgets = 80316205362152,
 	gardens = 104772536650430,
 	gardens_env = 95343171625137,
+	gates_a = 87035699555795,
+	gates_b = 105500846218077,
+	gates_c = 136472238327501,
 	glacier_env = 120403876074384,
 	globes = 110869899395792,
+	globes_b = 139592743469326,
+	ground = 70662689755279,
 	heroes = 132729338914551,
 	hollow = 135096477728637,
 	hollow_env = 72531252608826,
@@ -36,19 +43,24 @@ Rigs.assets = {
 	hubbase = 75216735749425,
 	hubshops = 76777422905115,
 	jungle_env = 83762637913526,
+	lab_env = 107513904791708,
 	lagoon_env = 92506419168847,
 	landmarks_a = 84302222749503,
 	landmarks_b = 113935768025487,
 	landmarks_c = 127468977371124,
+	landmarks_d = 89602363376572,
 	loot = 135163169206188,
 	molten = 139642023246076,
 	molten_env = 81724159491375,
+	music_env = 131520514380760,
 	neon = 117455725194614,
 	neon_env = 121291784096747,
 	npcs = 136994092591664,
 	packshow = 119310480795682,
 	parkour = 103894097652977,
+	parkour2 = 90074606908739,
 	picnic_env = 83720123548633,
+	powerups = 134683424721372,
 	reef = 118000056312757,
 	reef_env = 74830020426091,
 	sands = 72221274111410,
@@ -58,6 +70,8 @@ Rigs.assets = {
 	sundae_env = 126558587166131,
 	sunken_env = 106297314622419,
 	swamp_env = 135756505053372,
+	teapot_env = 129233167363103,
+	topsy_env = 101098212027031,
 	wreck_env = 131473386182414,
 } :: { [string]: number }
 
@@ -746,6 +760,134 @@ Rigs.models = {
 		radius = 3.894,
 		pieces = {
 			Body = { size = v(7.088, 5.602, 5.727), center = v(-0.35, 2.649, -0.664), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalTile = {
+		set = "carnival_env",
+		tris = 290,
+		height = 2.03,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.03, 32), center = v(0, 1.015, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalWall = {
+		set = "carnival_env",
+		tris = 524,
+		height = 9.7,
+		radius = 8.013,
+		pieces = {
+			Body = { size = v(16.026, 9.7, 5.14), center = v(0, 4.85, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalCap = {
+		set = "carnival_env",
+		tris = 508,
+		height = 3.08,
+		radius = 6.239,
+		pieces = {
+			Body = { size = v(12.479, 3.08, 12.479), center = v(0, 1.54, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalColumn = {
+		set = "carnival_env",
+		tris = 260,
+		height = 8,
+		radius = 4.5,
+		pieces = {
+			Body = { size = v(9, 8, 9), center = v(0, 4, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalTower = {
+		set = "carnival_env",
+		tris = 808,
+		height = 8.7,
+		radius = 6.966,
+		pieces = {
+			Body = { size = v(13.933, 8.7, 13.933), center = v(0, 4.35, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalBouncer = {
+		set = "carnival_env",
+		tris = 522,
+		height = 3.03,
+		radius = 3.836,
+		pieces = {
+			Body = { size = v(7.592, 1.126, 7.631), center = v(0.04, 0.563, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(6.143, 2.33, 6.143), center = v(0, 1.865, 0), joint = v(0, 0.8, 0), parent = "Body" },
+		},
+	},
+	CarnivalMover = {
+		set = "carnival_env",
+		tris = 424,
+		height = 2.05,
+		radius = 6.644,
+		pieces = {
+			Body = { size = v(13.287, 2.05, 8.25), center = v(0, 1.025, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalCrumble = {
+		set = "carnival_env",
+		tris = 330,
+		height = 2,
+		radius = 3.864,
+		pieces = {
+			Body = { size = v(7.528, 2, 7.714), center = v(-0.1, 1, 0.005), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalCannon = {
+		set = "carnival_env",
+		tris = 820,
+		height = 8.527,
+		radius = 4.744,
+		pieces = {
+			Body = { size = v(7.6, 5.5, 7.228), center = v(0, 2.75, 0), joint = v(0, 0, 0) },
+			Head = { size = v(5.223, 7.49, 7.533), center = v(0, 4.782, -0.977), joint = v(0, 3.8, 0), parent = "Body" },
+		},
+	},
+	CarnivalPropBalloons = {
+		set = "carnival_env",
+		tris = 491,
+		height = 12.332,
+		radius = 3.6,
+		pieces = {
+			Body = { size = v(7.026, 12.333, 6.825), center = v(0.087, 6.166, -0.05), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalPropPopcorn = {
+		set = "carnival_env",
+		tris = 499,
+		height = 7.766,
+		radius = 3.499,
+		pieces = {
+			Body = { size = v(6.915, 7.774, 5.492), center = v(0.042, 3.879, -0.246), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalPropWheel = {
+		set = "carnival_env",
+		tris = 530,
+		height = 9.22,
+		radius = 3.12,
+		pieces = {
+			Body = { size = v(6.24, 9.22, 5.4), center = v(0, 4.61, 0.2), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalPropBooth = {
+		set = "carnival_env",
+		tris = 422,
+		height = 10.3,
+		radius = 3.999,
+		pieces = {
+			Body = { size = v(7.999, 10.3, 7.999), center = v(0, 5.15, 0), joint = v(0, 0, 0) },
+		},
+	},
+	CarnivalPropBall = {
+		set = "carnival_env",
+		tris = 456,
+		height = 5.046,
+		radius = 3.517,
+		pieces = {
+			Body = { size = v(6.83, 5.095, 5.27), center = v(-0.102, 2.498, -0.185), joint = v(0, 0, 0) },
 		},
 	},
 	CocoaTile = {
@@ -1819,6 +1961,150 @@ Rigs.models = {
 			Body = { size = v(11.5, 5.336, 3.5), center = v(0, 2.522, 0), joint = v(0, 0, 0) },
 		},
 	},
+	FxCrown = {
+		set = "fx",
+		tris = 810,
+		height = 2.688,
+		radius = 2.661,
+		pieces = {
+			Body = { size = v(5.177, 2.688, 4.992), center = v(0.073, 1.344, 0.117), joint = v(0, 0, 0) },
+		},
+	},
+	FxPillar = {
+		set = "fx",
+		tris = 460,
+		height = 6,
+		radius = 1.904,
+		pieces = {
+			Body = { size = v(3.622, 6, 3.521), center = v(0, 3, -0.144), joint = v(0, 0, 0) },
+		},
+	},
+	FxShock = {
+		set = "fx",
+		tris = 768,
+		height = 0.84,
+		radius = 5.173,
+		pieces = {
+			Body = { size = v(10.249, 0.84, 10.266), center = v(-0.013, 0.42, -0.04), joint = v(0, 0, 0) },
+		},
+	},
+	FxCrack = {
+		set = "fx",
+		tris = 752,
+		height = 0.12,
+		radius = 5.245,
+		pieces = {
+			Body = { size = v(8.941, 0.12, 8.483), center = v(0.774, 0.06, -0.601), joint = v(0, 0, 0) },
+		},
+	},
+	FxSlash = {
+		set = "fx",
+		tris = 180,
+		height = 0.216,
+		radius = 3,
+		pieces = {
+			Body = { size = v(6, 0.276, 4.026), center = v(0, 0.078, -0.987), joint = v(0, 0, 0) },
+		},
+	},
+	FxRibbon = {
+		set = "fx",
+		tris = 356,
+		height = 3.955,
+		radius = 2.115,
+		pieces = {
+			Body = { size = v(4.157, 3.71, 4.139), center = v(-0.008, 2.1, -0.046), joint = v(0, 0, 0) },
+		},
+	},
+	FxIce = {
+		set = "fx",
+		tris = 148,
+		height = 5.2,
+		radius = 1.812,
+		pieces = {
+			Body = { size = v(3.273, 5.481, 3.434), center = v(-0.148, 2.46, 0.095), joint = v(0, 0, 0) },
+		},
+	},
+	FxRock = {
+		set = "fx",
+		tris = 90,
+		height = 3.6,
+		radius = 2.406,
+		pieces = {
+			Body = { size = v(4.804, 4.066, 3.74), center = v(0.004, 1.567, -0.259), joint = v(0, 0, 0) },
+		},
+	},
+	FxShard = {
+		set = "fx",
+		tris = 20,
+		height = 0.4,
+		radius = 1.6,
+		pieces = {
+			Body = { size = v(0.907, 0.799, 3.1), center = v(0.047, 0, -0.05), joint = v(0, 0, 0) },
+		},
+	},
+	FxMeteor = {
+		set = "fx",
+		tris = 388,
+		height = 6.4,
+		radius = 2.015,
+		pieces = {
+			Body = { size = v(3.875, 8.3, 3.696), center = v(0, 2.25, 0.167), joint = v(0, 0, 0) },
+		},
+	},
+	FxFork = {
+		set = "fx",
+		tris = 100,
+		height = 10.633,
+		radius = 2.92,
+		pieces = {
+			Body = { size = v(5.54, 10.643, 2.022), center = v(0.15, 5.311, 0), joint = v(0, 0, 0) },
+		},
+	},
+	FxFunnel = {
+		set = "fx",
+		tris = 1200,
+		height = 3.94,
+		radius = 3.145,
+		pieces = {
+			Body = { size = v(6.015, 3.94, 6.055), center = v(-0.138, 1.97, 0.095), joint = v(0, 0, 0) },
+		},
+	},
+	FxKingCrown = {
+		set = "fx",
+		tris = 928,
+		height = 2.8,
+		radius = 2.509,
+		pieces = {
+			Body = { size = v(5.017, 2.8, 4.99), center = v(0, 1.4, 0), joint = v(0, 0, 0) },
+		},
+	},
+	FxBell = {
+		set = "fx",
+		tris = 768,
+		height = 5.5,
+		radius = 2.5,
+		pieces = {
+			Body = { size = v(5, 5.5, 5), center = v(0, 2.75, 0), joint = v(0, 0, 0) },
+		},
+	},
+	FxGhost = {
+		set = "fx",
+		tris = 550,
+		height = 5.7,
+		radius = 5.752,
+		pieces = {
+			Body = { size = v(6.4, 5.55, 7.782), center = v(0, 2.925, 1.861), joint = v(0, 0, 0) },
+		},
+	},
+	FxDisco = {
+		set = "fx",
+		tris = 288,
+		height = 2.4,
+		radius = 1.97,
+		pieces = {
+			Body = { size = v(3.939, 4.4, 3.939), center = v(0, 0.2, 0), joint = v(0, 0, 0) },
+		},
+	},
 	GadgetHook = {
 		set = "gadgets",
 		tris = 1256,
@@ -2137,6 +2423,576 @@ Rigs.models = {
 		radius = 4.015,
 		pieces = {
 			Body = { size = v(7.403, 5.06, 4.611), center = v(-0.314, 2.53, -0.522), joint = v(0, 0, 0) },
+		},
+	},
+	GateGardens = {
+		set = "gates_a",
+		tris = 1682,
+		height = 11.191,
+		radius = 8.511,
+		pieces = {
+			Body = { size = v(16.849, 7.823, 16.881), center = v(0, 3.912, -0.07), joint = v(0, 0, 0) },
+			Extra = { size = v(11, 3.261, 11.258), center = v(0, 9.561, -0.291), joint = v(0, 8.1, 5), parent = "Body" },
+		},
+	},
+	RideGardens = {
+		set = "gates_a",
+		tris = 407,
+		height = 3.886,
+		radius = 4.87,
+		pieces = {
+			Body = { size = v(5.4, 3.886, 8.919), center = v(0, 1.943, 0.41), joint = v(0, 0, 0) },
+		},
+	},
+	GateSands = {
+		set = "gates_a",
+		tris = 1093,
+		height = 14.4,
+		radius = 8.204,
+		pieces = {
+			Body = { size = v(16.404, 14.4, 9.95), center = v(0.002, 7.2, -0.775), joint = v(0, 0, 0) },
+			Extra = { size = v(10.6, 13.7, 2.835), center = v(0, 7.55, -2.248), joint = v(5.3, 7, -0.86), parent = "Body" },
+		},
+	},
+	RideSands = {
+		set = "gates_a",
+		tris = 504,
+		height = 2.986,
+		radius = 4.389,
+		pieces = {
+			Body = { size = v(4.6, 2.975, 8.289), center = v(0, 1.498, -0.245), joint = v(0, 0, 0) },
+		},
+	},
+	GateShroom = {
+		set = "gates_a",
+		tris = 1633,
+		height = 11.1,
+		radius = 8.286,
+		pieces = {
+			Body = { size = v(16.57, 8.179, 16.1), center = v(-0.001, 4.089, 0.217), joint = v(0, 0, 0) },
+			Extra = { size = v(12.7, 3.142, 12.432), center = v(0, 9.529, 0), joint = v(0, 8.3, 0), parent = "Body" },
+		},
+	},
+	RideShroom = {
+		set = "gates_a",
+		tris = 696,
+		height = 7.15,
+		radius = 3.401,
+		pieces = {
+			Body = { size = v(6.743, 7.15, 6.771), center = v(0.029, 3.575, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GateDocks = {
+		set = "gates_a",
+		tris = 1133,
+		height = 13.258,
+		radius = 8.342,
+		pieces = {
+			Body = { size = v(16.001, 13.259, 16.582), center = v(-0.212, 6.629, 0.051), joint = v(0, 0, 0) },
+			Extra = { size = v(9.1, 2.538, 8.6), center = v(-0.25, 5.269, -1.6), joint = v(-4.45, 4.05, -1.6), parent = "Body" },
+		},
+	},
+	RideDocks = {
+		set = "gates_a",
+		tris = 276,
+		height = 6,
+		radius = 4.137,
+		pieces = {
+			Body = { size = v(5.7, 6, 8.037), center = v(0.05, 3, 0.118), joint = v(0, 0, 0) },
+		},
+	},
+	GateCandy = {
+		set = "gates_a",
+		tris = 1674,
+		height = 12.6,
+		radius = 6.479,
+		pieces = {
+			Body = { size = v(12.599, 7.95, 12.943), center = v(0.038, 3.975, 0.008), joint = v(0, 0, 0) },
+			Extra = { size = v(10.7, 4.6, 10.7), center = v(0, 10.3, 0), joint = v(0, 8.05, 5.1), parent = "Body" },
+		},
+	},
+	RideCandy = {
+		set = "gates_a",
+		tris = 720,
+		height = 3.772,
+		radius = 3.1,
+		pieces = {
+			Body = { size = v(6.2, 3.772, 6.045), center = v(0, 1.886, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GateNeon = {
+		set = "gates_a",
+		tris = 846,
+		height = 15.837,
+		radius = 8.46,
+		pieces = {
+			Body = { size = v(16.86, 15.837, 9.4), center = v(0.03, 7.918, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(7.7, 7.57, 0.64), center = v(3.3, 4.765, -2.42), joint = v(3.3, 4.6, -2.4), parent = "Body" },
+		},
+	},
+	RideNeon = {
+		set = "gates_a",
+		tris = 384,
+		height = 2.35,
+		radius = 3.9,
+		pieces = {
+			Body = { size = v(5.62, 2.35, 7.8), center = v(0, 1.175, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GateHoney = {
+		set = "gates_a",
+		tris = 1702,
+		height = 14.3,
+		radius = 8.18,
+		pieces = {
+			Body = { size = v(15.6, 14.3, 15.227), center = v(-0.05, 7.15, 0.113), joint = v(0, 0, 0) },
+			Extra = { size = v(9.36, 8.353, 0.98), center = v(0, 5.023, -7.69), joint = v(0, 8.95, -7.2), parent = "Body" },
+		},
+	},
+	RideHoney = {
+		set = "gates_a",
+		tris = 708,
+		height = 4.606,
+		radius = 5.5,
+		pieces = {
+			Body = { size = v(7.506, 4.513, 8.5), center = v(0, 2.349, 1.25), joint = v(0, 0, 0) },
+		},
+	},
+	GateHollow = {
+		set = "gates_a",
+		tris = 1117,
+		height = 14.5,
+		radius = 8.357,
+		pieces = {
+			Body = { size = v(16.16, 14.5, 13.842), center = v(-0.277, 7.25, 0.145), joint = v(0, 0, 0) },
+			Extra = { size = v(8.5, 4.13, 1.472), center = v(0, 3.285, -5.856), joint = v(0, 1.15, -5.6), parent = "Body" },
+		},
+	},
+	RideHollow = {
+		set = "gates_a",
+		tris = 535,
+		height = 4.662,
+		radius = 4.092,
+		pieces = {
+			Body = { size = v(6.705, 4.662, 8.152), center = v(0, 2.331, -0.016), joint = v(0, 0, 0) },
+		},
+	},
+	GateLagoon = {
+		set = "gates_a",
+		tris = 1426,
+		height = 9.6,
+		radius = 8.3,
+		pieces = {
+			Body = { size = v(16.537, 5.15, 15.836), center = v(0.032, 2.575, -0.196), joint = v(0, 0, 0) },
+			Extra = { size = v(16.2, 5.65, 14.878), center = v(0, 6.775, 0.111), joint = v(0, 4.5, 6.7), parent = "Body" },
+		},
+	},
+	RideLagoon = {
+		set = "gates_a",
+		tris = 749,
+		height = 3.7,
+		radius = 4.75,
+		pieces = {
+			Body = { size = v(6.3, 3.7, 7.9), center = v(0, 1.85, -0.8), joint = v(0, 0, 0) },
+		},
+	},
+	GateDiner = {
+		set = "gates_a",
+		tris = 1614,
+		height = 16.018,
+		radius = 8.3,
+		pieces = {
+			Body = { size = v(16.6, 8, 14.6), center = v(0, 4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(11.4, 8.268, 11.4), center = v(0, 11.884, 0), joint = v(0, 8.1, 5.55), parent = "Body" },
+		},
+	},
+	RideDiner = {
+		set = "gates_a",
+		tris = 632,
+		height = 5.764,
+		radius = 3.999,
+		pieces = {
+			Body = { size = v(6.3, 5.765, 7.149), center = v(0, 2.882, 0.425), joint = v(0, 0, 0) },
+		},
+	},
+	GateBone = {
+		set = "gates_b",
+		tris = 1101,
+		height = 12.516,
+		radius = 8.82,
+		pieces = {
+			Body = { size = v(16.485, 8.634, 17.064), center = v(-0.344, 4.317, -0.255), joint = v(0, 0, 0) },
+			Extra = { size = v(11.185, 10.266, 8.92), center = v(0, 7.383, -4.36), joint = v(0, 8.7, 0.2), parent = "Body" },
+		},
+	},
+	RideBone = {
+		set = "gates_b",
+		tris = 574,
+		height = 3.314,
+		radius = 4.091,
+		pieces = {
+			Body = { size = v(5.547, 3.314, 7.999), center = v(0, 1.657, -0.092), joint = v(0, 0, 0) },
+		},
+	},
+	GateGlacier = {
+		set = "gates_b",
+		tris = 1115,
+		height = 17.05,
+		radius = 8.502,
+		pieces = {
+			Body = { size = v(16.827, 12.673, 11.586), center = v(0.088, 6.337, 0.209), joint = v(0, 0, 0) },
+			Extra = { size = v(3.984, 4.6, 1.3), center = v(0, 14.75, -0.3), joint = v(0, 14.75, -0.3), parent = "Body" },
+		},
+	},
+	RideGlacier = {
+		set = "gates_b",
+		tris = 494,
+		height = 3.269,
+		radius = 3.75,
+		pieces = {
+			Body = { size = v(5.066, 3.269, 7.25), center = v(0.017, 1.635, -0.125), joint = v(0, 0, 0) },
+		},
+	},
+	GateMolten = {
+		set = "gates_b",
+		tris = 1644,
+		height = 9.3,
+		radius = 8.55,
+		pieces = {
+			Body = { size = v(16.166, 8.15, 16.434), center = v(0.038, 4.075, -0.333), joint = v(0, 0, 0) },
+			Extra = { size = v(8.1, 1.855, 10.15), center = v(0, 8.372, -0.225), joint = v(0, 7.7, 4.75), parent = "Body" },
+		},
+	},
+	RideMolten = {
+		set = "gates_b",
+		tris = 351,
+		height = 1.337,
+		radius = 4.546,
+		pieces = {
+			Body = { size = v(5.713, 1.337, 8.547), center = v(0, 0.669, 0.273), joint = v(0, 0, 0) },
+		},
+	},
+	GateCocoa = {
+		set = "gates_b",
+		tris = 1696,
+		height = 9.993,
+		radius = 8.549,
+		pieces = {
+			Body = { size = v(16.152, 7.45, 14.4), center = v(0.473, 3.725, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(12.24, 2.728, 12.24), center = v(-0.9, 8.629, 0), joint = v(-0.9, 7.9, 0), parent = "Body" },
+		},
+	},
+	RideCocoa = {
+		set = "gates_b",
+		tris = 435,
+		height = 4.229,
+		radius = 3.659,
+		pieces = {
+			Body = { size = v(5.94, 4.229, 7.179), center = v(0, 2.115, -0.07), joint = v(0, 0, 0) },
+		},
+	},
+	GateArcade = {
+		set = "gates_b",
+		tris = 1104,
+		height = 15.5,
+		radius = 6,
+		pieces = {
+			Body = { size = v(10.96, 15.5, 9.373), center = v(0, 7.75, 0.914), joint = v(0, 0, 0) },
+			Extra = { size = v(10.7, 5.763, 4.1), center = v(0, 4.881, -3.95), joint = v(0, 3.4, -3.4), parent = "Body" },
+		},
+	},
+	RideArcade = {
+		set = "gates_b",
+		tris = 435,
+		height = 4,
+		radius = 4.25,
+		pieces = {
+			Body = { size = v(5.6, 4, 8.25), center = v(0, 2, 0.125), joint = v(0, 0, 0) },
+		},
+	},
+	GateReef = {
+		set = "gates_b",
+		tris = 1444,
+		height = 13.9,
+		radius = 8.369,
+		pieces = {
+			Body = { size = v(16.635, 13.9, 15.888), center = v(0, 6.95, 0.425), joint = v(0, 0, 0) },
+			Extra = { size = v(8.15, 7.868, 3.231), center = v(0, 5.408, -3.058), joint = v(0, 1.495, -3.11), parent = "Body" },
+		},
+	},
+	RideReef = {
+		set = "gates_b",
+		tris = 474,
+		height = 4.909,
+		radius = 4.175,
+		pieces = {
+			Body = { size = v(6.221, 4.909, 8.075), center = v(0, 2.455, -0.138), joint = v(0, 0, 0) },
+		},
+	},
+	GatePicnic = {
+		set = "gates_b",
+		tris = 1677,
+		height = 10.206,
+		radius = 8.387,
+		pieces = {
+			Body = { size = v(16.76, 7.1, 13.23), center = v(-0.007, 3.55, -0.915), joint = v(0, 0, 0) },
+			Extra = { size = v(12.865, 3.955, 11.571), center = v(-0.001, 8.228, -0.515), joint = v(0, 7.05, 5.35), parent = "Body" },
+		},
+	},
+	RidePicnic = {
+		set = "gates_b",
+		tris = 261,
+		height = 4.93,
+		radius = 4.18,
+		pieces = {
+			Body = { size = v(6.356, 4.93, 7.68), center = v(0, 2.465, 0.34), joint = v(0, 0, 0) },
+		},
+	},
+	GateSwamp = {
+		set = "gates_b",
+		tris = 1637,
+		height = 14.421,
+		radius = 8.329,
+		pieces = {
+			Body = { size = v(16.571, 7.75, 15.659), center = v(-0.043, 3.875, 0.005), joint = v(0, 0, 0) },
+			Extra = { size = v(4.545, 10.893, 6.418), center = v(-1.57, 8.975, 2.967), joint = v(0, 7.4, 0), parent = "Body" },
+		},
+	},
+	RideSwamp = {
+		set = "gates_b",
+		tris = 474,
+		height = 3.008,
+		radius = 4.857,
+		pieces = {
+			Body = { size = v(4.679, 3.008, 8.922), center = v(0, 1.504, -0.396), joint = v(0, 0, 0) },
+		},
+	},
+	GateWreck = {
+		set = "gates_b",
+		tris = 1676,
+		height = 10.241,
+		radius = 8.249,
+		pieces = {
+			Body = { size = v(15.8, 9.836, 16.072), center = v(0, 4.918, -0.213), joint = v(0, 0, 0) },
+			Extra = { size = v(9.5, 5.162, 10.063), center = v(0, 7.66, -1.755), joint = v(0, 9.728, 2.784), parent = "Body" },
+		},
+	},
+	RideWreck = {
+		set = "gates_b",
+		tris = 691,
+		height = 5.547,
+		radius = 3.8,
+		pieces = {
+			Body = { size = v(3.88, 5.547, 7), center = v(0, 2.774, -0.3), joint = v(0, 0, 0) },
+		},
+	},
+	GateSundae = {
+		set = "gates_b",
+		tris = 1469,
+		height = 9.7,
+		radius = 8.361,
+		pieces = {
+			Body = { size = v(16.65, 8.55, 15.55), center = v(0.036, 4.275, 0.138), joint = v(0, 0, 0) },
+			Extra = { size = v(11.417, 1.175, 10.8), center = v(0, 9.112, 0.55), joint = v(0, 8.7, 5.75), parent = "Body" },
+		},
+	},
+	RideSundae = {
+		set = "gates_b",
+		tris = 482,
+		height = 4.704,
+		radius = 4.05,
+		pieces = {
+			Body = { size = v(6.138, 4.704, 8.1), center = v(0, 2.352, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GateForge = {
+		set = "gates_c",
+		tris = 1242,
+		height = 16.8,
+		radius = 8.37,
+		pieces = {
+			Body = { size = v(16.72, 16.823, 16.43), center = v(0.01, 8.388, 0.015), joint = v(0, 0, 0) },
+			Extra = { size = v(9.05, 8.384, 1.718), center = v(-0.225, 4.9, -6.389), joint = v(-4.9, 4.9, -5.95), parent = "Body" },
+		},
+	},
+	RideForge = {
+		set = "gates_c",
+		tris = 598,
+		height = 3.704,
+		radius = 3.68,
+		pieces = {
+			Body = { size = v(5.157, 3.704, 7.08), center = v(0, 1.852, -0.14), joint = v(0, 0, 0) },
+		},
+	},
+	GateSunken = {
+		set = "gates_c",
+		tris = 1627,
+		height = 13.7,
+		radius = 8.2,
+		pieces = {
+			Body = { size = v(16.4, 13.7, 16.4), center = v(0, 6.85, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(9, 1.73, 9.45), center = v(0, 6.465, 0.225), joint = v(0, 6.2, 4.95), parent = "Body" },
+		},
+	},
+	RideSunken = {
+		set = "gates_c",
+		tris = 430,
+		height = 5.015,
+		radius = 4.181,
+		pieces = {
+			Body = { size = v(6.1, 5.015, 6.968), center = v(0, 2.508, -0.697), joint = v(0, 0, 0) },
+		},
+	},
+	GateJungle = {
+		set = "gates_c",
+		tris = 1660,
+		height = 11.62,
+		radius = 8.2,
+		pieces = {
+			Body = { size = v(16.024, 8.45, 16.332), center = v(0, 4.225, 0.034), joint = v(0, 0, 0) },
+			Extra = { size = v(12.977, 4.74, 12.615), center = v(0.004, 9.25, 0), joint = v(0, 7.2, 0), parent = "Body" },
+		},
+	},
+	RideJungle = {
+		set = "gates_c",
+		tris = 429,
+		height = 5.596,
+		radius = 3.6,
+		pieces = {
+			Body = { size = v(6.4, 5.596, 6.2), center = v(0, 2.798, 0.5), joint = v(0, 0, 0) },
+		},
+	},
+	GateStation = {
+		set = "gates_c",
+		tris = 1306,
+		height = 15.5,
+		radius = 8.3,
+		pieces = {
+			Body = { size = v(16.6, 15.5, 11.5), center = v(0, 7.75, 0.6), joint = v(0, 0, 0) },
+			Extra = { size = v(10.5, 8.2, 1.23), center = v(0, 4.75, -4.535), joint = v(0, 4.75, -4.3), parent = "Body" },
+		},
+	},
+	RideStation = {
+		set = "gates_c",
+		tris = 582,
+		height = 5.627,
+		radius = 5.001,
+		pieces = {
+			Body = { size = v(6.24, 5.627, 8.361), center = v(0, 2.814, 0.82), joint = v(0, 0, 0) },
+		},
+	},
+	GateCosmos = {
+		set = "gates_c",
+		tris = 1306,
+		height = 13.636,
+		radius = 8.301,
+		pieces = {
+			Body = { size = v(16.412, 13.635, 9.088), center = v(-0.095, 6.818, -0.244), joint = v(0, 0, 0) },
+			Extra = { size = v(6.9, 6.727, 0.637), center = v(0, 5, 1.039), joint = v(0, 5, 1.3), parent = "Body" },
+		},
+	},
+	RideCosmos = {
+		set = "gates_c",
+		tris = 419,
+		height = 2.878,
+		radius = 4.8,
+		pieces = {
+			Body = { size = v(6.357, 2.878, 8.016), center = v(-0.019, 1.439, 0.792), joint = v(0, 0, 0) },
+		},
+	},
+	GateCarnival = {
+		set = "gates_c",
+		tris = 1684,
+		height = 12.131,
+		radius = 7.85,
+		pieces = {
+			Body = { size = v(12.65, 11.872, 13.479), center = v(0, 5.936, 1.111), joint = v(0, 0, 0) },
+			Extra = { size = v(9.5, 6.722, 7.769), center = v(0, 8.77, -1.929), joint = v(0, 11.915, 1.887), parent = "Body" },
+		},
+	},
+	RideCarnival = {
+		set = "gates_c",
+		tris = 500,
+		height = 6.3,
+		radius = 3.348,
+		pieces = {
+			Body = { size = v(5.4, 6.3, 6.156), center = v(0, 3.15, -0.27), joint = v(0, 0, 0) },
+		},
+	},
+	GateTeapot = {
+		set = "gates_c",
+		tris = 1512,
+		height = 11.3,
+		radius = 8.575,
+		pieces = {
+			Body = { size = v(16.842, 8.055, 11.78), center = v(-0.154, 4.028, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(8.5, 3.97, 9.1), center = v(0, 9.315, 0.3), joint = v(0, 7.45, 4.75), parent = "Body" },
+		},
+	},
+	RideTeapot = {
+		set = "gates_c",
+		tris = 549,
+		height = 3.2,
+		radius = 4.077,
+		pieces = {
+			Body = { size = v(5.9, 3.2, 7.73), center = v(0, 1.6, 0.212), joint = v(0, 0, 0) },
+		},
+	},
+	GateLab = {
+		set = "gates_c",
+		tris = 1678,
+		height = 16.1,
+		radius = 7.75,
+		pieces = {
+			Body = { size = v(15.5, 16.1, 15.455), center = v(0, 8.05, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(10, 8.038, 0.79), center = v(0, 5, -4.695), joint = v(0, 5, -4.65), parent = "Body" },
+		},
+	},
+	RideLab = {
+		set = "gates_c",
+		tris = 608,
+		height = 3.03,
+		radius = 3.723,
+		pieces = {
+			Body = { size = v(5.913, 3.03, 6.68), center = v(0, 1.515, -0.383), joint = v(0, 0, 0) },
+		},
+	},
+	GateTopsy = {
+		set = "gates_c",
+		tris = 949,
+		height = 16.51,
+		radius = 8.251,
+		pieces = {
+			Body = { size = v(15.619, 16.51, 11.3), center = v(0.441, 8.255, 1.55), joint = v(0, 0, 0) },
+			Extra = { size = v(8.2, 9.15, 1.81), center = v(0.4, 5.325, -3.595), joint = v(-3.75, 5, -3.35), parent = "Body" },
+		},
+	},
+	RideTopsy = {
+		set = "gates_c",
+		tris = 514,
+		height = 7.5,
+		radius = 2.969,
+		pieces = {
+			Body = { size = v(5.928, 7.506, 5.937), center = v(0, 3.747, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GateMusic = {
+		set = "gates_c",
+		tris = 1138,
+		height = 10.841,
+		radius = 8.5,
+		pieces = {
+			Body = { size = v(14.171, 10.841, 15.5), center = v(-1.285, 5.421, 0.75), joint = v(0, 0, 0) },
+			Extra = { size = v(6.5, 0.8, 6.401), center = v(0, 7.15, 4.2), joint = v(0, 6.9, 4.2), parent = "Body" },
+		},
+	},
+	RideMusic = {
+		set = "gates_c",
+		tris = 534,
+		height = 3.36,
+		radius = 3.08,
+		pieces = {
+			Body = { size = v(6.16, 3.36, 6.072), center = v(0, 1.68, -0.003), joint = v(0, 0, 0) },
 		},
 	},
 	GlacierTile = {
@@ -2499,6 +3355,81 @@ Rigs.models = {
 		radius = 38.993,
 		pieces = {
 			Body = { size = v(76.327, 77.209, 76.371), center = v(0.83, 40.968, 0.678), joint = v(0, 40, 0) },
+		},
+	},
+	GlobeCarnival = {
+		set = "globes_b",
+		tris = 2740,
+		height = 79.948,
+		radius = 39.981,
+		pieces = {
+			Body = { size = v(79.509, 75.481, 71.705), center = v(-0.227, 42.208, 0.967), joint = v(0, 40, 0) },
+		},
+	},
+	GlobeTeapot = {
+		set = "globes_b",
+		tris = 2551,
+		height = 77.878,
+		radius = 38.807,
+		pieces = {
+			Body = { size = v(77.048, 67.378, 68.397), center = v(0.283, 44.189, 0.642), joint = v(0, 40, 0) },
+		},
+	},
+	GlobeLab = {
+		set = "globes_b",
+		tris = 2646,
+		height = 79.412,
+		radius = 38.591,
+		pieces = {
+			Body = { size = v(77.171, 73.271, 70.372), center = v(0.005, 42.776, 0.737), joint = v(0, 40, 0) },
+		},
+	},
+	GlobeTopsy = {
+		set = "globes_b",
+		tris = 2322,
+		height = 79.911,
+		radius = 37.877,
+		pieces = {
+			Body = { size = v(75.639, 76.514, 73.771), center = v(-0.058, 41.654, -0.044), joint = v(0, 40, 0) },
+		},
+	},
+	GlobeMusic = {
+		set = "globes_b",
+		tris = 2575,
+		height = 79.959,
+		radius = 40.108,
+		pieces = {
+			Body = { size = v(76.784, 77.523, 77.265), center = v(1.716, 41.198, 0), joint = v(0, 40, 0) },
+		},
+	},
+	GroundShade = {
+		set = "ground",
+		tris = 1507,
+		height = 0.01,
+		radius = 205.512,
+		pieces = {
+			Body = { size = v(409.899, 1500, 409.452), center = v(-0.562, -750, 0.251), joint = v(0, 0, 0) },
+			Extra = { size = v(404.047, 1500.01, 402.876), center = v(-0.744, -749.995, -0.441), joint = v(0, 0, 0), parent = "Body" },
+		},
+	},
+	GroundSecond = {
+		set = "ground",
+		tris = 1525,
+		height = 0.01,
+		radius = 204.264,
+		pieces = {
+			Body = { size = v(405.897, 1500, 408.298), center = v(-1.118, -750, -0.115), joint = v(0, 0, 0) },
+			Extra = { size = v(398.078, 1500.01, 401.158), center = v(-1.485, -749.995, 0.433), joint = v(0, 0, 0), parent = "Body" },
+		},
+	},
+	GroundWays = {
+		set = "ground",
+		tris = 3262,
+		height = 0.01,
+		radius = 201.602,
+		pieces = {
+			Body = { size = v(403.186, 1500, 403.027), center = v(-0.009, -750, 0.019), joint = v(0, 0, 0) },
+			Extra = { size = v(399.385, 1500.01, 399.067), center = v(0.012, -749.995, 0.08), joint = v(0, 0, 0), parent = "Body" },
 		},
 	},
 	HeroRookie = {
@@ -3559,6 +4490,134 @@ Rigs.models = {
 			Body = { size = v(8.2, 3.588, 8.2), center = v(0, 1.794, 0), joint = v(0, 0, 0) },
 		},
 	},
+	LabTile = {
+		set = "lab_env",
+		tris = 330,
+		height = 2.05,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.05, 32), center = v(0, 1.025, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LabWall = {
+		set = "lab_env",
+		tris = 574,
+		height = 9.04,
+		radius = 8,
+		pieces = {
+			Body = { size = v(16, 9.04, 5.26), center = v(0, 4.52, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LabCap = {
+		set = "lab_env",
+		tris = 562,
+		height = 3.09,
+		radius = 6.025,
+		pieces = {
+			Body = { size = v(11.679, 3.09, 11.86), center = v(-0.119, 1.545, 0.095), joint = v(0, 0, 0) },
+		},
+	},
+	LabColumn = {
+		set = "lab_env",
+		tris = 250,
+		height = 8,
+		radius = 4.5,
+		pieces = {
+			Body = { size = v(9, 8, 9), center = v(0, 4, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LabTower = {
+		set = "lab_env",
+		tris = 898,
+		height = 8.984,
+		radius = 7.276,
+		pieces = {
+			Body = { size = v(14.551, 8.984, 14.551), center = v(0, 4.492, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LabBouncer = {
+		set = "lab_env",
+		tris = 542,
+		height = 3.04,
+		radius = 4.3,
+		pieces = {
+			Body = { size = v(7.6, 1.95, 8.1), center = v(0, 0.975, -0.25), joint = v(0, 0, 0) },
+			Extra = { size = v(5.9, 2.14, 5.9), center = v(0, 1.97, 0), joint = v(0, 0.9, 0), parent = "Body" },
+		},
+	},
+	LabMover = {
+		set = "lab_env",
+		tris = 412,
+		height = 2.12,
+		radius = 6,
+		pieces = {
+			Body = { size = v(12, 2.12, 8), center = v(0, 1.06, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LabCrumble = {
+		set = "lab_env",
+		tris = 330,
+		height = 2.076,
+		radius = 4.161,
+		pieces = {
+			Body = { size = v(8.072, 2.076, 7.816), center = v(0.125, 1.038, -0.101), joint = v(0, 0, 0) },
+		},
+	},
+	LabCannon = {
+		set = "lab_env",
+		tris = 768,
+		height = 8.724,
+		radius = 4.35,
+		pieces = {
+			Body = { size = v(8, 5.3, 8.2), center = v(0, 2.65, 0), joint = v(0, 0, 0) },
+			Head = { size = v(5.9, 7.813, 7.848), center = v(0, 4.818, -0.426), joint = v(0, 4.4, 0), parent = "Body" },
+		},
+	},
+	LabPropTesla = {
+		set = "lab_env",
+		tris = 502,
+		height = 11.399,
+		radius = 5.381,
+		pieces = {
+			Body = { size = v(9.734, 11.425, 8.546), center = v(0.481, 5.687, 1.108), joint = v(0, 0, 0) },
+		},
+	},
+	LabPropMicroscope = {
+		set = "lab_env",
+		tris = 536,
+		height = 8.884,
+		radius = 3.64,
+		pieces = {
+			Body = { size = v(7.016, 8.884, 6.644), center = v(-0.132, 4.442, -0.07), joint = v(0, 0, 0) },
+		},
+	},
+	LabPropFlask = {
+		set = "lab_env",
+		tris = 557,
+		height = 8.85,
+		radius = 4.599,
+		pieces = {
+			Body = { size = v(8.139, 8.85, 7.965), center = v(0.53, 4.425, -0.136), joint = v(0, 0, 0) },
+		},
+	},
+	LabPropMolecule = {
+		set = "lab_env",
+		tris = 418,
+		height = 7.45,
+		radius = 5.2,
+		pieces = {
+			Body = { size = v(9.599, 7.45, 5.122), center = v(0.401, 3.725, 0.324), joint = v(0, 0, 0) },
+		},
+	},
+	LabPropBarrel = {
+		set = "lab_env",
+		tris = 523,
+		height = 4.487,
+		radius = 5.426,
+		pieces = {
+			Body = { size = v(10.451, 4.562, 9.444), center = v(0.201, 2.206, -0.273), joint = v(0, 0, 0) },
+		},
+	},
 	LagoonTile = {
 		set = "lagoon_env",
 		tris = 232,
@@ -3910,6 +4969,51 @@ Rigs.models = {
 		radius = 23.297,
 		pieces = {
 			Body = { size = v(44.27, 25.584, 44.434), center = v(0.137, 12.792, 1.08), joint = v(0, 0, 0) },
+		},
+	},
+	LandmarkCarnival = {
+		set = "landmarks_d",
+		tris = 5542,
+		height = 26.209,
+		radius = 21.7,
+		pieces = {
+			Body = { size = v(43.4, 26.209, 43.4), center = v(0, 13.104, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LandmarkTeapot = {
+		set = "landmarks_d",
+		tris = 5548,
+		height = 26.01,
+		radius = 22.892,
+		pieces = {
+			Body = { size = v(44.43, 26.01, 42.566), center = v(-0.677, 13.005, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LandmarkLab = {
+		set = "landmarks_d",
+		tris = 5690,
+		height = 25.3,
+		radius = 21.5,
+		pieces = {
+			Body = { size = v(43, 25.3, 43), center = v(0, 12.65, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LandmarkTopsy = {
+		set = "landmarks_d",
+		tris = 4991,
+		height = 25.902,
+		radius = 21.6,
+		pieces = {
+			Body = { size = v(43.2, 25.902, 43.2), center = v(0, 12.951, 0), joint = v(0, 0, 0) },
+		},
+	},
+	LandmarkMusic = {
+		set = "landmarks_d",
+		tris = 5713,
+		height = 24.924,
+		radius = 23.831,
+		pieces = {
+			Body = { size = v(45.531, 24.924, 43.4), center = v(1.065, 12.462, 0), joint = v(0, 0, 0) },
 		},
 	},
 	LootGemSmall = {
@@ -4344,6 +5448,134 @@ Rigs.models = {
 		radius = 3.854,
 		pieces = {
 			Body = { size = v(4.84, 3.737, 5.889), center = v(0, 1.868, -0.909), joint = v(0, 0, 0) },
+		},
+	},
+	MusicTile = {
+		set = "music_env",
+		tris = 220,
+		height = 2.02,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.02, 32), center = v(0, 1.01, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicWall = {
+		set = "music_env",
+		tris = 418,
+		height = 9,
+		radius = 8,
+		pieces = {
+			Body = { size = v(16, 9, 5.4), center = v(0, 4.5, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicCap = {
+		set = "music_env",
+		tris = 492,
+		height = 3.02,
+		radius = 6.013,
+		pieces = {
+			Body = { size = v(12.026, 3.02, 12.026), center = v(0, 1.51, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicColumn = {
+		set = "music_env",
+		tris = 270,
+		height = 8,
+		radius = 4.7,
+		pieces = {
+			Body = { size = v(9, 8, 9.4), center = v(0, 4, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicTower = {
+		set = "music_env",
+		tris = 830,
+		height = 8.34,
+		radius = 8.076,
+		pieces = {
+			Body = { size = v(16.153, 8.34, 16.153), center = v(0, 4.17, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicBouncer = {
+		set = "music_env",
+		tris = 478,
+		height = 3,
+		radius = 3.996,
+		pieces = {
+			Body = { size = v(7.992, 1.55, 7.992), center = v(0, 0.775, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(6.804, 2.2, 6.804), center = v(0, 1.9, 0), joint = v(0, 0.8, 0), parent = "Body" },
+		},
+	},
+	MusicMover = {
+		set = "music_env",
+		tris = 426,
+		height = 2.08,
+		radius = 6,
+		pieces = {
+			Body = { size = v(12, 2.08, 8.54), center = v(0, 1.04, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicCrumble = {
+		set = "music_env",
+		tris = 322,
+		height = 2.03,
+		radius = 4.046,
+		pieces = {
+			Body = { size = v(8.049, 2.03, 7.962), center = v(-0.021, 1.015, -0.065), joint = v(0, 0, 0) },
+		},
+	},
+	MusicCannon = {
+		set = "music_env",
+		tris = 836,
+		height = 8.509,
+		radius = 4.729,
+		pieces = {
+			Body = { size = v(7.9, 4.7, 7.702), center = v(0, 2.35, 0), joint = v(0, 0, 0) },
+			Head = { size = v(6.5, 7.498, 8.384), center = v(0, 4.76, -0.537), joint = v(0, 3.8, 0), parent = "Body" },
+		},
+	},
+	MusicPropGuitar = {
+		set = "music_env",
+		tris = 537,
+		height = 11.982,
+		radius = 3.1,
+		pieces = {
+			Body = { size = v(6.2, 11.981, 6.2), center = v(0, 5.991, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicPropGramophone = {
+		set = "music_env",
+		tris = 510,
+		height = 9.29,
+		radius = 3.651,
+		pieces = {
+			Body = { size = v(6.973, 9.29, 6.133), center = v(0.165, 4.645, -0.466), joint = v(0, 0, 0) },
+		},
+	},
+	MusicPropBrassbush = {
+		set = "music_env",
+		tris = 574,
+		height = 8.65,
+		radius = 4.79,
+		pieces = {
+			Body = { size = v(9.348, 8.65, 5.55), center = v(-0.116, 4.325, -0.575), joint = v(0, 0, 0) },
+		},
+	},
+	MusicPropXylo = {
+		set = "music_env",
+		tris = 522,
+		height = 4.03,
+		radius = 4.643,
+		pieces = {
+			Body = { size = v(9.286, 4.03, 6.4), center = v(0, 2.015, 0), joint = v(0, 0, 0) },
+		},
+	},
+	MusicPropBongos = {
+		set = "music_env",
+		tris = 570,
+		height = 4.861,
+		radius = 4.38,
+		pieces = {
+			Body = { size = v(7.95, 4.874, 6.871), center = v(0.405, 2.424, 0.022), joint = v(0, 0, 0) },
 		},
 	},
 	Glitchling = {
@@ -4841,6 +6073,98 @@ Rigs.models = {
 			Body = { size = v(11.769, 3.12, 12.4), center = v(0, 1.56, 0), joint = v(0, 0, 0) },
 		},
 	},
+	ParkWheel = {
+		set = "parkour2",
+		tris = 1224,
+		height = 15.123,
+		radius = 15.123,
+		pieces = {
+			Body = { size = v(30.247, 30.247, 2), center = v(0, 0, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkWheelLeg = {
+		set = "parkour2",
+		tris = 276,
+		height = 20,
+		radius = 7,
+		pieces = {
+			Body = { size = v(14, 20, 1.6), center = v(0, 10, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkGondola = {
+		set = "parkour2",
+		tris = 638,
+		height = 3,
+		radius = 5,
+		pieces = {
+			Body = { size = v(10, 3, 10), center = v(0, 1.5, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkMetroBase = {
+		set = "parkour2",
+		tris = 178,
+		height = 7,
+		radius = 4.5,
+		pieces = {
+			Body = { size = v(9, 7, 7), center = v(0, 3.5, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkMetroArm = {
+		set = "parkour2",
+		tris = 150,
+		height = 16,
+		radius = 0.7,
+		pieces = {
+			Body = { size = v(1.4, 16, 1), center = v(0, 8, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkMetroDeck = {
+		set = "parkour2",
+		tris = 364,
+		height = 2.6,
+		radius = 5.5,
+		pieces = {
+			Body = { size = v(11, 2.6, 11), center = v(0, 1.3, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkGeyser = {
+		set = "parkour2",
+		tris = 518,
+		height = 2.6,
+		radius = 4.5,
+		pieces = {
+			Body = { size = v(9, 2.6, 9), center = v(0, 1.3, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(5, 0.6, 5), center = v(0, 1.8, 0), joint = v(0, 1.8, 0), parent = "Body" },
+		},
+	},
+	ParkTubeMouth = {
+		set = "parkour2",
+		tris = 526,
+		height = 4.8,
+		radius = 5,
+		pieces = {
+			Body = { size = v(9.6, 9.6, 5), center = v(0, 0, 2.5), joint = v(0, 0, 0) },
+		},
+	},
+	ParkTubeRing = {
+		set = "parkour2",
+		tris = 208,
+		height = 3.5,
+		radius = 3.5,
+		pieces = {
+			Body = { size = v(7, 7, 1), center = v(0, 0, 0), joint = v(0, 0, 0) },
+		},
+	},
+	ParkPortal = {
+		set = "parkour2",
+		tris = 840,
+		height = 12,
+		radius = 5,
+		pieces = {
+			Body = { size = v(10, 12, 2.4), center = v(0, 6, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(7, 9.6, 0.3), center = v(0, 5.2, 0), joint = v(0, 5.2, 0), parent = "Body" },
+		},
+	},
 	PicnicTile = {
 		set = "picnic_env",
 		tris = 300,
@@ -4967,6 +6291,63 @@ Rigs.models = {
 		radius = 3.9,
 		pieces = {
 			Body = { size = v(7.8, 5.1, 6.6), center = v(0, 2.55, 0), joint = v(0, 0, 0) },
+		},
+	},
+	PowerHealth = {
+		set = "powerups",
+		tris = 448,
+		height = 3.285,
+		radius = 1.78,
+		pieces = {
+			Body = { size = v(3.56, 3.285, 3.344), center = v(0, 1.643, 0), joint = v(0, 0, 0) },
+		},
+	},
+	PowerRage = {
+		set = "powerups",
+		tris = 706,
+		height = 3.553,
+		radius = 2.128,
+		pieces = {
+			Body = { size = v(4.256, 3.553, 2.549), center = v(0, 1.776, 0), joint = v(0, 0, 0) },
+		},
+	},
+	PowerSpeed = {
+		set = "powerups",
+		tris = 789,
+		height = 3.563,
+		radius = 2.346,
+		pieces = {
+			Body = { size = v(3.9, 3.157, 2.972), center = v(0.395, 1.578, -0.249), joint = v(0, 0, 0) },
+			WingR = { size = v(2.297, 1.697, 0.921), center = v(-1.197, 2.715, -0.671), joint = v(-0.485, 2.073, -0.832), parent = "Body" },
+			WingL = { size = v(2.297, 1.205, 1.523), center = v(-1.197, 1.435, 0.973), joint = v(-0.485, 1.113, 0.397), parent = "Body" },
+		},
+	},
+	PowerShield = {
+		set = "powerups",
+		tris = 295,
+		height = 2.764,
+		radius = 1.921,
+		pieces = {
+			Body = { size = v(3.44, 2.764, 3.842), center = v(0, 1.382, 0), joint = v(0, 0, 0) },
+		},
+	},
+	PowerMagnet = {
+		set = "powerups",
+		tris = 296,
+		height = 2.932,
+		radius = 1.873,
+		pieces = {
+			Body = { size = v(3.56, 2.932, 3.745), center = v(0, 1.466, 0), joint = v(0, 0, 0) },
+		},
+	},
+	PowerBomb = {
+		set = "powerups",
+		tris = 604,
+		height = 4.16,
+		radius = 1.663,
+		pieces = {
+			Body = { size = v(2.727, 3.63, 2.907), center = v(-0.3, 1.815, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(1.784, 1.292, 1.488), center = v(0.771, 3.514, 0.602), joint = v(0.75, 3.498, 0.584), parent = "Body" },
 		},
 	},
 	Pufferpop = {
@@ -6155,6 +7536,262 @@ Rigs.models = {
 		radius = 3.3,
 		pieces = {
 			Body = { size = v(6.466, 5.15, 6.533), center = v(0.067, 2.575, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotTile = {
+		set = "teapot_env",
+		tris = 196,
+		height = 2.034,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.034, 32), center = v(0, 1.017, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotWall = {
+		set = "teapot_env",
+		tris = 516,
+		height = 9,
+		radius = 8,
+		pieces = {
+			Body = { size = v(16, 9, 5), center = v(0, 4.5, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotCap = {
+		set = "teapot_env",
+		tris = 419,
+		height = 3.044,
+		radius = 5.938,
+		pieces = {
+			Body = { size = v(11.68, 3.044, 11.876), center = v(0, 1.522, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotColumn = {
+		set = "teapot_env",
+		tris = 236,
+		height = 8,
+		radius = 4.5,
+		pieces = {
+			Body = { size = v(9, 8, 8.56), center = v(0, 4, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotTower = {
+		set = "teapot_env",
+		tris = 915,
+		height = 8.088,
+		radius = 6.947,
+		pieces = {
+			Body = { size = v(13.866, 8.088, 13.388), center = v(-0.014, 4.044, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotBouncer = {
+		set = "teapot_env",
+		tris = 562,
+		height = 3.016,
+		radius = 3.841,
+		pieces = {
+			Body = { size = v(7.682, 0.762, 7.682), center = v(0, 0.381, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(6.4, 2.316, 6.087), center = v(0, 1.858, 0), joint = v(0, 0.7, 0), parent = "Body" },
+		},
+	},
+	TeapotMover = {
+		set = "teapot_env",
+		tris = 377,
+		height = 2.049,
+		radius = 5.97,
+		pieces = {
+			Body = { size = v(11.899, 2.04, 8), center = v(0.021, 1.029, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotCrumble = {
+		set = "teapot_env",
+		tris = 264,
+		height = 2.04,
+		radius = 3.897,
+		pieces = {
+			Body = { size = v(7.561, 2.039, 7.581), center = v(-0.117, 1.02, -0.047), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotCannon = {
+		set = "teapot_env",
+		tris = 770,
+		height = 8.669,
+		radius = 4.753,
+		pieces = {
+			Body = { size = v(8.147, 4.7, 8.272), center = v(-0.127, 2.35, 0), joint = v(0, 0, 0) },
+			Head = { size = v(5.6, 8.662, 9.501), center = v(0, 4.338, -0.003), joint = v(0, 3.95, 0), parent = "Body" },
+		},
+	},
+	TeapotPropStand = {
+		set = "teapot_env",
+		tris = 570,
+		height = 11.962,
+		radius = 3.418,
+		pieces = {
+			Body = { size = v(6.837, 11.961, 6.837), center = v(0, 5.981, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotPropSpill = {
+		set = "teapot_env",
+		tris = 529,
+		height = 6.95,
+		radius = 6.037,
+		pieces = {
+			Body = { size = v(10.919, 6.95, 8.815), center = v(-0.577, 3.475, -0.732), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotPropJug = {
+		set = "teapot_env",
+		tris = 522,
+		height = 7.5,
+		radius = 4.542,
+		pieces = {
+			Body = { size = v(7.942, 7.5, 5.918), center = v(-0.571, 3.75, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotPropCake = {
+		set = "teapot_env",
+		tris = 332,
+		height = 5.15,
+		radius = 4.6,
+		pieces = {
+			Body = { size = v(9.2, 5.15, 5.2), center = v(0, 2.575, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TeapotPropSugar = {
+		set = "teapot_env",
+		tris = 545,
+		height = 8.46,
+		radius = 3.75,
+		pieces = {
+			Body = { size = v(7.274, 8.46, 7.386), center = v(-0.113, 4.23, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyTile = {
+		set = "topsy_env",
+		tris = 168,
+		height = 2.04,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.04, 32), center = v(0, 1.02, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyWall = {
+		set = "topsy_env",
+		tris = 468,
+		height = 8.79,
+		radius = 8,
+		pieces = {
+			Body = { size = v(16, 8.789, 5.06), center = v(0, 4.395, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyCap = {
+		set = "topsy_env",
+		tris = 484,
+		height = 3.1,
+		radius = 6.278,
+		pieces = {
+			Body = { size = v(12.378, 3.1, 12.504), center = v(0.023, 1.55, 0.026), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyColumn = {
+		set = "topsy_env",
+		tris = 218,
+		height = 8,
+		radius = 4.526,
+		pieces = {
+			Body = { size = v(9.025, 8, 9.025), center = v(0.013, 4, 0.013), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyTower = {
+		set = "topsy_env",
+		tris = 770,
+		height = 9.4,
+		radius = 7.317,
+		pieces = {
+			Body = { size = v(14.598, 9.4, 14.579), center = v(-0.018, 4.7, -0.028), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyBouncer = {
+		set = "topsy_env",
+		tris = 494,
+		height = 3,
+		radius = 4,
+		pieces = {
+			Body = { size = v(7.956, 0.754, 7.973), center = v(0, 0.353, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(8, 2.494, 7.608), center = v(0, 1.753, 0), joint = v(0, 0.7, 0), parent = "Body" },
+		},
+	},
+	TopsyMover = {
+		set = "topsy_env",
+		tris = 293,
+		height = 2.09,
+		radius = 6.25,
+		pieces = {
+			Body = { size = v(12.25, 2.09, 7.8), center = v(-0.125, 1.045, 0), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyCrumble = {
+		set = "topsy_env",
+		tris = 322,
+		height = 2.14,
+		radius = 4.097,
+		pieces = {
+			Body = { size = v(7.964, 2.14, 8.1), center = v(-0.083, 1.07, -0.047), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyCannon = {
+		set = "topsy_env",
+		tris = 798,
+		height = 8.349,
+		radius = 4.571,
+		pieces = {
+			Body = { size = v(7.09, 6.386, 8.6), center = v(0, 3.193, 0), joint = v(0, 0, 0) },
+			Head = { size = v(5.6, 8.165, 8.213), center = v(0, 4.267, -0.464), joint = v(0, 3.8, 0), parent = "Body" },
+		},
+	},
+	TopsyPropHouse = {
+		set = "topsy_env",
+		tris = 436,
+		height = 12.343,
+		radius = 4.119,
+		pieces = {
+			Body = { size = v(7.744, 12.343, 7.32), center = v(0.247, 6.172, 0.008), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyPropUmbrella = {
+		set = "topsy_env",
+		tris = 419,
+		height = 8.668,
+		radius = 5.569,
+		pieces = {
+			Body = { size = v(9.435, 8.669, 8.624), center = v(-0.851, 4.334, -0.112), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyPropStairs = {
+		set = "topsy_env",
+		tris = 484,
+		height = 10.186,
+		radius = 3.3,
+		pieces = {
+			Body = { size = v(6.6, 10.186, 6.339), center = v(0, 5.093, 0.031), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyPropClock = {
+		set = "topsy_env",
+		tris = 489,
+		height = 6.67,
+		radius = 3.473,
+		pieces = {
+			Body = { size = v(6.777, 6.67, 5.495), center = v(0.084, 3.335, 0.069), joint = v(0, 0, 0) },
+		},
+	},
+	TopsyPropKey = {
+		set = "topsy_env",
+		tris = 517,
+		height = 5.306,
+		radius = 3.851,
+		pieces = {
+			Body = { size = v(7.071, 5.306, 7.627), center = v(0.05, 2.653, -0.038), joint = v(0, 0, 0) },
 		},
 	},
 	WreckTile = {

@@ -164,6 +164,17 @@ function Golden.announce(self: Golden)
 	end
 end
 
+-- another arena. If it was running around, it turns up there again
+function Golden.reset(self: Golden)
+	local e = self.enemy
+	if e then
+		if not self.fresh then
+			send(self, "dead", e, 0, 0)
+		end
+		self.enemy, self.fresh, self.done = nil, false, false
+	end
+end
+
 -- a monster was beaten, whoever did it
 function Golden.killed(self: Golden, e: Enemy)
 	if e ~= self.enemy then

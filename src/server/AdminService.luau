@@ -84,6 +84,31 @@ local COMMANDS = {
 	WinRun = function(player)
 		return Runs.win(player), "PLANET BEATEN"
 	end,
+	-- on to the next sector, or the next phase of the boss
+	NextSector = function(player)
+		return Runs.skip(player), "ON TO THE NEXT ONE"
+	end,
+	-- on: your runs start as strong as the planet asks for, whatever you own
+	TestPower = function(player)
+		local on = player:GetAttribute("TestPower") ~= true
+		player:SetAttribute("TestPower", on)
+		return true, if on then "YOU FIT EVERY PLANET NOW" else "BACK TO YOUR OWN POWER"
+	end,
+	-- gives a card of the run you are in, to try it out: { card = "GunBounce", level = 5 }
+	Card = function(player, _, args)
+		local level = HubActions.int(args.level, 1, GameConfig.Run.MaxCardLevel)
+		if typeof(args.card) ~= "string" or not level then
+			return false, "WHICH CARD?"
+		end
+		return Runs.giveCard(player, args.card, level), "CARD ADDED"
+	end,
+	-- a health pack or power-up right in front of you: { kind = "Rage" }, all of them in GameConfig.Powerups.Kinds
+	Power = function(player, _, args)
+		if typeof(args.kind) ~= "string" then
+			return false, "WHICH POWER?"
+		end
+		return Runs.power(player, args.kind), "GO AND GET IT"
+	end,
 	-- plays the show of the starter pack again (client/PackShow). Gives nothing
 	PackShow = function(player)
 		Remotes.event("HubEvent"):FireClient(player, "PackShow")

@@ -54,6 +54,13 @@ function Lairs.new(world: World)
 end
 export type Lairs = typeof(Lairs.new(nil :: any))
 
+-- another arena. What was not found in the old one stays behind
+function Lairs.reset(self: Lairs)
+	table.clear(self.list)
+	table.clear(self.of)
+	self.asleep = 0
+end
+
 local function nearest(self: Lairs, x: number, z: number): (Horde.Target?, number)
 	local best, bestD = nil, math.huge
 	for _, t in self.world.host.targets do

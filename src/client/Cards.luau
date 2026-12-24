@@ -3,6 +3,7 @@
 -- flies to your hero, the others fall. The run stands still meanwhile, so it is fast: PICK_AFTER seconds and you can choose.
 -- Bus "Cards" opens it (or deals again after a reroll), Bus "Cards" with nil closes it. Fires PickCard (i) and Reroll.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -22,10 +23,11 @@ local Cards = {}
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
 
-type Choice = { id: string, kind: string, level: number, title: string, blurb: string, legendary: boolean? }
+type Choice = { id: string, kind: string, level: number, title: string, blurb: string, legendary: boolean?, model: string? }
 type Card = {
 	holder: TextButton,
 	box: Frame, -- the front: straight and at full size, because of its words
+	press: Frame, -- the controller's A, on the card it would take
 	back: Frame, -- without words, so it may turn and grow
 	under: Frame, -- a tilted sheet behind the front
 	rays: ImageLabel?, -- of a rare one, behind all the cards
@@ -36,6 +38,7 @@ type Card = {
 }
 
 local WIDTH, HEIGHT, GAP = 252, 344, 26
+local CHIP = 37
 local CARD_Y = -4 -- from the middle of the screen
 local TILTS = { -4, 2.5, -2.5, 4 }
 
@@ -47,7 +50,8 @@ local PICK_AFTER = 0.45 -- a tap meant for the fight is not a choice
 local TOKEN, HOME, LEAVE = 0.12, 0.38, 0.85 -- it becomes a drop of goo, reaches the hero, all is gone
 local BADGE = 118
 local BADGE_HOME = Vector2.new(226, -232) -- at an end of the ribbon
-local DIM = 0.5
+local DIM = 0.45
+local BLUR = 36 -- stronger than a menu: the fight behind the cards must not pull the eye
 local player = Players.LocalPlayer
 
 local gui: ScreenGui
@@ -61,6 +65,7 @@ local rerollButton: TextButton
 local rerollLabel: TextLabel
 local clock: UI.Bar
 local waiting: Frame
+local mine: Frame -- "YOUR CARDS": what you picked so far
 
 local cards: { Card } = {}
 local selected = 0
@@ -100,7 +105,7 @@ local function look(choice: Choice): Look
 		local ability = Weapons.abilityById[(string.gsub(choice.id, "!$", ""))]
 		return {
 			color = C.Yellow,
-			model = if ability then ability.model else nil,
+			model = if ability then ability.model else choice.model,
 			icon = "star",
 			tag = "EVOLVE!",
 			tagColor = C.Orange,
@@ -108,7 +113,7 @@ local function look(choice: Choice): Look
 			rare = true,
 		}
 	end
-	local info: any = Weapons.abilityById[choice.id] or Weapons.passiveById[choice.id]
+	local info: any = Weapons.abilityById[choice.id] or Weapons.passiveById[choice.id] or Weapons.gunCardById[choice.id]
 	if not info then
 		return { color = C.Pink, icon = "heart", tag = nil, tagColor = C.Teal, level = 0, rare = false }
 	end
@@ -116,8 +121,8 @@ local function look(choice: Choice): Look
 		color = info.color,
 		model = info.model,
 		icon = info.icon or "star",
-		tag = if choice.level <= 1 then "NEW!" else nil,
-		tagColor = C.Teal,
+		tag = if choice.kind == "gun" then "GUN" elseif choice.level <= 1 then "NEW!" else nil,
+		tagColor = if choice.kind == "gun" then C.Orange else C.Teal,
 		level = choice.level,
 		rare = choice.level >= GameConfig.Run.MaxCardLevel,
 	}
@@ -246,8 +251,8 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 		then UI.rays(
 			screen,
 			if l.legendary then LEGEND_GOLD else l.color,
-			if l.legendary then 700 else 520,
-			{ Position = UDim2.new(0.5, x, 0.5, CARD_Y), ImageTransparency = 0.35, Visible = false, ZIndex = 4 }
+			if l.legendary then 560 else 460,
+			{ Position = UDim2.new(0.5, x, 0.5, CARD_Y), ImageTransparency = 0.6, Visible = false, ZIndex = 4 }
 		)
 		else nil
 	local box = UI.panel({
@@ -280,6 +285,15 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 	end
 	buildTag(box, l)
 	Input.chip(box, `Card{index}`, { Position = UDim2.fromOffset(12, 14), ZIndex = 7 })
+	local press = UI.new("Frame", { -- the pad's sticker, on the card it would take
+		Name = "Press",
+		Position = UDim2.new(0.5, 0, 1, 2),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 8,
+		Parent = box,
+	})
+	Input.chip(press, Enum.KeyCode.ButtonA)
 	holder.Activated:Connect(function()
 		pick(index)
 	end)
@@ -303,7 +317,7 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 	})
 	UI.icon("star", 0, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.52, 0.4), Parent = back })
 	local stroke = box:FindFirstChildOfClass("UIStroke") :: UIStroke
-	return { holder = holder, box = box, back = back, under = under, rays = rays, stroke = stroke, x = x, tilt = tilt, look = l }
+	return { holder = holder, box = box, back = back, under = under, rays = rays, press = press, stroke = stroke, x = x, tilt = tilt, look = l }
 end
 
 local function showFront(card: Card)
@@ -352,6 +366,7 @@ function highlight(index: number)
 			card.stroke.Color = if on then C.Yellow else C.Ink
 		end
 		card.holder.ZIndex = if on then 6 else 5
+		card.press.Visible = on
 		UI.tween(card.holder, 0.16, { Position = rest(card) + UDim2.fromOffset(0, if on then -12 else 0) })
 		UI.tween(card.under, 0.16, { Rotation = if on then card.tilt * 1.9 else card.tilt })
 	end
@@ -368,9 +383,10 @@ end
 -- badge, ribbon, clock and button go at once, the dark cover right behind them: the run may already go on
 local function leaveScreen()
 	open, shown = false, false
+	GuiService.TouchControlsEnabled = true
 	Input.setContext("Cards", false)
 	UI.holdToasts("Cards", false)
-	badge.Visible, clock.frame.Visible, rerollButton.Visible = false, false, false
+	badge.Visible, clock.frame.Visible, rerollButton.Visible, mine.Visible = false, false, false, false
 	dim.Active = false
 	UI.rollUp(ribbon)
 	UI.tween(dim, 0.15, { BackgroundTransparency = 1 })
@@ -403,9 +419,9 @@ local function close()
 end
 
 -- with friends, the run waits until everybody has chosen
-local function waitForTeam(mine: number)
+local function waitForTeam(this: number)
 	task.wait(0.7)
-	while mine == deal and teamChoosing and State.run and State.run.paused do
+	while this == deal and teamChoosing and State.run and State.run.paused do
 		waiting.Visible = true
 		task.wait(0.1)
 	end
@@ -429,7 +445,6 @@ local function send(card: Card)
 			at = 0,
 			run = function(handle)
 				layer = ScreenFx.layer(handle, screen, 9)
-				ScreenFx.ring(handle, layer, ScreenFx.at(layer, card.holder), color, 520, 0.35, 16)
 			end,
 		},
 		{
@@ -455,7 +470,7 @@ local function send(card: Card)
 				if card.rays then
 					card.rays.Visible = false
 				end
-				ScreenFx.burst(handle, layer, from, { count = 16, color = color, speed = 800, size = 30, life = 0.5, stars = card.look.rare })
+				ScreenFx.burst(handle, layer, from, { count = 7, color = color, speed = 600, size = 24, life = 0.35 })
 				local scale = UI.new("UIScale", { Name = "Pop", Parent = token })
 				handle:tween(scale, HOME - TOKEN, { Scale = 0.45 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 				ScreenFx.travel(handle, layer, token, heroSpot(layer), HOME - TOKEN, color)
@@ -535,19 +550,10 @@ local function launchBeats(card: Card, at: number): { Timeline.Beat }
 		},
 		{
 			at = at + TRAVEL + hold,
-			run = function(handle)
+			run = function()
 				showFront(card)
-				if card.look.rare then -- lands harder: ring, stars, and the light behind it stays
-					local layer = ScreenFx.layer(handle, screen, 4)
-					local spot = ScreenFx.at(layer, card.holder)
-					ScreenFx.ring(handle, layer, spot, card.look.color, 620, 0.45, 22)
-					ScreenFx.burst(handle, layer, spot, { count = 24, color = card.look.color, speed = 1300, size = 30, stars = true })
+				if card.look.rare then -- the light behind it is all it gets: nothing may fly over what has to be read
 					UI.sound(if card.look.legendary then "Reveal" else "Milestone")
-					if card.look.legendary then
-						ScreenFx.flash(LEGEND_GOLD, 0.4)
-						ScreenFx.ring(handle, layer, spot, C.White, 900, 0.6, 14)
-						ScreenFx.burst(handle, layer, spot, { count = 20, color = LEGEND_GOLD, speed = 1700, size = 24, life = 1, stars = true })
-					end
 				end
 			end,
 		},
@@ -583,7 +589,7 @@ local function badgeBeats(level: number, count: number): { Timeline.Beat }
 				badge.Position = UDim2.new(0.5, 0, 0.5, CARD_Y)
 				badge.Visible = true
 				UI.pop(badge, 1.35)
-				ScreenFx.gather(handle, layer, ScreenFx.at(layer, badge), C.Yellow, 330, 14, NEW_NUMBER)
+				ScreenFx.gather(handle, layer, ScreenFx.at(layer, badge), C.Yellow, 330, 8, NEW_NUMBER)
 			end,
 		},
 		{
@@ -594,13 +600,10 @@ local function badgeBeats(level: number, count: number): { Timeline.Beat }
 		},
 		{
 			at = NEW_NUMBER,
-			run = function(handle)
-				local at = ScreenFx.at(layer, badge)
+			run = function()
 				paintBadge(C.Orange)
 				badgeLabel.Text = `LV {level}`
 				UI.pop(badge, 1.4)
-				ScreenFx.ring(handle, layer, at, C.Yellow, 760, 0.4, 20)
-				ScreenFx.burst(handle, layer, at, { count = 22, color = C.Yellow, speed = 1200, size = 26, life = 0.6, stars = true })
 				UI.sound("Star")
 			end,
 		},
@@ -612,6 +615,60 @@ local function badgeBeats(level: number, count: number): { Timeline.Beat }
 			end,
 		},
 	}
+end
+
+-- one little picture per card of this run, with its level. "!" = evolved
+local function newChip(order: number, info: any, level: number, evolved: boolean)
+	local frame = UI.new("Frame", {
+		Name = "Chip",
+		Size = UDim2.fromOffset(CHIP, CHIP),
+		BackgroundColor3 = if evolved then C.Yellow else UI.shade(info.color, 0.55),
+		LayoutOrder = order,
+		Parent = mine,
+	}, { UI.cut(11), UI.stroke(3) })
+	if info.model then
+		UI.viewport({ Model = info.model, Size = UDim2.fromScale(1, 1), Spin = false, Parent = frame })
+	else
+		UI.icon(info.icon, 32, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Parent = frame })
+	end
+	UI.label({
+		Text = if evolved then "!" else tostring(level),
+		TextSize = 18,
+		Role = "title",
+		Color = if evolved or level >= GameConfig.Run.MaxCardLevel then C.Yellow else C.White,
+		Fit = false,
+		AnchorPoint = CENTER,
+		Position = UDim2.new(1, -5, 1, -4),
+		Size = UDim2.fromOffset(18, 18),
+		ZIndex = 5,
+		Parent = frame,
+	})
+end
+
+local function showMine()
+	for _, child in mine:GetChildren() do
+		if child.Name == "Chip" then
+			child:Destroy()
+		end
+	end
+	local run = State.run
+	local n = 0
+	if run then
+		if run.cards[Weapons.GUN_EVOLVED] then
+			n += 1
+			newChip(n, { color = C.Yellow, icon = "gun" }, 1, true)
+		end
+		for _, list in { Weapons.gunCards, Weapons.abilities, Weapons.passives, Weapons.legendaries } :: { { any } } do
+			for _, info in list do
+				local level = run.cards[info.id] or 0
+				if level > 0 then
+					n += 1
+					newChip(n, info, level, run.cards[info.id .. "!"] ~= nil)
+				end
+			end
+		end
+	end
+	mine.Visible = n > 0
 end
 
 local function dealCards(data: any)
@@ -629,8 +686,10 @@ local function dealCards(data: any)
 	rerollLabel.Text = if free > 0 then `REROLL  x{free}` elseif packed > 0 then `USE PACK  x{packed}` else "REROLL"
 	UI.setEnabled(rerollButton, rerolls > 0)
 	clock.frame.Visible, rerollButton.Visible = true, true
+	showMine()
 	Input.setContext("Cards", true)
 	UI.holdToasts("Cards", true)
+	GuiService.TouchControlsEnabled = false -- nobody moves while choosing
 	local beats: { Timeline.Beat } = {}
 	if fresh then
 		screen.Visible = true
@@ -724,14 +783,33 @@ local function build()
 		Icon = "clover",
 		Variant = "teal",
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 0, 0.5, 258),
-		Size = UDim2.fromOffset(250, 60),
+		Position = UDim2.new(0.5, 0, 0.5, 246),
+		Size = UDim2.fromOffset(250, 52),
 		ZIndex = 4,
 		OnClick = reroll,
 		Parent = screen,
 	})
 	rerollButton.Selectable = false -- the pad uses its own button, so A always takes the card
 	Input.chip(rerollButton, "Reroll", { Position = UDim2.new(1, -4, 0, 4) })
+	mine = UI.new("Frame", {
+		Name = "Mine",
+		AnchorPoint = CENTER,
+		Position = UDim2.new(0.5, 0, 0.5, 302),
+		Size = UDim2.new(1, 0, 0, CHIP),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 4,
+		Parent = screen,
+	}, {
+		UI.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 7),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+	UI.label({ Text = "YOUR CARDS", TextSize = 24, Role = "title", Fit = false, LayoutOrder = 0, Size = UDim2.fromOffset(136, CHIP), Parent = mine })
 	waiting =
 		UI.panel({ AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0.5, 200), Size = UDim2.fromOffset(330, 48), Cut = 14, Visible = false, Parent = gui })
 	UI.label({ Text = "WAITING FOR FRIENDS", TextSize = 28, Role = "title", Parent = waiting })
@@ -762,7 +840,7 @@ function Cards.init()
 	Input.on("Reroll", reroll)
 	UI.blurWhile("Cards", function()
 		return shown and State.run ~= nil
-	end)
+	end, BLUR)
 	Bus.on("Cards", onCards)
 	Bus.on("RunEnd", function()
 		onCards(nil)

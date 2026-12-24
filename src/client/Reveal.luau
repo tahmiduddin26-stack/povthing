@@ -8,11 +8,11 @@
 -- Reveal.busy() -> boolean
 -- A prize with `pack` is a bought pack: it gets the big 3D show of client/PackShow. Another pack needs only its own packOf() call.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Bus = require(script.Parent.Bus)
+local Cursor = require(script.Parent.Cursor)
 local Input = require(script.Parent.Input)
 local PackShow = require(script.Parent.PackShow)
 local ScreenFx = require(script.Parent.ScreenFx)
@@ -84,7 +84,6 @@ local function play(prize: Prize, done: () -> ())
 	local stage = UI.new("Frame", { Name = "Stage", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
 	local first = prize.parts[1]
 	local single = #prize.parts == 1 and first.model ~= nil
-	local selected = GuiService.SelectedObject
 	local open = true
 	local show: Timeline.Handle
 
@@ -150,16 +149,14 @@ local function play(prize: Prize, done: () -> ())
 		end
 		UI.tween(dim, LEAVE, { BackgroundTransparency = 1 })
 		Input.setContext("Results", false)
-		if Input.mode() == "Gamepad" and selected and selected:IsDescendantOf(game) then
-			GuiService.SelectedObject = selected
-		end
+		Cursor.hold("Reveal", false)
 		task.delay(LEAVE, function()
 			stage:Destroy()
 			done()
 		end)
 	end
 
-	GuiService.SelectedObject = nil
+	Cursor.hold("Reveal", true)
 	Input.setContext("Results", true) -- E, ENTER or A
 	tap = function()
 		if show.clock < HIT then
@@ -279,6 +276,7 @@ local function work()
 				if not fine then
 					warn(`[Reveal] {problem}`)
 					Input.setContext("Results", false)
+					Cursor.hold("Reveal", false)
 					tap, stop = nil, nil
 					local stage = gui:FindFirstChild("Stage")
 					if stage then

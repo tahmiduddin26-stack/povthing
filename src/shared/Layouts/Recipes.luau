@@ -5,6 +5,7 @@
 local Builder = require(script.Parent.Builder)
 local Round = require(script.Parent.Round)
 local Rows = require(script.Parent.Rows)
+local Shows = require(script.Parent.Shows)
 local Wild = require(script.Parent.Wild)
 type Builder = Builder.Builder
 export type Recipe = { id: string, shape: string, accent: string, draw: (b: Builder) -> () }
@@ -462,6 +463,113 @@ local Recipes: { Recipe } = {
 			end
 			b:orbit(0, -98, 15, 3, 10, 4.4)
 			b:spread({ zips = 5, nets = 4, bars = 3, fans = 3, walls = 2 })
+		end,
+	},
+	{
+		id = "Carnival",
+		shape = "fairground inside a roller coaster",
+		accent = "27D3C3",
+		draw = function(b)
+			b:landmark(0, -62)
+			Shows.coaster(b, { side = 111, tops = { 10, 17, 9, 15, 11, 18 }, half = 5.6 })
+			for _, x in { -1, 1 } do
+				b:wheel(x * 62, 0, 14, 6, 6, true)
+				b:tower(x * 66, 62, 12, 5.6)
+				b:orbit(x * 66, 62, 18, 4, 8, 4.6, x < 0)
+				b:bouncer(x * 33, 0)
+				b:slab(x * 26, 56, 7, 6, 11)
+				b:step(x * 92, 30, 8, 5)
+				b:step(x * 93, -26, 8, 5)
+				b:step(x * 38, -28, 9, 5)
+				b:step(x * 38, 92, 8, 5)
+				b:step(x * 90, -92, 10, 5)
+				b:step(x * 34, -92, 9, 5)
+				b:slab(x * 62, -76, 9, 15, 6)
+				b:slab(x * 62, -48, 6, 15, 6)
+			end
+			b:cannon(0, 84, 0, -20)
+			b:spread({ zips = 3, rings = 4, bars = 2, nets = 2 })
+		end,
+	},
+	{
+		id = "Teapot",
+		shape = "a table laid for giants",
+		accent = "FF6040",
+		draw = function(b)
+			b:landmark(0, -20)
+			local cups = {}
+			for i, at in { { -80, -80 }, { 0, -88 }, { 80, -80 }, { 88, 4 }, { 74, 82 }, { -74, 82 }, { -88, 4 } } do
+				cups[i] = Shows.setting(b, at[1], at[2], if i % 2 == 0 then 18 else 14, 6)
+			end
+			for _, x in { -1, 1 } do
+				b:slab(x * 44, 50, 6, 13, 6) -- the cutlery
+				b:slab(x * 48, -22, 8, 6, 14)
+				b:step(x * 40, -58, 8, 5)
+				b:step(x * 66, 44, 9, 5)
+				b:step(x * 38, 82, 8, 5)
+				b:step(x * 84, -40, 9, 5)
+			end
+			b:slab(0, 78, 6, 18, 6)
+			for i = 1, 3 do
+				b:rail(cups[i], cups[i % 7 + 1])
+			end
+			b:spread({ geysers = 9, zips = 3, ramps = 3, fans = 2, nets = 1 })
+		end,
+	},
+	{
+		id = "Lab",
+		shape = "benches under a net of glass tubes",
+		accent = "FF3F96",
+		draw = function(b)
+			b:landmark(0, -14)
+			Shows.benches(b, { rows = { -104, -72, -40, 58, 84, 108 }, every = 46, half = 13, deep = 6, tops = { 7, 12, 9, 15 } })
+			for _, x in { -1, 1 } do
+				b:slab(x * 64, -6, 11, 6, 16)
+				b:slab(x * 98, -4, 16, 6, 16)
+				b:lift(x * 81, 26, 3, 18, 5)
+				b:mover(x * 48, 30, 7, 10, false, nil, 5.5, 5)
+			end
+			b:spread({ tubes = 9, walls = 2, nets = 3, bars = 3, ramps = 2 })
+		end,
+	},
+	{
+		id = "Topsy",
+		shape = "rooms that lead into each other",
+		accent = "35E6C0",
+		draw = function(b)
+			b:landmark(0, -20)
+			for _, x in { -1, 1 } do
+				for n, z in { -84, -14, 78 } do
+					Shows.pinwheel(b, x * 80, z, if n == 2 then 9 else 6, if n == 2 then 20 else 15, (n % 2 == 0) == (x > 0))
+				end
+				b:tower(x * 38, -66, 13, 6)
+				b:step(x * 44, 26, 7, 5.6)
+				b:step(x * 44, 50, 9, 5.6)
+				b:step(x * 46, -36, 9, 5.6)
+			end
+			b:slab(0, -92, 9, 14, 7)
+			b:slab(0, 72, 7, 14, 7)
+			b:slab(0, 104, 12, 14, 6)
+			b:spread({ portals = 6, rings = 3, bars = 3, walls = 2, fans = 2, zips = 2 })
+		end,
+	},
+	{
+		id = "Music",
+		shape = "keyboards, records and metronomes",
+		accent = "FF8A1F",
+		draw = function(b)
+			b:landmark(0, -10)
+			Shows.keys(b, { z = 80, behind = 24, count = 12, every = 18, low = 5, up = 0.7, black = 11 })
+			Shows.keys(b, { z = -80, behind = -24, count = 12, every = 18, low = 13, up = -0.7, black = 19 })
+			for _, x in { -1, 1 } do
+				b:tower(x * 84, 2, 13, 6)
+				b:orbit(x * 84, 2, 21, 5, 8, 4.8, x < 0)
+				b:metronome(x * 40, 46, 17, 11, true)
+				b:metronome(x * 41, -8, 19, 11, false)
+			end
+			b:metronome(0, 50, 15, 10, true)
+			Shows.equaliser(b, { x = 0, z = -48, count = 8, every = 14, low = 4, highs = { 12, 17, 21, 15 } })
+			b:spread({ zips = 4, rings = 3, bars = 3, fans = 2, nets = 1 })
 		end,
 	},
 }

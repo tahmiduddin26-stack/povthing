@@ -26,14 +26,16 @@ local function shooting(loadout: Stats.Loadout): number
 	return gunPower(loadout.gun) / gunPower("GunPopper") * stats.damage * stats.fireRate
 end
 
-function Helper.raise(own: Stats.Loadout, planet: number): Stats.Loadout
+-- share: of what the planet expects, 1 for admins who try a planet out
+function Helper.raise(own: Stats.Loadout, planet: number, share: number?): Stats.Loadout
+	local much = share or SHARE
 	local raised = table.clone(own)
 	raised.perks = table.clone(own.perks)
-	local part = SHARE * (planet - 1) / math.max(Worlds.COUNT - 1, 1)
+	local part = much * (planet - 1) / math.max(Worlds.COUNT - 1, 1)
 	for _, id in PERKS do
 		raised.perks[id] = math.max(own.perks[id] or 0, math.floor(Weapons.perkById[id].max * part))
 	end
-	local missing = SHARE * Worlds.level(planet).power / shooting(raised)
+	local missing = much * Worlds.level(planet).power / shooting(raised)
 	local level = 1 + math.ceil((missing - 1) / Weapons.GUN_DAMAGE_PER_LEVEL)
 	raised.gunLevel = math.clamp(level, own.gunLevel, math.max(GUN_LIMIT, own.gunLevel))
 	return raised

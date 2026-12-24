@@ -4,6 +4,7 @@
 -- Only meshes that can be seen are moved, the invisible parts players stand on stay where they are.
 
 local HubLayout = require(game:GetService("ReplicatedStorage").Shared.HubLayout)
+local GroundTones = require(script.Parent.Game.GroundTones)
 
 type Thing = {
 	part: BasePart,
@@ -74,6 +75,10 @@ function FlightGround.arena(guess: Vector3): Vector3
 	end
 	middle = Vector3.new(land.Position.X, guess.Y, land.Position.Z)
 	tuck(land)
+	local tones = arena:FindFirstChild("Tones")
+	if tones then
+		tuck(tones)
+	end
 	for _, thing in arena:GetDescendants() do
 		if thing:IsA("BasePart") and thing.Transparency < 1 then
 			take(thing)
@@ -141,6 +146,9 @@ function FlightGround.forget()
 	table.clear(winds)
 	for _, item in tucked do
 		item.thing.Parent = item.home
+	end
+	if #tucked > 0 then
+		GroundTones.fadeIn()
 	end
 	table.clear(tucked)
 end

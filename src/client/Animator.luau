@@ -54,7 +54,19 @@ local COUNT = #AnimData.joints
 local RUN_SPEED = 25 -- the run cycle was made for this speed
 local LAND_SPEED = -38 -- falls slower than this land without a squash
 -- moves that make no sense on the ground: landing ends them
-local AIRBORNE = { Hop = true, Flip = true, Twist = true, Star = true, Updraft = true, Superman = true, WallKick = true, Slam = true, Bar = true }
+local AIRBORNE = {
+	Hop = true,
+	Flip = true,
+	Twist = true,
+	Star = true,
+	Updraft = true,
+	Superman = true,
+	WallKick = true,
+	Slam = true,
+	Bar = true,
+	Portal = true,
+	Geyser = true,
+}
 
 local clips: { [string]: Clip } = {}
 local rigs: { [Model]: Rig } = {}
@@ -91,6 +103,14 @@ local function decode(name: string, data: AnimData.Clip): Clip
 end
 for name, data in AnimData.clips do
 	clips[name] = decode(name, data)
+end
+-- hanging on the hook's rope is the zip pose, but a move of its own
+clips.Swing = table.clone(clips.Zip)
+clips.Swing.name = "Swing"
+-- so are these
+for name, like in { Tube = "Superman", Portal = "Twist", Geyser = "Star" } do
+	clips[name] = table.clone(clips[like])
+	clips[name].name = name
 end
 
 local function wrap(angle: number): number

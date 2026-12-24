@@ -1,13 +1,21 @@
 --!strict
 -- Shows the kill streak and the rare moments without earning them. Studio only, nothing is sent to the server.
 -- In a playtest, in the command bar of the CLIENT: workspace:SetAttribute("Fx", "Overdrive")
+-- Ultimates: Bubble, Quake, Storm, Feast, Freeze, Meteor, Shadow, Dance, Rampage, Nova, or Ults for all of them (auras need a run).
+-- Guns: Popper, Scatter, Buzz, Ranger, Frostray, Boomtube, Zapcoil, Starcannon, or Guns for all of them.
+-- Abilities: Saws, Turret, Rockets, Spikes, Boomerang, Goo, Drone, Totem, Orb, Hole. "Saws 3" = level 3, 6 = evolved, no number = 1, 3, 5 and 6 in turn.
+-- Arms = all ten at level 5, Load = the worst case: the fastest gun and all abilities evolved at once. In the hub they shoot at four toy targets.
 -- Words: Tier 1 .. Tier 5, Overdrive, Exit, Golden, Jackpot, Away, Massacre, Legendary, Card, Boom, Bolt, Kills, Elite, Boss, All.
 -- (An attribute, because the command bar gets its own copies of the modules. Inside the game Bus.fire("Preview", word) does the same.)
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Arsenal = require(script.Parent.Game.Arsenal)
 local Bus = require(script.Parent.Bus)
+local MonsterView = require(script.Parent.Game.MonsterView)
+local Pieces = require(script.Parent.Pieces)
 local State = require(script.Parent.State)
 local Vfx = require(script.Parent.Vfx)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
@@ -51,6 +59,7 @@ local function legendary(): any
 end
 
 local SHOWS: { [string]: (number?) -> () } = {}
+local ULTS: { string } = {}
 
 function SHOWS.Tier(n)
 	for tier = 0, n or 5 do
@@ -151,6 +160,169 @@ function SHOWS.Boss()
 	kill(GameConfig.Effects.BossFall, 9, 0)
 end
 
+for _, hero in Weapons.heroes do
+	local word = string.upper(string.sub(hero.ult, 1, 1)) .. string.sub(hero.ult, 2)
+	SHOWS[word] = function()
+		Bus.fire("Ult", { player = Players.LocalPlayer, hero = hero.id, position = feet(), seconds = 3 })
+	end
+	table.insert(ULTS, word)
+end
+
+function SHOWS.Ults()
+	for _, word in ULTS do
+		SHOWS[word]()
+		task.wait(3.2)
+	end
+end
+
+-- GUNS AND ABILITIES: the real code of Game/Arsenal with a second owner whose hits do not count ------------------------------
+
+type Demo = { owner: Arsenal.Owner, folder: Folder?, targets: { any }, set: Pieces.Set?, stepper: RBXScriptConnection? }
+local demo: Demo? = nil
+
+local function endDemo()
+	local d = demo
+	demo = nil
+	if not d then
+		return
+	end
+	if d.stepper then
+		d.stepper:Disconnect()
+	end
+	if d.set then
+		Pieces.close(d.set)
+	end
+	for _, target in d.targets do
+		local i = table.find(MonsterView.list, target)
+		if i then
+			table.remove(MonsterView.list, i)
+		end
+	end
+	if Arsenal.uses() == d.folder then
+		Arsenal.dropOwner(d.owner)
+		if d.stepper then -- it was only there for this
+			Arsenal.clear()
+		end
+	end
+end
+
+-- there is no fight in the hub: the arsenal runs here for a while, against four blobs that stand still
+local function hubRange(targets: { any }): (Folder?, Pieces.Set, RBXScriptConnection)
+	local floor = feet()
+	Arsenal.start(floor, function()
+		return 0
+	end)
+	local folder = Arsenal.uses()
+	local set = Pieces.open(floor, floor)
+	for i, spot in { Vector3.new(12, 0, -14), Vector3.new(16, 0, -9), Vector3.new(-13, 0, -17), Vector3.new(4, 0, -26) } do
+		Pieces.take(set, "Blob", Vfx.PARTY[i], CFrame.new(spot + Vector3.new(0, 2, 0)), Vector3.new(4, 4, 4), { dull = true })
+		local target = {
+			id = -i,
+			x = spot.X,
+			y = 0,
+			z = spot.Z,
+			radius = 2,
+			height = 4,
+			born = 1,
+			state = -1,
+			hurt = 0,
+			cool = {},
+			monster = { tier = "regular" },
+		}
+		table.insert(targets, target)
+		table.insert(MonsterView.list, target :: any)
+	end
+	local clock = 0
+	local stepper = RunService.Heartbeat:Connect(function(dt)
+		if State.run or Arsenal.uses() ~= folder then
+			endDemo()
+			return
+		end
+		clock += dt
+		Arsenal.step(clock, math.min(dt, 0.1))
+	end)
+	return folder, set, stepper
+end
+
+-- cards nil = the gun shoots, else only the abilities
+local function arm(gun: string, cards: { [string]: number }?, shoots: boolean)
+	endDemo()
+	local targets: { any } = {}
+	local folder, set, stepper = Arsenal.uses(), nil :: Pieces.Set?, nil :: RBXScriptConnection?
+	if not State.run then
+		folder, set, stepper = hubRange(targets)
+	end
+	local owner = Arsenal.addOwner(Players.LocalPlayer, { gun = gun, gunLevel = 1, hero = "", perks = {} }, cards or {}, true)
+	if not shoots then
+		owner.gunAt = math.huge
+	end
+	demo = { owner = owner, folder = folder, targets = targets, set = set, stepper = stepper }
+end
+
+local GUNS: { string } = {}
+for _, gun in Weapons.guns do
+	local word = string.upper(string.sub(gun.id, 4, 4)) .. string.sub(gun.id, 5)
+	SHOWS[word] = function(n)
+		arm(gun.id, nil, true)
+		task.wait(n or 5)
+		endDemo()
+	end
+	table.insert(GUNS, word)
+end
+
+function SHOWS.Guns()
+	for _, word in GUNS do
+		SHOWS[word](4)
+	end
+end
+
+local ARMS = {
+	Saws = "OrbitSaw",
+	Turret = "Turret",
+	Rockets = "Rockets",
+	Spikes = "SpikeTrap",
+	Boomerang = "Boomerang",
+	Goo = "GooGrenade",
+	Drone = "Drone",
+	Totem = "Totem",
+	Orb = "FrostOrb",
+	Hole = "BlackHole",
+}
+
+local function ability(id: string, level: number)
+	local cards = { [id] = math.clamp(level, 1, 5) }
+	if level > 5 then
+		cards[`{id}!`] = 1
+	end
+	arm(Weapons.guns[1].id, cards, false)
+	task.wait(7)
+	endDemo()
+end
+
+for word, id in ARMS do
+	SHOWS[word] = function(n)
+		for _, level in if n then { n } else { 1, 3, 5, 6 } do
+			ability(id, level)
+		end
+	end
+end
+
+function SHOWS.Arms(n)
+	for _, a in Weapons.abilities do
+		ability(a.id, n or 5)
+	end
+end
+
+function SHOWS.Load(n)
+	local cards = { FireRate = 5 }
+	for _, a in Weapons.abilities do
+		cards[a.id], cards[`{a.id}!`] = 5, 1
+	end
+	arm("GunBuzz", cards, true)
+	task.wait(n or 20)
+	endDemo()
+end
+
 local ORDER = { "Kills", "Elite", "Tier", "Overdrive", "Massacre", "Golden", "Boom", "Bolt", "Legendary" }
 function SHOWS.All()
 	for _, name in ORDER do
@@ -182,6 +354,7 @@ local function play(word: any)
 	if old and coroutine.status(old) == "suspended" then
 		pcall(task.cancel, old)
 	end
+	endDemo()
 	show = task.spawn(fn, tonumber(number))
 end
 

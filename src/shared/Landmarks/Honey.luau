@@ -16,5 +16,7 @@ return {
 		{ x = 0, z = 16.6, bottom = 0, top = 15.8, half = 4, halfZ = 3.6 },
 		{ x = 12, z = 10.8, bottom = 0, top = 11, half = 1.4, halfZ = 1.8 },
 		{ x = -12, z = 10.8, bottom = 0, top = 11, half = 1.4, halfZ = 1.8 },
+		{ x = 12.9, z = -3.3, bottom = 0, top = 6, half = 0.9, halfZ = 1.5 }, -- cracks between the cells and the hives on both sides
+		{ x = -13.1, z = -3.3, bottom = 0, top = 8, half = 1.1, halfZ = 1.5 },
 	},
 }

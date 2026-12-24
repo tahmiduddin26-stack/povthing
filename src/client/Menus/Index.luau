@@ -8,7 +8,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
-type Cell = { button: TextButton, count: TextLabel, set: (string?, boolean?) -> (), badge: (string?) -> () }
+type Cell = { button: TextButton, plate: Frame, count: TextLabel, set: (string?, boolean?) -> (), badge: (string?) -> () }
 
 local C = UI.Colors
 local COLUMNS = 4
@@ -106,7 +106,7 @@ function Page.build(menu: any, area: Frame): any
 	for i = 1, CELLS do
 		local button = UI.button({
 			Name = `Monster{i}`,
-			Variant = "plain",
+			Variant = "card",
 			Position = UDim2.fromOffset((i - 1) % COLUMNS * (CELL.X + 12), 60 + (i - 1) // COLUMNS * (CELL.Y + 14)),
 			Size = UDim2.fromOffset(CELL.X, CELL.Y),
 			OnClick = function()
@@ -115,12 +115,15 @@ function Page.build(menu: any, area: Frame): any
 			end,
 			Parent = area,
 		})
+		local plate = UI.plate({ Color = C.White, Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(CELL.X - 18, 70), Parent = button })
 		local _, set = menu.model({ Position = UDim2.fromOffset(32, 2), Size = UDim2.fromOffset(100, 80), Spin = false, Parent = button })
 		local count = UI.label({ TextSize = 18, Position = UDim2.fromOffset(6, 80), Size = UDim2.fromOffset(CELL.X - 12, 22), Parent = button })
-		cells[i] = { button = button, count = count, set = set, badge = UI.badge(button) }
+		cells[i] = { button = button, plate = plate, count = count, set = set, badge = UI.badge(button) }
 	end
+	local theme = UI.themeOf(area) :: UI.Theme
 	local total = UI.panel({
 		Name = "Total",
+		Color = theme.card2,
 		Position = UDim2.fromOffset(3 * (CELL.X + 12), 60 + 2 * (CELL.Y + 14)),
 		Size = UDim2.fromOffset(CELL.X, CELL.Y),
 		Parent = area,
@@ -131,7 +134,8 @@ function Page.build(menu: any, area: Frame): any
 
 	-- THE CHOSEN ONE, right
 	local detail = UI.panel({ Name = "Detail", Position = UDim2.fromOffset(716, 0), Size = UDim2.fromOffset(344, 418), Parent = area })
-	local rays = UI.rays(detail, C.White, 320, { Position = UDim2.fromOffset(172, 172), ImageTransparency = 0.7 })
+	local plate = UI.plate({ Color = C.White, Position = UDim2.fromOffset(16, 80), Size = UDim2.fromOffset(312, 204), Parent = detail })
+	UI.rays(plate, C.White, 196, { ImageTransparency = 0.6 })
 	local title = UI.label({ TextSize = 38, Role = "title", Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(324, 44), Parent = detail })
 	local kind = UI.label({ TextSize = 18, Position = UDim2.fromOffset(10, 52), Size = UDim2.fromOffset(324, 24), Parent = detail })
 	local _, setBig = menu.model({ Position = UDim2.fromOffset(62, 78), Size = UDim2.fromOffset(220, 206), Parent = detail })
@@ -156,8 +160,7 @@ function Page.build(menu: any, area: Frame): any
 			elseif monster.tier == "boss" then "BIG BOSS"
 			elseif monster.tier == "elite" then "ELITE"
 			else string.upper(monster.role)
-		detail.BackgroundColor3 = UI.tint(info.color)
-		rays.ImageColor3 = info.color
+		plate.BackgroundColor3 = UI.plateColor(info.color)
 		setBig(chosen, kills == nil)
 		local step = nextStep(chosen, profile)
 		if step then
@@ -189,10 +192,11 @@ function Page.build(menu: any, area: Frame): any
 			local model = bySet[info.id][i].model
 			local kills = profile.index[model]
 			cell.set(model, kills == nil)
+			cell.plate.BackgroundColor3 = if kills then UI.plateColor(info.color) else theme.off
 			metHere += if kills then 1 else 0
 			cell.count.Text = if kills then `{UI.number(kills)} DEFEATED` else "???"
 			cell.badge(if claimable(model, profile) then "!" else nil)
-			UI.setVariant(cell.button, if model == chosen then "yellow" else "plain")
+			UI.setVariant(cell.button, if model == chosen then "yellow" else "card")
 		end
 		local known = 0
 		for model in profile.index do
@@ -203,7 +207,6 @@ function Page.build(menu: any, area: Frame): any
 		familyTitle.Text = info.title
 		familyMet.Text = `{metHere} / {#bySet[info.id]}`
 		met.Text = `ALL: {known} / {#Monsters.list}`
-		total.BackgroundColor3 = UI.tint(info.color)
 		paintDetail(info)
 	end
 

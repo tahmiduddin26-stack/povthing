@@ -24,9 +24,10 @@ end
 
 -- SCALE -----------------------------------------------------------------------------------------------------------
 
--- how much more a planet pays than the first one: 1x to 118x over the 25 planets, as fast as prices and monsters grow
+-- how much more a planet pays than the first one: 1x to 7.9x over the 50 planets. Tuned with tools/balance.py:
+-- an average player buys the last thing for sale after about 35 hours
 function Economy.levelScale(level: number): number
-	return 1.22 ^ (level - 1)
+	return 1 + 0.14 * (level - 1)
 end
 
 local function round(coins: number): number
@@ -82,7 +83,7 @@ Economy.ACCOUNT_MAX = 100
 
 -- experience from this level to the next
 function Economy.accountNeed(level: number): number
-	return math.floor(80 + 30 * (level - 1) ^ 1.25)
+	return math.floor(80 + 26 * (level - 1) ^ 1.1)
 end
 
 function Economy.accountGems(level: number): number
@@ -210,7 +211,7 @@ Economy.QUESTS = {
 -- SEASON PASS -----------------------------------------------------------------------------------------------------
 
 Economy.PASS_SEASON = 1 -- one higher starts a new season and empties everyone's pass
-Economy.PASS_XP = 200 -- per tier
+Economy.PASS_XP = 500 -- per tier
 Economy.PASS_TIERS = 30
 
 Economy.PASS_FREE = {} :: { Reward }

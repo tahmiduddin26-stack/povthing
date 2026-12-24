@@ -1,12 +1,13 @@
 --!strict
 -- The PASS page: thirty steps side by side, premium rewards on top and free ones below, claimed one by one or all at once.
+-- Premium is the golden lane, free the light one. Green waits to be claimed, mint is done.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local UI = require(script.Parent.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 
-type Cell = { tier: number, premium: boolean, button: TextButton, label: TextLabel, lock: ImageLabel }
+type Cell = { tier: number, premium: boolean, button: TextButton, label: TextLabel, lock: ImageLabel, claimed: boolean }
 
 local C = UI.Colors
 local STEP = 132 -- width of one step
@@ -40,11 +41,15 @@ local function buildCell(menu: any, column: Frame, tier: number, premium: boolea
 	local cell: Cell
 	local button, label = UI.button({
 		Name = if premium then "Premium" else "Free",
-		Variant = "plain",
+		Variant = if premium then "card2" else "card",
 		TextSize = 24,
 		Position = UDim2.fromOffset(0, if premium then 0 else CELL.Y + 38),
 		Size = UDim2.fromOffset(CELL.X, CELL.Y),
 		OnClick = function()
+			if cell.claimed then
+				UI.toast("YOU HAVE THIS ONE!", "info")
+				return
+			end
 			menu.act({ button = cell.button, label = cell.label, name = "ClaimPass", data = { i = tier, premium = premium }, sound = "Coins" })
 		end,
 		Parent = column,
@@ -52,13 +57,14 @@ local function buildCell(menu: any, column: Frame, tier: number, premium: boolea
 	label.Position = UDim2.fromOffset(6, CELL.Y - 40)
 	label.Size = UDim2.fromOffset(CELL.X - 12, 34)
 	local reward = Economy.scaled(if premium then Economy.PASS_PREMIUM[tier] else Economy.PASS_FREE[tier], unlocked)
-	menu.rewardRow(button, reward, 24, { Vertical = true, Position = UDim2.fromOffset(4, 10), Size = UDim2.fromOffset(CELL.X - 8, 82) })
+	menu.rewardRow(button, reward, 38, { Vertical = true, Position = UDim2.fromOffset(3, 6), Size = UDim2.fromOffset(CELL.X - 6, CELL.Y - 48) })
 	cell = {
 		tier = tier,
 		premium = premium,
 		button = button,
 		label = label,
 		lock = UI.icon("lock", 34, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -6), Parent = button }),
+		claimed = false,
 	}
 	return cell
 end
@@ -67,10 +73,11 @@ local function paintCell(cell: Cell, profile: any)
 	local reached = Economy.passTier(profile.pass.xp) >= cell.tier
 	local open = not cell.premium or profile.pass.owned
 	local claimed = isClaimed(profile, cell.tier, cell.premium)
+	cell.claimed = claimed
 	cell.lock.Visible = not claimed and not (reached and open)
 	cell.label.Text = if claimed then "DONE" elseif reached and open then "CLAIM" else ""
-	UI.setVariant(cell.button, if reached and open then "green" elseif cell.premium then "yellow" else "plain")
-	UI.setEnabled(cell.button, not claimed)
+	UI.setVariant(cell.button, if claimed then "done" elseif reached and open then "green" elseif cell.premium then "card2" else "card")
+	cell.label.TextColor3 = UI.tone(cell.label, if claimed then "good" else "text")
 end
 
 function Page.build(menu: any, area: Frame): any
@@ -107,10 +114,11 @@ function Page.build(menu: any, area: Frame): any
 		Parent = area,
 	})
 
-	for i, lane in { { text = "PREMIUM", color = C.Yellow }, { text = "FREE", color = C.Pink } } do
+	local theme = UI.themeOf(area) :: UI.Theme
+	for i, lane in { { text = "PREMIUM", color = C.Yellow }, { text = "FREE", color = theme.plain } } do
 		local panel = UI.panel({
 			Name = lane.text,
-			Color = UI.tint(lane.color),
+			Color = lane.color,
 			Position = UDim2.fromOffset(2, 74 + (i - 1) * (CELL.Y + 38)),
 			Size = UDim2.fromOffset(104, CELL.Y),
 			Parent = area,
@@ -164,7 +172,7 @@ function Page.build(menu: any, area: Frame): any
 		end
 		task.delay(0.4, function() -- once the window stands still
 			if track.Parent and now > 3 then
-				UI.tween(track, 0.35, { CanvasPosition = Vector2.new((now - 2) * (STEP + GAP) * UI.scale(), 0) })
+				UI.tween(track, 0.35, { CanvasPosition = Vector2.new((now - 2) * (STEP + GAP) * UI.scaleOf(track), 0) })
 			end
 		end)
 	end
@@ -198,7 +206,7 @@ function Page.build(menu: any, area: Frame): any
 			premiumLabel.Text = if pass.owned then "PREMIUM IS YOURS" elseif menu.onSale("PREMIUM_PASS") then `GET PREMIUM {price}` else "PREMIUM COMING SOON"
 			UI.setEnabled(premium, not pass.owned and menu.onSale("PREMIUM_PASS"))
 			for i, number in numbers do
-				number.BackgroundColor3 = if i <= tier then C.Yellow else UI.Themes.Pass.card
+				number.BackgroundColor3 = if i <= tier then C.Yellow else theme.card
 			end
 			for _, cell in cells do
 				paintCell(cell, new)

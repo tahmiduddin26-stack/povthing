@@ -19,7 +19,7 @@ i = np.arange(n) + 0.5
 polar, turn = np.arccos(1 - 2 * i / n), math.pi * (1 + 5**0.5) * i
 spots = np.stack([np.cos(turn) * np.sin(polar), np.sin(turn) * np.sin(polar), np.cos(polar)], 1)
 spots = spots[spots[:, 2] > UP]
-for path in sorted(glob.glob(os.path.join(HERE, "out", "globes", "*.blend"))):
+for path in sorted(p for folder in ("globes", "globes_b") for p in glob.glob(os.path.join(HERE, "out", folder, "*.blend"))):
     name = os.path.basename(path)[5:-6]
     if name == "Hub":
         continue  # its plaza is on the pole

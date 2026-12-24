@@ -71,7 +71,13 @@ local function buildToggles(menu: any, area: Frame): { Toggle }
 end
 
 local function buildCodes(menu: any, area: Frame)
-	local panel = UI.panel({ Name = "Codes", Position = UDim2.fromOffset(520, 0), Size = UDim2.fromOffset(540, 176), Parent = area })
+	local panel = UI.panel({
+		Name = "Codes",
+		Color = (UI.themeOf(area) :: UI.Theme).card2,
+		Position = UDim2.fromOffset(520, 0),
+		Size = UDim2.fromOffset(540, 176),
+		Parent = area,
+	})
 	UI.icon("ticket", 44, { Position = UDim2.fromOffset(16, 12), Parent = panel })
 	UI.label({
 		Text = "CODES",
@@ -128,7 +134,7 @@ local function buildAdmin(menu: any, area: Frame)
 		Size = UDim2.fromOffset(120, 44),
 		Parent = panel,
 	})
-	local box = buildBox(panel, "NUMBER", { Position = UDim2.fromOffset(150, 12), Size = UDim2.fromOffset(200, 44) })
+	local box = buildBox(panel, "NUMBER", { Position = UDim2.fromOffset(150, 12), Size = UDim2.fromOffset(176, 44) })
 	local sure = 0
 	local commands = {
 		{ text = "+ COINS", command = "Coins", arg = "amount", usual = 10000 },
@@ -137,15 +143,16 @@ local function buildAdmin(menu: any, area: Frame)
 		{ text = "UNLOCK ALL", command = "UnlockAll" },
 		{ text = "STARTER SHOW", command = "PackShow" }, -- plays the show of the starter pack again, gives nothing
 		{ text = "RESET SAVE", command = "ResetData", danger = true },
-	} :: { { text: string, command: string, arg: string?, usual: number?, danger: boolean? } }
+		{ text = "TEST POWER", command = "TestPower", top = true }, -- as strong as every planet asks for, to try them all
+	} :: { { text: string, command: string, arg: string?, usual: number?, danger: boolean?, top: boolean? } }
 	for i, entry in commands do
 		local button, label
 		button, label = UI.button({
 			Text = entry.text,
 			Variant = if entry.danger then "red" else "plain",
 			TextSize = 26,
-			Position = UDim2.fromOffset(18 + (i - 1) % 3 * 170, 72 + (i - 1) // 3 * 70),
-			Size = UDim2.fromOffset(158, 56),
+			Position = if entry.top then UDim2.fromOffset(340, 10) else UDim2.fromOffset(18 + (i - 1) % 3 * 170, 72 + (i - 1) // 3 * 70),
+			Size = if entry.top then UDim2.fromOffset(176, 48) else UDim2.fromOffset(158, 56),
 			OnClick = function()
 				if entry.danger and os.clock() - sure > 3 then
 					sure = os.clock()

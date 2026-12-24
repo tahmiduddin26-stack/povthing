@@ -2,7 +2,7 @@
 --!native
 -- Guns and abilities of every player in the run. Aiming and shooting happen by themselves.
 -- For the local player hits are real: they are shown at once and reported to the server in small batches.
--- For teammates the same code runs just for show.
+-- For teammates the same code runs just for show. How it all looks is in client/GunFx and client/AbilityFx.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,7 +13,9 @@ local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
 local Stats = require(Shared.Stats)
 local Weapons = require(Shared.Weapons)
+local AbilityFx = require(script.Parent.Parent.AbilityFx)
 local Bus = require(script.Parent.Parent.Bus)
+local GunFx = require(script.Parent.Parent.GunFx)
 local Heat = require(script.Parent.Parent.Heat)
 local Outfit = require(script.Parent.Parent.Outfit)
 local State = require(script.Parent.Parent.State)
@@ -24,6 +26,8 @@ type Entry = MonsterView.Entry
 export type Owner = {
 	player: Player,
 	mine: boolean,
+	own: boolean, -- drawn like the local player's: mine, or a preview
+	preview: boolean,
 	loadout: Stats.Loadout,
 	cards: Stats.Cards,
 	stats: Stats.Stats,
@@ -45,7 +49,9 @@ export type Owner = {
 type Shot = {
 	owner: Owner,
 	source: number,
-	part: BasePart,
+	fx: string, -- its look in client/GunFx
+	color: Color3,
+	dart: GunFx.Dart,
 	x: number,
 	y: number,
 	z: number,
@@ -57,8 +63,13 @@ type Shot = {
 	pierce: number,
 	blast: number,
 	touched: { [Entry]: boolean },
+	size: number,
+	main: boolean, -- a real shot of the gun: its first hit sets off the gun cards
+	bounces: number, -- how often it still jumps on
 }
-type Thing = { owner: Owner, step: (t: Thing, dt: number) -> boolean, part: BasePart | Model | nil, model: string?, data: any }
+-- what gun cards change about a shot
+type Extra = { size: number?, main: boolean?, bounces: number?, touched: { [Entry]: boolean }? }
+type Thing = { owner: Owner, step: (t: Thing, dt: number) -> boolean, part: BasePart | Model | nil, model: string?, data: any, look: AbilityFx.Look? }
 
 local Arsenal = {}
 Arsenal.owners = {} :: { Owner }
@@ -70,7 +81,6 @@ local origin = Vector3.zero
 local clock = 0
 local folder: Folder? = nil
 local shots: { Shot } = {}
-local shotPool: { BasePart } = {}
 local things: { Thing } = {}
 local modelPool: { [string]: { BasePart | Model } } = {}
 local report: { Protocol.Hit } = {}
@@ -82,33 +92,19 @@ end
 
 -- POOLS -------------------------------------------------------------------------------------------------------
 
-local function takeShot(color: Color3, size: Vector3): BasePart
-	local p = table.remove(shotPool)
-	if not p then
-		local new = Instance.new("Part")
-		new.Material = Enum.Material.Neon
-		new.Anchored = true
-		new.CanCollide = false
-		new.CanTouch = false
-		new.CanQuery = false
-		new.CastShadow = false
-		new.Parent = folder
-		p = new
-	end
-	local part = p :: BasePart
-	part.Color = color
-	part.Size = size
-	return part
-end
-
-local function takeModel(name: string): BasePart | Model
+local function takeModel(name: string, scale: number): BasePart | Model
 	local pool = modelPool[name]
-	if pool and #pool > 0 then
-		return table.remove(pool) :: any
+	local m = if pool then table.remove(pool) :: Model? else nil
+	if not m then
+		local new = Models.build(name, 1.35)
+		new.Parent = folder
+		m = new
 	end
-	local m = Models.build(name, 1.35)
-	m.Parent = folder
-	return m
+	local model = m :: Model
+	if math.abs(model:GetScale() - scale) > 0.01 then
+		model:ScaleTo(scale)
+	end
+	return model
 end
 
 local function giveModel(name: string, m: any)
@@ -117,14 +113,30 @@ local function giveModel(name: string, m: any)
 	table.insert(modelPool[name], m)
 end
 
-local function add(owner: Owner, model: string?, data: any, step: (Thing, number) -> boolean): Thing
-	local t: Thing = { owner = owner, step = step, part = if model then takeModel(model) else nil, model = model, data = data }
-	table.insert(things, t)
-	return t
-end
-
 local function world(x: number, y: number, z: number): Vector3
 	return Vector3.new(origin.X + x, origin.Y + y, origin.Z + z)
+end
+
+-- how a thing looks: which look, where it starts, how far it reaches, how long it is there. scale: the size of its model, which grows with the level
+type Show = { id: string, level: number, evolved: boolean, at: Vector3, radius: number?, seconds: number?, scale: number?, index: number? }
+
+local function add(owner: Owner, model: string?, data: any, show: Show?, step: (Thing, number) -> boolean): Thing
+	local part = if model then takeModel(model, if show then show.scale or 1 else 1) else nil
+	local look = if show
+		then AbilityFx.begin(show.id, {
+			own = owner.own,
+			level = show.level,
+			evolved = show.evolved,
+			at = show.at,
+			radius = show.radius,
+			seconds = show.seconds,
+			index = show.index,
+			part = part,
+		})
+		else nil
+	local t: Thing = { owner = owner, step = step, part = part, model = model, data = data, look = look }
+	table.insert(things, t)
+	return t
 end
 
 -- HITS ----------------------------------------------------------------------------------------------------------
@@ -171,8 +183,9 @@ local function area(o: Owner, source: number, x: number, y: number, z: number, r
 	return n
 end
 
-local function blast(o: Owner, source: number, x: number, y: number, z: number, radius: number, color: Color3)
-	Vfx.explosion(world(x, y, z), radius, color)
+-- big: the last one of a full salvo, only for the look
+local function blast(o: Owner, fx: string, source: number, x: number, y: number, z: number, radius: number, color: Color3, level: number?, big: boolean?)
+	GunFx.boom(fx, world(x, y, z), radius, color, o.own, level or 1, big == true)
 	area(o, source, x, y, z, radius)
 end
 
@@ -201,6 +214,7 @@ end
 
 local function shoot(
 	o: Owner,
+	fx: string,
 	source: number,
 	from: Vector3,
 	to: Vector3,
@@ -209,7 +223,7 @@ local function shoot(
 	pierce: number,
 	blastRadius: number,
 	color: Color3,
-	size: Vector3
+	extra: Extra?
 )
 	if #shots > 150 then
 		return
@@ -218,13 +232,15 @@ local function shoot(
 	local dir = if d.Magnitude > 0.1 then d.Unit else o.aim
 	local power = if o.mine then Heat.power() else 0
 	if power > 0 then -- longer, thicker and in the colour of the streak. Only looks, hits stay the same
-		local wide = 1 + power * 0.08
-		color, size = Heat.warm(color, 0.75), Vector3.new(size.X * wide, size.Y * wide, size.Z * (1 + power * 0.22))
+		color = Heat.warm(color, 0.75)
 	end
+	local size = if extra then extra.size or 1 else 1
 	table.insert(shots, {
 		owner = o,
 		source = source,
-		part = takeShot(color, size),
+		fx = fx,
+		color = color,
+		dart = GunFx.launch(fx, color, from, o.own, power, size),
 		x = from.X - origin.X,
 		y = from.Y - origin.Y,
 		z = from.Z - origin.Z,
@@ -235,8 +251,46 @@ local function shoot(
 		left = range,
 		pierce = pierce,
 		blast = blastRadius,
-		touched = {},
+		touched = if extra then extra.touched or {} else {},
+		size = size,
+		main = extra ~= nil and extra.main == true,
+		bounces = if extra then extra.bounces or 0 else 0,
 	})
+end
+
+local function chest(e: Entry): Vector3
+	return world(e.x, e.y + e.height * 0.5, e.z)
+end
+
+local BOUNCE, SPLIT, EXTRA = Weapons.gunCardById.GunBounce, Weapons.gunCardById.GunSplit, Weapons.gunCardById.GunExtra
+local BOUNCE_RANGE = 26
+local SPLIT_RANGE = 15
+
+-- from one monster to the next one nearby
+local function bounce(o: Owner, at: Vector3, touched: { [Entry]: boolean }, left: number)
+	local p = at - origin
+	local e = MonsterView.nearest(p.X, p.Y, p.Z, BOUNCE_RANGE, touched)
+	if e then
+		local gun = o.stats.gun
+		shoot(o, gun.id, BOUNCE.source :: number, at, chest(e), 95, BOUNCE_RANGE + 8, 0, 0, BOUNCE.color, { size = 0.8, bounces = left - 1, touched = touched })
+	end
+end
+
+-- the first hit of a shot sets off BOUNCY BULLETS and SPLITTERS. e: the monster it hit, nil when a rocket hit the floor
+local function gunHit(o: Owner, at: Vector3, way: Vector3, e: Entry?)
+	local bounces = Stats.little(BOUNCE, o.cards)
+	if bounces > 0 then
+		bounce(o, at, if e then { [e] = true } else {}, bounces)
+	end
+	local pieces = Stats.little(SPLIT, o.cards)
+	for i = 1, pieces do
+		local a = math.rad((i - (pieces + 1) / 2) * 38 + (math.random() - 0.5) * 16)
+		local flat = Vector3.new(way.X * math.cos(a) - way.Z * math.sin(a), 0, way.X * math.sin(a) + way.Z * math.cos(a))
+		shoot(o, o.stats.gun.id, SPLIT.source :: number, at, at + flat, 85, SPLIT_RANGE, 0, 0, SPLIT.color, {
+			size = 0.6,
+			touched = if e then { [e] = true } else {},
+		})
+	end
 end
 
 local shotParts: { BasePart } = {}
@@ -244,8 +298,7 @@ local shotFrames: { CFrame } = {}
 
 local function endShot(i: number)
 	local s = shots[i]
-	s.part.CFrame = AWAY
-	table.insert(shotPool, s.part)
+	GunFx.land(s.dart)
 	shots[i] = shots[#shots]
 	shots[#shots] = nil
 end
@@ -259,23 +312,38 @@ local function stepShots(dt: number)
 		local steps = math.ceil(move / 2.5)
 		local part = move / steps
 		local done = false
+		local touched, wide = s.touched, 0.9 * s.size
 		for _ = 1, steps do
 			s.x += s.dx * part
 			s.y += s.dy * part
 			s.z += s.dz * part
 			s.left -= part
-			for _, e in MonsterView.list do
-				if not e.deadAt and not s.touched[e] then
-					local dx, dz = e.x - s.x, e.z - s.z
-					local reach = e.radius + 0.9
-					if dx * dx + dz * dz < reach * reach and s.y > e.y - 1.5 and s.y < e.y + e.height + 1.5 then
+			local x, y, z = s.x, s.y, s.z
+			for _, e in MonsterView.list do -- the busiest loop of a fight: the distance first, it rules out nearly everybody
+				local dx, dz = e.x - x, e.z - z
+				local reach = e.radius + wide
+				if dx * dx + dz * dz < reach * reach and not e.deadAt and not touched[e] then
+					if y > e.y - 1.5 and y < e.y + e.height + 1.5 then
+						local at, way = world(s.x, s.y, s.z), Vector3.new(s.dx, s.dy, s.dz)
 						if s.blast > 0 then
-							blast(s.owner, s.source, s.x, s.y, s.z, s.blast, s.part.Color)
+							blast(s.owner, s.fx, s.source, s.x, s.y, s.z, s.blast, s.color)
+							if s.main then
+								gunHit(s.owner, at, way, e)
+							end
 							done = true
 							break
 						end
 						s.touched[e] = true
 						hit(s.owner, s.source, e)
+						if s.main then
+							s.main = false
+							gunHit(s.owner, at, way, e)
+						end
+						if s.bounces > 0 then
+							bounce(s.owner, at, s.touched, s.bounces)
+							s.bounces = 0
+						end
+						GunFx.impact(s.fx, at, way, s.color, s.owner.own)
 						s.pierce -= 1
 						if s.pierce < 0 then
 							done = true
@@ -289,7 +357,7 @@ local function stepShots(dt: number)
 			end
 			if s.left <= 0 or s.y < 0.2 then
 				if s.blast > 0 then
-					blast(s.owner, s.source, s.x, math.max(s.y, 0.5), s.z, s.blast, s.part.Color)
+					blast(s.owner, s.fx, s.source, s.x, math.max(s.y, 0.5), s.z, s.blast, s.color)
 				end
 				done = true
 				break
@@ -298,8 +366,8 @@ local function stepShots(dt: number)
 		if done then
 			endShot(i)
 		else
-			table.insert(shotParts, s.part)
-			table.insert(shotFrames, CFrame.lookAlong(world(s.x, s.y, s.z), Vector3.new(s.dx, s.dy, s.dz)))
+			table.insert(shotParts, s.dart.part)
+			table.insert(shotFrames, GunFx.frame(s.dart, world(s.x, s.y, s.z), Vector3.new(s.dx, s.dy, s.dz), dt))
 		end
 	end
 	if #shotParts > 0 then
@@ -307,8 +375,10 @@ local function stepShots(dt: number)
 	end
 end
 
-local function chest(e: Entry): Vector3
-	return world(e.x, e.y + e.height * 0.5, e.z)
+-- the flat way from a turret or a drone to its target
+local function towards(o: Owner, x: number, z: number, e: Entry): Vector3
+	local flat = Vector3.new(e.x - x, 0, e.z - z)
+	return if flat.Magnitude > 0.1 then flat.Unit else o.aim
 end
 
 local function turn(v: Vector3, degrees: number): Vector3
@@ -317,19 +387,43 @@ local function turn(v: Vector3, degrees: number): Vector3
 	return Vector3.new(v.X * c - v.Z * s, v.Y, v.X * s + v.Z * c)
 end
 
+-- DOUBLE TROUBLE: every extra shot looks for a monster of its own
+local function fireExtra(o: Owner, gun: Weapons.Gun, from: Vector3, target: Entry, color: Color3)
+	local count = Stats.little(EXTRA, o.cards)
+	local source = EXTRA.source :: number
+	local seen = { [target] = true }
+	for _ = 1, count do
+		local e = MonsterView.nearest(o.x, o.y, o.z, gun.range, seen) or target
+		seen[e] = true
+		local to = chest(e)
+		if gun.kind == "chain" then
+			Vfx.lightning(from, to, color, not o.own)
+			hit(o, source, e)
+		elseif gun.kind == "beam" then
+			GunFx.beam(from, to, color, 0.7, o.own)
+			hit(o, source, e)
+		else
+			local wide = if gun.kind == "rocket" then gun.radius * 0.6 * o.stats.area else 0
+			shoot(o, gun.id, source, from, to, gun.speed, gun.range + 8, 0, wide, gun.color, { size = o.stats.shotSize * 0.8 })
+		end
+	end
+end
+
 local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 	local from = Outfit.muzzle(o.player) or world(o.x, o.y + 2.5, o.z) + o.aim * 2
 	local to = chest(target)
 	local power = if o.mine then Heat.power() else 0
 	local color = if o.mine then Heat.warm(gun.color, 0.75) else gun.color
-	Vfx.muzzle(from, o.aim, color, power)
+	GunFx.muzzle(gun.id, from, o.aim, color, power, o.own)
 	Outfit.recoil(o.player, math.min(gun.damage / 14, 1.6))
 	Bus.fire("Shot", { gun = gun.id, position = from, mine = o.mine })
 	if gun.kind == "chain" then
+		gunHit(o, to, o.aim, target)
 		local seen: { [Entry]: boolean } = {}
 		local at, e = from, target
 		for _ = 1, gun.count do
-			Vfx.lightning(at, chest(e), color)
+			Vfx.lightning(at, chest(e), color, not o.own)
+			GunFx.impact(gun.id, chest(e), o.aim, color, o.own)
 			hit(o, gun.source, e)
 			seen[e] = true
 			at = chest(e)
@@ -343,7 +437,8 @@ local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 		local d = to - from
 		local dir = d.Unit
 		local reach = math.min(d.Magnitude + 6, gun.range)
-		Vfx.beam(from, from + dir * reach, color, 1.3 * (1 + power * 0.08))
+		GunFx.beam(from, from + dir * reach, color, 1.3 * (1 + power * 0.08) * o.stats.shotSize, o.own)
+		gunHit(o, to, o.aim, target)
 		local left = gun.pierce + 1
 		for _, e in MonsterView.list do
 			if left > 0 and not e.deadAt then
@@ -351,6 +446,7 @@ local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 				local along = rel:Dot(dir)
 				if along > 0 and along < reach and (rel - dir * along).Magnitude < e.radius + gun.radius then
 					hit(o, gun.source, e)
+					GunFx.impact(gun.id, chest(e), dir, color, o.own)
 					left -= 1
 				end
 			end
@@ -363,9 +459,13 @@ local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 			if gun.kind == "rocket" then
 				range = math.min(range, dir.Magnitude + 2)
 			end
-			shoot(o, gun.source, from, from + dir, gun.speed, range, gun.pierce, gun.radius * o.stats.area, gun.color, gun.bullet)
+			shoot(o, gun.id, gun.source, from, from + dir, gun.speed, range, gun.pierce, gun.radius * o.stats.area, gun.color, {
+				size = o.stats.shotSize,
+				main = true,
+			})
 		end
 	end
+	fireExtra(o, gun, from, target, color)
 end
 
 -- ABILITIES -------------------------------------------------------------------------------------------------------
@@ -399,8 +499,10 @@ function use.OrbitSaw(o, a, level, evolved)
 		local spin = clock * (if ring == 2 then -2.4 else 3.4) + i / count * math.pi * 2
 		local x, z = o.x + math.cos(spin) * r, o.z + math.sin(spin) * r
 		saw.CFrame = CFrame.new(world(x, o.y + 1.6, z)) * CFrame.Angles(0, clock * 16, 0)
+		AbilityFx.hold(saw, "Saw", o.own, level, evolved, world(x, o.y + 1.6, z), 0, saw, ring)
 		area(o, a.source, x, o.y + 1, z, 2.2, 0.3)
 	end
+	AbilityFx.hold(o.saws, "OrbitSaw", o.own, level, evolved, world(o.x, o.y, o.z), a.radius[level] * o.stats.area, nil, 1)
 end
 
 function use.Turret(o, a, level, evolved)
@@ -413,14 +515,16 @@ function use.Turret(o, a, level, evolved)
 		local ends = clock + a.duration[level] * o.stats.duration
 		local rate = 3.2 * o.stats.fireRate * (if evolved then 2 else 1)
 		local floor = if o.y > 5 then o.y else 0
-		add(o, "ArmTurret", { at = 0, yaw = 0, born = clock }, function(t)
+		local show = { id = "Turret", level = level, evolved = evolved, at = world(x, floor, z), scale = 0.92 + 0.06 * level }
+		add(o, "ArmTurret", { at = 0, yaw = 0, born = clock }, show, function(t)
 			local e = MonsterView.nearest(x, floor, z, a.radius[level])
 			if e then
 				t.data.yaw = math.atan2(x - e.x, z - e.z)
 				if clock >= t.data.at then
 					t.data.at = clock + 1 / rate
 					local from = world(x, floor + 2.6, z)
-					shoot(o, a.source, from, chest(e), 130, a.radius[level] + 6, 0, 0, a.color, Vector3.new(0.6, 0.6, 1.8))
+					shoot(o, a.id, a.source, from, chest(e), 130, a.radius[level] + 6, 0, 0, a.color)
+					GunFx.muzzle(a.id, from, towards(o, x, z, e), a.color, 0, o.own)
 				end
 			end
 			local grow = math.min((clock - t.data.born) * 5, 1)
@@ -434,16 +538,26 @@ function use.Rockets(o, a, level, evolved)
 	if not ready(o, a.id, a.cooldown[level] / o.stats.fireRate) then
 		return
 	end
-	for i = 1, a.count[level] * (if evolved then 2 else 1) do
+	local count = a.count[level] * (if evolved then 2 else 1)
+	for i = 1, count do
 		local e = if i % 2 == 1 then crowd(o, 50) else MonsterView.random(o.x, o.z, 50)
 		if e then
 			local x, y, z = e.x, if e.y > 3 then e.y else 1, e.z -- monsters up on a platform or a pile are hit up there
 			local lands = clock + 0.55 + i * 0.12
 			local radius = a.radius[level] * o.stats.area
-			add(o, "ArmStrikeRocket", nil, function(t)
+			local show = {
+				id = a.id,
+				level = level,
+				evolved = evolved,
+				at = world(x, y, z),
+				radius = radius,
+				seconds = lands - clock,
+				scale = 0.8 + 0.08 * level,
+			}
+			add(o, "ArmStrikeRocket", nil, show, function(t)
 				local left = lands - clock
 				if left <= 0 then
-					blast(o, a.source, x, y, z, radius, a.color)
+					blast(o, a.id, a.source, x, y, z, radius, a.color, level, level == #a.count and i == count)
 					return true
 				end
 				place(t, CFrame.new(world(x + left * 10, y + left * 85, z)) * CFrame.Angles(0, clock * 6, 0))
@@ -463,13 +577,21 @@ function use.SpikeTrap(o, a, level, evolved)
 		local ends = clock + a.duration[level] * o.stats.duration
 		local born = clock
 		local radius = a.radius[level] * o.stats.area
-		add(o, "ArmSpikeTrap", nil, function(t)
+		local show = {
+			id = a.id,
+			level = level,
+			evolved = evolved,
+			at = world(x, 0, z),
+			radius = radius,
+			scale = math.clamp(radius * 0.19, 0.95, 1.5), -- the mat under it shows how far it hurts
+		}
+		add(o, "ArmSpikeTrap", nil, show, function(t)
 			local grow = math.min((clock - born) * 6, 1)
-			place(t, CFrame.new(world(x, (grow - 1) * 2.5, z)))
+			place(t, CFrame.new(world(x, (grow - 1) * 2.5 + AbilityFx.jab(clock - born), z)))
 			area(o, a.source, x, 0.5, z, radius, 0.5)
 			if clock >= ends then
 				if evolved then
-					blast(o, a.source, x, 1, z, radius * 1.7, a.color)
+					blast(o, a.id, a.source, x, 1, z, radius * 1.7, a.color, level)
 				end
 				return true
 			end
@@ -488,7 +610,17 @@ function use.Boomerang(o, a, level, evolved)
 		local born = clock
 		local life = a.duration[level]
 		local x0, y0, z0 = o.x, o.y, o.z
-		add(o, "ArmBoomerang", nil, function(t)
+		local radius = a.radius[level] * o.stats.area
+		local show = {
+			id = a.id,
+			level = level,
+			evolved = evolved,
+			at = world(x0, y0, z0),
+			radius = radius,
+			index = i,
+			scale = 0.85 + 0.1 * level,
+		}
+		add(o, "ArmBoomerang", nil, show, function(t)
 			local k = (clock - born) / life
 			local out = math.sin(math.min(k, 1) * math.pi) * 34
 			-- flies out in a curve and returns to wherever you are by then
@@ -498,6 +630,9 @@ function use.Boomerang(o, a, level, evolved)
 			local z = bz + dir.Z * out + dir.X * side
 			local y = y0 + (o.y - y0) * k + 2
 			place(t, CFrame.new(world(x, y, z)) * CFrame.Angles(0, clock * 22, 0))
+			if t.look then
+				AbilityFx.follow(t.look, world(x, y - 2, z))
+			end
 			area(o, a.source, x, y, z, a.radius[level] * o.stats.area, 0.35)
 			return k >= 1
 		end)
@@ -516,7 +651,8 @@ function use.GooGrenade(o, a, level, evolved)
 			local born = clock
 			local radius = a.radius[level] * o.stats.area * (if evolved then 1.5 else 1)
 			local seconds = a.duration[level] * o.stats.duration
-			add(o, "ArmGooGrenade", nil, function(t)
+			local show = { id = a.id, level = level, evolved = evolved, at = world(x0, y0, z0), scale = 0.85 + 0.1 * level }
+			add(o, "ArmGooGrenade", nil, show, function(t)
 				local k = (clock - born) / 0.6
 				if k < 1 then
 					place(
@@ -526,9 +662,9 @@ function use.GooGrenade(o, a, level, evolved)
 					)
 					return false
 				end
-				Vfx.puddle(world(x1, y1 + 0.3, z1), radius, a.color, seconds)
 				local ends = clock + seconds
-				add(o, nil, nil, function()
+				local puddle = { id = "GooPuddle", level = level, evolved = evolved, at = world(x1, y1 + 0.3, z1), radius = radius, seconds = seconds }
+				add(o, nil, nil, puddle, function()
 					area(o, a.source, x1, y1, z1, radius, 0.4)
 					return clock >= ends
 				end)
@@ -552,8 +688,10 @@ function use.Drone(o, a, level, evolved)
 		local y = o.y + 7 + math.sin(clock * 3 + i) * 0.6
 		local e = MonsterView.nearest(x, y, z, a.radius[level])
 		d:PivotTo(CFrame.new(world(x, y, z)) * CFrame.Angles(0, if e then math.atan2(x - e.x, z - e.z) else -spin, 0))
+		AbilityFx.hold(d, "Drone", o.own, level, evolved, world(x, y, z), 0, d, i)
 		if fire and e then
-			shoot(o, a.source, world(x, y, z), chest(e), 150, a.radius[level] + 8, 0, 0, a.color, Vector3.new(0.5, 0.5, 1.6))
+			shoot(o, a.id, a.source, world(x, y, z), chest(e), 150, a.radius[level] + 8, 0, 0, a.color)
+			GunFx.muzzle(a.id, world(x, y, z), towards(o, x, z, e), a.color, 0, o.own)
 		end
 	end
 end
@@ -566,13 +704,14 @@ function use.Totem(o, a, level, evolved)
 		o.totem = m
 		o.totemX, o.totemZ = o.x + 3, o.z + 3
 		m:PivotTo(CFrame.new(world(o.totemX, 0, o.totemZ)))
-		Vfx.ring(world(o.totemX, 0.4, o.totemZ), 8, a.color, 0.4)
+		AbilityFx.planted(world(o.totemX, 0, o.totemZ), level, o.own)
 	end
+	AbilityFx.hold(o.timers, "Totem", o.own, level, evolved, world(o.totemX, 0, o.totemZ), 0, nil, 1)
 	if ready(o, a.id, a.cooldown[level] / o.stats.fireRate) then
 		for _ = 1, a.count[level] do
 			local e = MonsterView.random(o.totemX, o.totemZ, range)
 			if e then
-				Vfx.lightning(world(o.totemX, 6.5, o.totemZ), chest(e), a.color)
+				AbilityFx.strike(world(o.totemX, 6.5, o.totemZ), chest(e), level, evolved, o.own)
 				hit(o, a.source, e)
 				if evolved then
 					area(o, a.source, e.x, e.y, e.z, 7)
@@ -592,14 +731,23 @@ function use.FrostOrb(o, a, level, evolved)
 		local life = a.duration[level] * o.stats.duration
 		local x0, z0 = o.x, o.z
 		local radius = a.radius[level] * o.stats.area
-		add(o, "ArmFrostOrb", nil, function(t)
+		local scale = 0.85 + 0.08 * level
+		local show = { id = a.id, level = level, evolved = evolved, at = world(x0, 0.6, z0), radius = radius, scale = scale }
+		add(o, "ArmFrostOrb", nil, show, function(t)
 			local far = (clock - born) * 19
 			local x, z = x0 + dir.X * far, z0 + dir.Z * far
-			place(t, CFrame.new(world(x, 0.6, z)) * CFrame.Angles(0, math.atan2(-dir.X, -dir.Z), 0))
+			local seat = CFrame.new(world(x, 0.6, z)) * CFrame.Angles(0, math.atan2(-dir.X, -dir.Z), 0)
+			place(t, seat)
+			local ball = (t.part :: any):FindFirstChild("Body")
+			if ball then -- it rolls, only the trail under it does not
+				ball.CFrame = seat * CFrame.new(0, 2 * scale, 0) * CFrame.Angles(-far / (2 * scale), 0, 0)
+			end
+			if t.look then
+				AbilityFx.follow(t.look, seat.Position)
+			end
 			area(o, a.source, x, 0, z, radius, 0.35)
 			if clock - born >= life then
 				if evolved then
-					Vfx.iceBurst(world(x, 1, z), radius * 2)
 					area(o, a.source, x, 0, z, radius * 2)
 				end
 				return true
@@ -622,12 +770,21 @@ function use.BlackHole(o, a, level, evolved)
 			if o.mine then
 				Remotes.event("RunAction"):FireServer("Hole", { x = x, z = z })
 			end
-			add(o, "ArmBlackHole", nil, function(t)
+			local show = {
+				id = a.id,
+				level = level,
+				evolved = evolved,
+				at = world(x, 0, z),
+				radius = radius,
+				seconds = ends - clock,
+				scale = 0.9 + 0.12 * level,
+			}
+			add(o, "ArmBlackHole", nil, show, function(t)
 				place(t, CFrame.new(world(x, 1.5, z)) * CFrame.Angles(0, clock * -9, 0))
 				area(o, a.source, x, 0, z, radius * 0.55, 0.25)
 				if clock >= ends then
 					if evolved then
-						blast(o, a.source, x, 1, z, radius * 1.2, a.color)
+						blast(o, a.id, a.source, x, 1, z, radius * 1.2, a.color, level)
 					end
 					return true
 				end
@@ -640,7 +797,14 @@ end
 local function stepThings(dt: number)
 	for i = #things, 1, -1 do
 		local t = things[i]
-		if t.step(t, dt) then
+		local done = t.step(t, dt)
+		if t.look and not done then
+			AbilityFx.follow(t.look, t.look.at)
+		end
+		if done then
+			if t.look then
+				AbilityFx.finish(t.look)
+			end
 			if t.part and t.model then
 				giveModel(t.model, t.part)
 			end
@@ -661,11 +825,17 @@ function Arsenal.start(at: Vector3, combo: () -> number)
 	f.Name = "Arsenal"
 	f.Parent = workspace
 	folder = f
+	GunFx.start(f)
 end
 
 function Arsenal.clear()
+	for _, t in things do
+		if t.look then
+			AbilityFx.finish(t.look, true)
+		end
+	end
+	AbilityFx.clear()
 	table.clear(shots)
-	table.clear(shotPool)
 	table.clear(things)
 	table.clear(modelPool)
 	table.clear(report)
@@ -676,10 +846,13 @@ function Arsenal.clear()
 	end
 end
 
-function Arsenal.addOwner(player: Player, loadout: Stats.Loadout, cards: Stats.Cards): Owner
+-- preview: a second set of weapons on the same player, only to be looked at (client/FxPreview). Its hits are not real
+function Arsenal.addOwner(player: Player, loadout: Stats.Loadout, cards: Stats.Cards, preview: boolean?): Owner
 	local o: Owner = {
 		player = player,
-		mine = player == Players.LocalPlayer,
+		mine = player == Players.LocalPlayer and not preview,
+		own = player == Players.LocalPlayer,
+		preview = preview == true,
 		loadout = loadout,
 		cards = cards,
 		stats = Stats.compute(loadout, cards),
@@ -702,9 +875,36 @@ function Arsenal.addOwner(player: Player, loadout: Stats.Loadout, cards: Stats.C
 	return o
 end
 
+-- takes a preview away again. What it threw stays until it is over
+function Arsenal.dropOwner(o: Owner)
+	local i = table.find(Arsenal.owners, o)
+	if not i then
+		return
+	end
+	table.remove(Arsenal.owners, i)
+	for _, saw in o.saws do
+		AbilityFx.release(saw)
+		saw:Destroy()
+	end
+	for _, drone in o.drones do
+		AbilityFx.release(drone)
+		drone:Destroy()
+	end
+	AbilityFx.release(o.saws)
+	AbilityFx.release(o.timers)
+	if o.totem then
+		o.totem:Destroy()
+	end
+end
+
+-- whether this folder is still the one in use
+function Arsenal.uses(): Folder?
+	return folder
+end
+
 function Arsenal.setCards(userId: number, cards: Stats.Cards)
 	for _, o in Arsenal.owners do
-		if o.player.UserId == userId then
+		if o.player.UserId == userId and not o.preview then
 			o.cards = cards
 			o.stats = Stats.compute(o.loadout, cards)
 		end
@@ -719,16 +919,17 @@ end
 
 function Arsenal.step(now: number, dt: number)
 	clock = now
+	AbilityFx.tick(now)
 	for _, o in Arsenal.owners do
 		local character = o.player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not root or o.player:GetAttribute("Down") or not o.player:GetAttribute("RunId") then
+		if not root or o.player:GetAttribute("Down") or not (o.preview or o.player:GetAttribute("RunId")) then
 			o.target = nil
 			continue
 		end
 		local p = root.Position - origin
 		o.x, o.y, o.z = p.X, math.max(p.Y - 3, 0), p.Z
-		local gun = Weapons.gunById[o.loadout.gun]
+		local gun = o.stats.gun
 		local target = MonsterView.nearest(o.x, o.y, o.z, gun.range)
 		o.target = target
 		if target then

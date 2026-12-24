@@ -34,7 +34,9 @@ export type Profile = {
 	burst: string,
 	boosts: { [string]: number },
 	levels: { [string]: number },
+	saves: { [string]: Save }, -- planet -> where to go on
 	unlocked: number,
+	fuel: number, -- seconds of runs saved up for the next planet, see shared/Planets
 	index: { [string]: number },
 	indexClaimed: { [string]: number },
 	stats: { kills: number, runs: number, wins: number, best: number, bosses: number },
@@ -52,6 +54,8 @@ export type Profile = {
 	tutorial: number,
 	funnel: { [string]: boolean },
 }
+-- a planet that was left halfway: the sector to go on with, and what the hero had by then
+export type Save = { sector: number, level: number, xp: number, cards: { [string]: number } }
 type Session = { id: string, profile: Profile, blocked: string?, nextSave: number, closing: boolean }
 type Listener = (Player, Profile) -> ()
 
@@ -90,7 +94,9 @@ local function newProfile(): Profile
 		burst = "",
 		boosts = {},
 		levels = {},
+		saves = {},
 		unlocked = 1,
+		fuel = 0,
 		index = {},
 		indexClaimed = {},
 		stats = { kills = 0, runs = 0, wins = 0, best = 0, bosses = 0 },

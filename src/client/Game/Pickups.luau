@@ -9,12 +9,14 @@ local Models = require(Shared.Models)
 local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
 local Bus = require(script.Parent.Parent.Bus)
+local Sight = require(script.Parent.Sight)
 
 type Gem = { id: number, kind: number, part: BasePart, x: number, y: number, z: number, vy: number, speed: number, flying: boolean, turn: number }
 
 local Pickups = {}
 local MAX = 220
 local AWAY = CFrame.new(0, -5000, 0)
+local SPARE = 4 -- studs around the picture where gems still turn
 
 local gems: { Gem } = {}
 local pools: { { BasePart } } = {}
@@ -23,6 +25,7 @@ local origin = Vector3.zero
 local collected: { number } = {}
 local sendAt = 0
 local parts: { BasePart } = {}
+local beat = 0 -- gems that only turn take turns: half of them each frame
 local frames: { CFrame } = {}
 
 function Pickups.start(at: Vector3)
@@ -83,6 +86,7 @@ end
 function Pickups.step(dt: number, player: Vector3, magnet: number)
 	table.clear(parts)
 	table.clear(frames)
+	beat = 1 - beat
 	local px, py, pz = player.X - origin.X, player.Y - origin.Y, player.Z - origin.Z
 	local reach = magnet * magnet
 	for i = #gems, 1, -1 do
@@ -118,6 +122,9 @@ function Pickups.step(dt: number, player: Vector3, magnet: number)
 				g.speed = -25 -- a little hop away before it zips in
 			end
 			g.turn += dt * 2.5
+			if g.vy == 0 and not g.flying and (g.id % 2 == beat or not Sight.sees(origin.X + g.x, origin.Y + g.y, origin.Z + g.z, SPARE)) then
+				continue -- it lies where it is, nobody sees it turn
+			end
 		end
 		table.insert(parts, g.part)
 		table.insert(frames, CFrame.new(origin.X + g.x, origin.Y + g.y, origin.Z + g.z) * CFrame.Angles(0, g.turn, 0.25))

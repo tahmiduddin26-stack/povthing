@@ -1,5 +1,6 @@
 """Checks every arena layout outside of Roblox and draws a map of each.
-py -3 tools/check_layouts.py [seeds]   -> report on screen, maps in assets/blender/out/layouts/
+py -3 tools/check_layouts.py [seeds] [first planet] [last planet] [sector]   -> report on screen, maps in assets/blender/out/layouts/
+All planets take minutes: run a few parts (1 5, 6 10, ...) at the same time. A part does not touch _sheet.png, the picture of all of them.
 Runs the real src/shared modules with the luau command line (rokit) and small stand-ins for Random, Vector3 and Color3."""
 import json, math, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont
@@ -8,6 +9,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHARED = os.path.join(ROOT, "src", "shared")
 OUT = os.path.join(ROOT, "assets", "blender", "out", "layouts")
 SEEDS = int(sys.argv[1]) if len(sys.argv) > 1 else 12
+FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+LAST = int(sys.argv[3]) if len(sys.argv) > 3 else 999
+AREA = int(sys.argv[4]) if len(sys.argv) > 4 else 1  # sector: 2, 3 and 4 play in other parts of the planet. 2 covers all their shapes
 
 RUNNER = r'''
 local SOURCES = {}
@@ -30,7 +34,23 @@ for path, source in SOURCES do
 	at.path = path
 end
 local env = setmetatable({}, { __index = getfenv() })
-env.Vector3 = { new = function(x, y, z) return { X = x or 0, Y = y or 0, Z = z or 0 } end }
+local V = {}
+local function vec(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V) end
+V.__add = function(a, b) return vec(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end
+V.__sub = function(a, b) return vec(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
+V.__unm = function(a) return vec(-a.X, -a.Y, -a.Z) end
+V.__mul = function(a, b)
+	if type(a) == "number" then a, b = b, a end
+	return if type(b) == "number" then vec(a.X * b, a.Y * b, a.Z * b) else vec(a.X * b.X, a.Y * b.Y, a.Z * b.Z)
+end
+V.__div = function(a, b) return vec(a.X / b, a.Y / b, a.Z / b) end
+V.__index = function(v, k)
+	if k == "Magnitude" then return math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z) end
+	if k == "Unit" then return v / math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z) end
+	if k == "Dot" then return function(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end end
+	return nil
+end
+env.Vector3 = { new = vec }
 env.Color3 = { fromHex = function(h) return h end, fromRGB = function() return 0 end }
 local Rng = {}
 Rng.__index = Rng
@@ -54,10 +74,40 @@ end
 local Arena = env.require(shared.kids.Arena)
 local Builder = env.require(shared.kids.Layouts.kids.Builder)
 local Recipes = env.require(shared.kids.Layouts.kids.Recipes)
+local Swings = env.require(shared.kids.Swings)
+-- swings on every anchor from eight sides with every sort of stick and lets the real physics run: how far from its anchor and how deep it gets
+local function trySwings(l)
+	for _, a in l.anchors do
+		if a.kind == "Swing" then
+			local widest, lowest, fastest, slowest = 0, 0, 0, 999
+			for turn = 0, 7 do
+				local angle = turn * math.pi / 4
+				local way = vec(math.cos(angle), 0, math.sin(angle))
+				for _, stick in { vec(), way, -way, vec(-way.Z, 0, way.X) } do
+					for _, rate in { 60, 30 } do
+						local offset = way * -a.rope * 0.75 - vec(0, a.rope * 0.6, 0)
+						local v = Swings.start(vec(), offset, way)
+						local top = 0
+						for i = 1, rate * 5 do
+							local command
+							v, command = Swings.step(v, offset, a.rope, stick, 1 / rate, 165)
+							offset += command * (1 / rate)
+							widest = math.max(widest, offset.Magnitude)
+							lowest = math.max(lowest, -offset.Y)
+							if i > rate * 3 then top = math.max(top, v.Magnitude) end
+						end
+						fastest, slowest = math.max(fastest, top), math.min(slowest, top)
+					end
+				end
+			end
+			print(`W {a.id} {widest - a.rope} {lowest} {fastest} {slowest}`)
+		end
+	end
+end
 local function dump(l)
 	local out = {}
 	for _, p in l.platforms do
-		table.insert(out, `P {p.id} {p.kind} {p.x} {p.z} {p.top} {p.half} {p.halfZ} {p.travel} {p.alongX} {p.phase} {p.angle} {p.hold}`)
+		table.insert(out, `P {p.id} {p.kind} {p.x} {p.z} {p.top} {p.half} {p.halfZ} {p.travel} {p.alongX} {p.phase} {p.angle} {p.hold} {p.bottom or 0}`)
 	end
 	for _, f in l.features do
 		table.insert(out, `F {f.id} {f.kind} {f.a.X} {f.a.Y} {f.a.Z} {f.b.X} {f.b.Y} {f.b.Z} {f.half} {f.height} {f.bare == true}`)
@@ -65,12 +115,16 @@ local function dump(l)
 	for _, b in l.scenery do
 		table.insert(out, `S {b.x} {b.z} {b.bottom} {b.top} {b.half} {b.halfZ}`)
 	end
+	for _, a in l.anchors do
+		table.insert(out, `H {a.id} {a.kind} {a.x} {a.y} {a.z} {a.rope}`)
+	end
 	if l.landmark then
 		table.insert(out, `L {l.landmark.x} {l.landmark.z} {l.landmark.turn}`)
 	end
 	return table.concat(out, "\n")
 end
 for planet, recipe in Recipes do
+	if planet < FIRST or planet > LAST then continue end
 	for seed = 1, SEEDS do
 		print(`A {planet} {recipe.id} {seed} {recipe.accent} {recipe.shape}`)
 		Builder.report = function(what) print("R " .. what) end
@@ -79,6 +133,7 @@ for planet, recipe in Recipes do
 		print(`T {(os.clock() - t) * 1000}`)
 		Builder.report = nil
 		print(one)
+		if seed == 1 then trySwings(Arena.make(seed * 7919, planet)) end
 		if dump(Arena.make(seed * 7919, planet)) ~= one then print("R NOT THE SAME TWICE") end
 	end
 end
@@ -90,10 +145,10 @@ def bundle():
     for folder, _, files in os.walk(SHARED):
         for f in files:
             rel = os.path.relpath(os.path.join(folder, f), SHARED).replace("\\", "/")[:-5]
-            if f.endswith(".luau") and (rel in ("Arena", "GameConfig") or rel.split("/")[0] in ("Layouts", "Landmarks")):
+            if f.endswith(".luau") and (rel in ("Arena", "GameConfig", "Swings") or rel.split("/")[0] in ("Layouts", "Landmarks")):
                 text = open(os.path.join(folder, f), encoding="utf8").read()
                 parts.append(f'SOURCES["{rel}"] = [====[\n{text}]====]')
-    return RUNNER.replace("--SOURCES--", "\n".join(parts)).replace("SEEDS do", f"{SEEDS} do")
+    return RUNNER.replace("--SOURCES--", "\n".join(parts)).replace("SEEDS do", f"{SEEDS} do").replace("7919, planet)", f"7919, planet, {AREA})").replace("< FIRST or planet > LAST then", f"< {FIRST} or planet > {LAST} then")
 
 
 def run():
@@ -109,10 +164,10 @@ def run():
         if not w:
             continue
         if w[0] == "A":
-            arenas.append(dict(planet=int(w[1]), id=w[2], seed=int(w[3]), accent=w[4], shape=" ".join(w[5:]), P=[], F=[], S=[], L=None, R=[], ms=0))
+            arenas.append(dict(planet=int(w[1]), id=w[2], seed=int(w[3]), accent=w[4], shape=" ".join(w[5:]), P=[], F=[], S=[], L=None, H=[], W=[], R=[], ms=0))
         elif w[0] == "P":
             k = ("x", "z", "top", "half", "halfZ", "travel")
-            p = dict(id=int(w[1]), kind=w[2], alongX=w[9] == "true", phase=float(w[10]), angle=float(w[11]), hold=float(w[12]))
+            p = dict(id=int(w[1]), kind=w[2], alongX=w[9] == "true", phase=float(w[10]), angle=float(w[11]), hold=float(w[12]), bottom=float(w[13]))
             p.update(zip(k, map(float, w[3:9])))
             arenas[-1]["P"].append(p)
         elif w[0] == "F":
@@ -122,6 +177,10 @@ def run():
             arenas[-1]["S"].append(list(map(float, w[1:])))
         elif w[0] == "L":
             arenas[-1]["L"] = list(map(float, w[1:]))
+        elif w[0] == "H":
+            arenas[-1]["H"].append(dict(id=int(w[1]), kind=w[2], x=float(w[3]), y=float(w[4]), z=float(w[5]), rope=float(w[6])))
+        elif w[0] == "W":
+            arenas[-1]["W"].append(list(map(float, w[1:])))
         elif w[0] == "T":
             arenas[-1]["ms"] = float(w[1])
         elif w[0] == "R":
@@ -132,7 +191,7 @@ def run():
 # ground plans ------------------------------------------------------------------------------------------------------
 def poly_of_platform(p):
     hx, hz = p["half"], p["halfZ"]
-    if p["kind"] == "Mover":
+    if p["kind"] in ("Mover", "Wheel", "Metronome"):
         hx, hz = (hx + p["travel"], hz) if p["alongX"] else (hx, hz + p["travel"])
     x, z = p["x"], p["z"]
     return [(x - hx, z - hz), (x + hx, z - hz), (x + hx, z + hz), (x - hx, z + hz)]
@@ -163,12 +222,12 @@ def gap(p, q):
 def solid_polys(a):
     out = []
     for p in a["P"]:
-        if p["kind"] != "Orbit":
+        if p["kind"] not in ("Orbit", "Wheel", "Metronome"):
             out.append((f'{p["kind"]}{p["id"]}', p["kind"], poly_of_platform(p), p["id"]))
     for f in a["F"]:
         if f["kind"] in ("Wall", "Net", "Ramp") and not f["bare"]:
             out.append((f'{f["kind"]}{f["id"]}', f["kind"], poly_of_strip(f["a"], f["b"], f["half"]), None))
-        elif f["kind"] == "Fan":
+        elif f["kind"] in ("Fan", "Geyser"):
             x, _, z = f["a"]
             h = f["half"]
             out.append((f'Fan{f["id"]}', "Fan", [(x - h, z - h), (x + h, z - h), (x + h, z + h), (x - h, z + h)], None))
@@ -212,6 +271,104 @@ def air(rise, double=True):
 
 
 STEP = 3
+
+
+# hook anchors: checked apart from the code that hangs them, by sampling the places a swinging body can be -------------
+def boxes(a):
+    """every solid thing as (x, z, hx, hz, turn, bottom, top), platforms that travel at several places of their way"""
+    out = []
+    for p in a["P"]:
+        top = 5 if p["kind"] == "Cannon" else p["top"] + (p["travel"] if p["kind"] == "Lift" else p["travel"] * 2 if p["kind"] == "Wheel" else 0)
+        spots = [(p["x"], p["z"])]
+        if p["kind"] == "Orbit":
+            spots = [(p["x"] + math.cos(i * math.pi / 8) * p["travel"], p["z"] + math.sin(i * math.pi / 8) * p["travel"]) for i in range(16)]
+        elif p["kind"] in ("Mover", "Wheel", "Metronome"):
+            spots = [(p["x"] + (i * p["travel"] / 2 if p["alongX"] else 0), p["z"] + (0 if p["alongX"] else i * p["travel"] / 2)) for i in range(-2, 3)]
+        out += [(x, z, p["half"], p["halfZ"], 0, 0, top) for x, z in spots]
+    for x, z, bottom, top, hx, hz in a["S"]:
+        out.append((x, z, hx, hz, 0, bottom, top))
+    for f in a["F"]:
+        if f["kind"] in ("Wall", "Net", "Ramp"):
+            (ax, ay, az), (bx, _, bz) = f["a"], f["b"]
+            out.append(((ax + bx) / 2, (az + bz) / 2, math.hypot(bx - ax, bz - az) / 2, f["half"], math.atan2(bz - az, bx - ax), 0, ay + f["height"]))
+    return out
+
+
+def ray_free(p, q, solid):
+    for x, z, hx, hz, turn, low, top in solid:
+        c, s = math.cos(turn), math.sin(turn)
+        a, b = [((v[0] - x) * c + (v[2] - z) * s, v[1], -(v[0] - x) * s + (v[2] - z) * c) for v in (p, q)]
+        t0, t1 = 0, 1
+        for u, v, lo, hi in ((a[0], b[0], -hx, hx), (a[1], b[1], low, top), (a[2], b[2], -hz, hz)):
+            d = v - u
+            if abs(d) < 1e-9:
+                if u <= lo or u >= hi:
+                    t0 = 2
+                continue
+            m, n = sorted(((lo - u) / d, (hi - u) / d))
+            t0, t1 = max(t0, m), min(t1, n)
+        if t0 < t1:
+            return False
+    return True
+
+
+REACH = 48  # Swings.Range
+
+
+def check_anchors(a):
+    bad, solid, H = [], boxes(a), a["H"]
+    if len(H) < 7 or not any(h["kind"] == "Launch" for h in H):
+        bad.append(f"only {len(H)} anchors")
+    for h in H:
+        name = f'{h["kind"]}{h["id"]}'
+        near = [o for o in solid if math.hypot(o[0] - h["x"], o[1] - h["z"]) < h["rope"] + 4 + math.hypot(o[2], o[3])]
+        hits = set()
+        for i in range(24):  # the body: feet 3 under its middle, 1.5 wide, everywhere on ropes of several lengths
+            for k in range(-8, 5):
+                for part in (1, 0.75, 0.5):
+                    e, w, r = k * math.pi / 16, i * math.pi / 12, h["rope"] * part
+                    x, y, z = h["x"] + math.cos(w) * math.cos(e) * r, h["y"] + math.sin(e) * r, h["z"] + math.sin(w) * math.cos(e) * r
+                    if y - 3 < 1.9:
+                        hits.add("the floor")
+                    if max(abs(x), abs(z)) + 1.5 > 122:
+                        hits.add("the wall")
+                    for ox, oz, hx, hz, turn, low, top in near:
+                        c, s = math.cos(turn), math.sin(turn)
+                        u, v = abs((x - ox) * c + (z - oz) * s) - hx, abs(-(x - ox) * s + (z - oz) * c) - hz
+                        if y - 3 < top and y + 2 > low and math.hypot(max(u, 0), max(v, 0)) < 1.5:
+                            hits.add(f"something {top:.0f} high at {ox:.0f},{oz:.0f}")
+        bad += [f"{name} swings into {what}" for what in hits]
+        here = (h["x"], h["y"], h["z"])
+        spots = [(p["x"], p["top"] + 3.5, p["z"]) for p in a["P"] if p["kind"] not in ("Orbit", "Mover", "Cannon", "Wheel", "Metronome")]
+        ground = [(x, 3.5, z) for x in range(-114, 115, 6) for z in range(-114, 115, 6) if math.dist((x, 3.5, z), here) < REACH - 1]
+        ground = [g for g in ground if not any(math.hypot(g[0] - o[0], g[2] - o[1]) < math.hypot(o[2], o[3]) + 1 for o in solid)]
+
+        def seen(places):
+            return sum(1 for s in places if math.dist(s, here) < REACH - 1 and ray_free(s, here, solid))
+
+        h["roofs"], h["ground"] = seen(spots), seen(ground)
+        if h["ground"] < 5:
+            bad.append(f'{name} is only seen from {h["ground"]} places on the floor')
+        links = [o for o in H if o is not h and math.hypot(o["x"] - h["x"], o["z"] - h["z"]) < 50 and ray_free(here, (o["x"], o["y"], o["z"]), solid)]
+        h["links"] = len(links)
+        if not links:
+            bad.append(f"{name} leads nowhere")
+    if H:
+        seen_, todo = {1}, [H[0]]
+        while todo:
+            h = todo.pop()
+            for o in H:
+                if o["id"] not in seen_ and math.hypot(o["x"] - h["x"], o["z"] - h["z"]) < 50:
+                    seen_.add(o["id"])
+                    todo.append(o)
+        if len(seen_) < len(H):
+            bad.append("the anchors do not hang together")
+        if not any(math.dist((0, 3.5, 26), (h["x"], h["y"], h["z"])) < REACH + 6 for h in H):
+            bad.append("no anchor near the start")
+    for i, wide, low, fast, slow in a["W"]:
+        if wide > 1 or fast > 79 or slow < 30:
+            bad.append(f"swing {i:.0f}: {wide:.1f} over its rope, speed {slow:.0f} to {fast:.0f}")
+    return bad
 
 
 def check(a):
@@ -280,11 +437,11 @@ def check(a):
                 hop[p["id"]].add(q["id"])
                 continue
             up = 33 if p["kind"] == "Bouncer" else None
-            moving = [t["travel"] if t["kind"] in ("Mover", "Orbit") else 0 for t in (p, q)]
+            moving = [t["travel"] if t["kind"] in ("Mover", "Orbit", "Wheel", "Metronome") else 0 for t in (p, q)]
             dx = abs(p["x"] - q["x"]) - p["half"] - q["half"] - (moving[0] if p["alongX"] or p["kind"] == "Orbit" else 0) - (moving[1] if q["alongX"] or q["kind"] == "Orbit" else 0)
             dz = abs(p["z"] - q["z"]) - p["halfZ"] - q["halfZ"] - (moving[0] if not p["alongX"] or p["kind"] == "Orbit" else 0) - (moving[1] if not q["alongX"] or q["kind"] == "Orbit" else 0)
             d = math.hypot(max(dx, 0), max(dz, 0))
-            ptop = p["top"] + (p["travel"] if p["kind"] == "Lift" else 0)
+            ptop = p["top"] + (p["travel"] if p["kind"] == "Lift" else p["travel"] * 2 if p["kind"] == "Wheel" else 0)
             if p["kind"] == "Cannon":
                 ptop = 5
             t = air(q["top"] - ptop) if not up else (1.6 if q["top"] < 30 else 0)
@@ -295,14 +452,17 @@ def check(a):
         near = [(max(abs(p["x"] - v[0]) - p["half"], abs(p["z"] - v[2]) - p["halfZ"]), p["id"]) for p in P if abs(p["top"] - y) < 1.5]
         return min(near)[1] if near and min(near)[0] < 8 else None
     for f in a["F"]:
-        if f["kind"] in ("Zip", "Rail", "Ring"):
-            up, down = {"Zip": (7.5, 7), "Rail": (0.75, 0.75), "Ring": (7, 0)}[f["kind"]]
+        if f["kind"] == "Geyser":
+            if owner(f["b"], f["b"][1]) is None:
+                bad.append(f'Geyser{f["id"]} aims at nothing')
+        if f["kind"] in ("Zip", "Rail", "Ring", "Tube", "Portal"):
+            up, down = {"Tube": (3.4, 3.4), "Portal": (0, 0), "Zip": (7.5, 7), "Rail": (0.75, 0.75), "Ring": (7, 0)}[f["kind"]]
             i, j = owner(f["a"], f["a"][1] - up), owner(f["b"], f["b"][1] - down)
             if i is None or j is None:
                 bad.append(f'{f["kind"]}{f["id"]} hangs in the air')
                 continue
             hop[i].add(j)
-            if f["kind"] == "Rail":
+            if f["kind"] in ("Rail", "Tube", "Portal"):
                 hop[j].add(i)
     reached = {p["id"] for p in P if p["top"] <= 16}
     todo = list(reached)
@@ -340,7 +500,7 @@ def check(a):
     count = len([p for p in P if p["kind"] != "Solid"])
     if count > 74 or len(a["F"]) > 32:
         bad.append(f'budget: {count} platforms, {len(a["F"])} features')
-    return bad
+    return bad + check_anchors(a)
 
 
 # maps ----------------------------------------------------------------------------------------------------------------
@@ -359,9 +519,9 @@ def draw(a, size=480):
         k = p["kind"]
         level = min(p["top"] / 22, 1)
         c = tuple(int(u + (v - u) * level) for u, v in zip((70, 110, 90), (235, 250, 200)))
-        c = {"Bouncer": (255, 80, 160), "Cannon": (255, 60, 50), "Mover": (80, 170, 255), "Lift": (170, 110, 255), "Orbit": (90, 220, 255)}.get(k, c)
+        c = {"Bouncer": (255, 80, 160), "Cannon": (255, 60, 50), "Mover": (80, 170, 255), "Lift": (170, 110, 255), "Orbit": (90, 220, 255), "Wheel": (255, 150, 220), "Metronome": (120, 150, 255)}.get(k, c)
         x, z = p["x"], p["z"]
-        if k == "Mover":
+        if k in ("Mover", "Wheel", "Metronome"):
             q = poly_of_platform(p)
             d.rectangle([X(q[0][0]), Z(q[0][1]), X(q[2][0]), Z(q[2][1])], outline=c)
         if k == "Orbit":
@@ -372,8 +532,10 @@ def draw(a, size=480):
         if k == "Cannon":
             r = math.radians(p["angle"])
             d.line([X(x), Z(z), X(x + math.sin(r) * 14), Z(z + math.cos(r) * 14)], fill=c, width=3)
-    colour = {"Zip": "#ffe14a", "Rail": "#ff9a2e", "Bar": "#ffffff", "Wall": "#d05cff", "Net": "#58e070", "Ring": "#ff4fd8", "Ramp": "#c9a26a", "Fan": "#7ff"}
+    colour = {"Zip": "#ffe14a", "Rail": "#ff9a2e", "Bar": "#ffffff", "Wall": "#d05cff", "Net": "#58e070", "Ring": "#ff4fd8", "Ramp": "#c9a26a", "Fan": "#7ff", "Tube": "#66ffd9", "Portal": "#c46bff", "Geyser": "#ffffff"}
     for f in a["F"]:
+        if f["kind"] in ("WheelFrame", "Arm"):
+            continue
         A, B, c = f["a"], f["b"], colour[f["kind"]]
         if f["kind"] == "Fan":
             d.ellipse([X(A[0] - 4.5), Z(A[2] - 4.5), X(A[0] + 4.5), Z(A[2] + 4.5)], outline=c, width=3)
@@ -383,6 +545,11 @@ def draw(a, size=480):
             d.line([X(A[0]), Z(A[2]), X(B[0]), Z(B[2])], fill=c, width={"Wall": 4, "Net": 4, "Rail": 3}.get(f["kind"], 2))
             if f["kind"] == "Ring":
                 d.ellipse([X(A[0] - 3), Z(A[2] - 3), X(A[0] + 3), Z(A[2] + 3)], outline=c, width=2)
+    for h in a["H"]:
+        x, z, c = h["x"], h["z"], "#7cf23f" if h["kind"] == "Swing" else "#ff5a3c"
+        if h["kind"] == "Swing":
+            d.ellipse([X(x - h["rope"]), Z(z - h["rope"]), X(x + h["rope"]), Z(z + h["rope"])], outline=c)
+        d.ellipse([X(x - 3), Z(z - 3), X(x + 3), Z(z + 3)], fill=c, outline="black")
     d.ellipse([X(-3), Z(23), X(3), Z(29)], fill="white")
     d.text((6, 5), f'{a["planet"]} {a["id"]}: {a["shape"]}', fill="white", font=font)
     return im
@@ -401,15 +568,19 @@ def main():
             for f in a["F"]:
                 kinds[f["kind"]] = kinds.get(f["kind"], 0) + 1
             count = len([p for p in a["P"] if p["kind"] != "Solid"])
-            print(f'{a["planet"]:2} {a["id"]:9} {count} platforms, {len(a["F"])} features {kinds}, hop {a["loop"]:.2f}, floor {a["floor3"]:.2f}, {a["ms"]:.0f} ms')
+            print(f'{a["planet"]:2} {a["id"]:9} {count} platforms, {len(a["F"])} features {kinds}, hop {a["loop"]:.2f}, floor {a["floor3"]:.2f}, {a["ms"]:.0f} ms, {len(a["H"])} anchors ({min((h["links"] for h in a["H"]), default=0)}+ links), ropes {min((h["rope"] for h in a["H"]), default=0):.0f} to {max((h["rope"] for h in a["H"]), default=0):.0f}')
             draw(a).save(os.path.join(OUT, f'{a["planet"]:02}_{a["id"]}.png'))
         if bad:
             print(f'   {a["id"]} seed {a["seed"]}: ' + "; ".join(bad[:8]) + (f" and {len(bad) - 8} more" if len(bad) > 8 else ""))
-    sheet = Image.new("RGB", (5 * 380, 5 * 400))
+    if len(sys.argv) > 3:
+        print(f"{len(arenas)} arenas, {total} problems")
+        return
+    sheet = Image.new("RGB", (5 * 380, 6 * 400))
     for i in first:
         sheet.paste(draw(first[i], 374), (((i - 1) % 5) * 380, ((i - 1) // 5) * 400))
     sheet.save(os.path.join(OUT, "_sheet.png"))
     print(f"{len(arenas)} arenas, {total} problems")
 
 
-main()
+if __name__ == "__main__":
+    main()

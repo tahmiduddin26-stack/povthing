@@ -6,10 +6,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UI = require(script.Parent.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 
-type Row = { panel: Frame, text: TextLabel, bar: UI.Bar, button: TextButton, label: TextLabel, reward: Frame?, shown: string }
+type Row = { panel: Frame, tray: Frame, text: TextLabel, bar: UI.Bar, button: TextButton, label: TextLabel, reward: Frame?, shown: string }
 
 local C = UI.Colors
 local ROW = 104
+local VIOLET = Color3.fromHex("B56BFF") -- behind the golden cup
 local DAY = 86400
 
 local Page = { title = "QUESTS" }
@@ -26,7 +27,18 @@ end
 
 local function buildRow(menu: any, area: Frame, i: number): Row
 	local panel = UI.panel({ Name = `Quest{i}`, Position = UDim2.fromOffset(0, (i - 1) * (ROW + 16)), Size = UDim2.fromOffset(1060, ROW), Parent = area })
-	UI.icon("trophy", 72, { Position = UDim2.fromOffset(16, 16), Parent = panel })
+	UI.plate({ Color = VIOLET, Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(76, 76), Parent = panel })
+	UI.icon("trophy", 64, { Position = UDim2.fromOffset(20, 20), Parent = panel })
+	local tray = UI.panel({
+		Name = "Tray",
+		Color = (UI.themeOf(area) :: UI.Theme).card2,
+		Position = UDim2.fromOffset(562, 16),
+		Size = UDim2.fromOffset(256, 72),
+		Cut = 14,
+		Outline = 3,
+		Shadow = 0,
+		Parent = panel,
+	})
 	local text =
 		UI.label({ TextSize = 30, Role = "title", Align = "Left", Position = UDim2.fromOffset(104, 12), Size = UDim2.fromOffset(440, 36), Parent = panel })
 	local bar = UI.bar({ Position = UDim2.fromOffset(104, 56), Size = UDim2.fromOffset(440, 30), Color = C.Teal, TextSize = 22, Value = 0, Parent = panel })
@@ -40,7 +52,7 @@ local function buildRow(menu: any, area: Frame, i: number): Row
 		end,
 		Parent = panel,
 	})
-	row = { panel = panel, text = text, bar = bar, button = button, label = label, reward = nil, shown = "" }
+	row = { panel = panel, tray = tray, text = text, bar = bar, button = button, label = label, reward = nil, shown = "" }
 	return row
 end
 
@@ -50,6 +62,7 @@ local function paintRow(menu: any, row: Row, quest: any)
 		return
 	end
 	local done = quest.have >= quest.goal
+	row.panel.BackgroundColor3 = if quest.claimed then UI.tint(C.Green) else (UI.themeOf(row.panel) :: UI.Theme).card
 	row.text.Text = quest.text
 	row.bar.set(quest.have / quest.goal, 0.25)
 	row.bar.label.Text = `{UI.number(quest.have)} / {UI.number(quest.goal)}`
@@ -61,7 +74,7 @@ local function paintRow(menu: any, row: Row, quest: any)
 		if row.reward then
 			row.reward:Destroy()
 		end
-		row.reward = menu.rewardRow(row.panel, quest.reward, 28, { Position = UDim2.fromOffset(556, 16), Size = UDim2.fromOffset(268, 72) })
+		row.reward = menu.rewardRow(row.tray, quest.reward, 42, { Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(236, 72) })
 	end
 end
 

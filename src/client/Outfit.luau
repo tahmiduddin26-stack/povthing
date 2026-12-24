@@ -16,7 +16,7 @@ local Rigs = require(Shared:WaitForChild("Rigs"))
 type Joint = AnimationConstraint | Motor6D
 type Joints = { [string]: Joint } -- by the name of the part the joint moves
 type Look = { hero: string?, gun: string? }
-type Worn = {
+export type Worn = {
 	character: Model,
 	look: Look,
 	holder: Folder,
@@ -36,6 +36,8 @@ type Worn = {
 type Wearer = { worn: Worn?, dirty: boolean, building: boolean, conns: { RBXScriptConnection }, bodyConns: { RBXScriptConnection }, character: Model? }
 
 local Outfit = {}
+-- poses on top of everything else, by player (client/Cheer)
+Outfit.overlays = {} :: { [Player]: (Worn) -> () }
 
 local GUN_SCALE = 1.5 -- a big toy: it has to read from a camera 74 studs up
 local ARM_RAISE = math.rad(52) -- 90 is straight ahead. Low enough to keep the face free above the gun
@@ -366,6 +368,8 @@ local function blendTo(joint: Joint?, turn: CFrame, weight: number)
 	end
 end
 
+Outfit.blend = blendTo
+
 local function holdMoving(worn: Worn, rig: Animator.Rig)
 	local joints, kick = worn.joints, worn.kick
 	local hips, waist = rig.shown[1].Rotation, rig.shown[2].Rotation
@@ -398,6 +402,10 @@ local function preSimulation(dt: number)
 				if rig then
 					Animator.step(rig, dt)
 					holdMoving(worn, rig)
+					local overlay = Outfit.overlays[player]
+					if overlay then
+						overlay(worn)
+					end
 				else
 					hold(worn)
 				end
@@ -413,6 +421,11 @@ function Outfit.recoil(player: Player, strength: number)
 	if worn then
 		worn.kick = math.min(math.max(worn.kick, 0) + strength, 1.8)
 	end
+end
+
+function Outfit.wornBy(player: Player): Worn?
+	local wearer = wearers[player]
+	return wearer and wearer.worn
 end
 
 -- tip of the gun in world space, nil while no gun is out

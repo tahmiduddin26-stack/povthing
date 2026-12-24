@@ -1,0 +1,40 @@
+{
+ "text": "Standing tops of the giant drum kit: snare, floor tom, conga, piano key stairs, the top tom.",
+ "thin": {
+  "7": 17.4
+ },
+ "blocks": [
+  [
+   0,
+   -7,
+   3.0,
+   14.4,
+   5.2,
+   4.6
+  ],
+  [
+   0,
+   -7,
+   5.7,
+   11.7,
+   6.8,
+   4.6
+  ],
+  [
+   -14.6,
+   -13.4,
+   4.6,
+   17.6,
+   0.8,
+   0.8
+  ],
+  [
+   -10.4,
+   -13.4,
+   4.6,
+   13,
+   0.8,
+   0.8
+  ]
+ ]
+}

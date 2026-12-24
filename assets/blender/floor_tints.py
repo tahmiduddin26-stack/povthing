@@ -1,4 +1,4 @@
-"""Mean colour of every arena floor tile seen from above (TINTS in src/client/FlightSpace.luau). Run it again after painting a tile.
+"""Mean colour of every arena floor tile seen from above (TINTS in src/shared/GroundColors.luau). Run it again after painting a tile.
 
     blender -b --factory-startup -P floor_tints.py      prints lines to paste
 """

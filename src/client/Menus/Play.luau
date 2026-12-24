@@ -3,7 +3,6 @@
 -- GO starts the same countdown as the portal (HubHud shows it). Locked planets say what to finish first.
 -- Little 3D planets only live while they are on screen. While a model is missing its planet is a painted ball.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
@@ -12,6 +11,8 @@ local Input = require(script.Parent.Parent.Input)
 local UI = require(script.Parent.Parent.UI)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Planets = require(ReplicatedStorage.Shared.Planets)
+local Power = require(ReplicatedStorage.Shared.Power)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Rigs = require(ReplicatedStorage.Shared.Rigs)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -47,8 +48,10 @@ local WIDTH = FIRST * 2 + STEP * (Worlds.COUNT - 1)
 local PLANET = 124
 local GLOBE = 188 -- a viewport this big shows a globe as big as the painted ball
 local DOTS = { 0.36, 0.45, 0.55, 0.64 }
-local STARS_IN_SKY = 70
+local STARS_IN_SKY = 140
 local MOST_MONSTERS = 8
+-- your power next to what the planet asks for
+local VERDICTS: { [Power.Verdict]: Color3 } = { ready = C.Green, risky = C.Yellow, weak = C.Orange }
 
 local Play = { title = "GALAXY" }
 
@@ -184,10 +187,12 @@ local function paintNode(node: Node, i: number, profile: any)
 	local earned = profile.levels[tostring(i)] or 0
 	node.ball.BackgroundColor3 = if open then world.color else UI.shade(world.color, 0.28)
 	node.lock.Visible = not open
-	node.title.Text = if open then world.title else "FINISH"
+	-- the planet in front of the rocket: finished the one before, now it only needs fuel
+	local fuelling = i == Planets.open(profile) + 1 and profile.levels[tostring(i - 1)] ~= nil
+	node.title.Text = if open then world.title elseif fuelling then "ROCKET FUEL" else "FINISH"
 	node.title.TextColor3 = if open then C.White else C.Soft
 	node.line.Visible = not open
-	node.line.Text = if i > 1 then `{Worlds.list[i - 1].title} FIRST` else ""
+	node.line.Text = if fuelling then `{Planets.fuelShare(profile)}% FULL` elseif i > 1 then `{Worlds.list[i - 1].title} FIRST` else ""
 	for n, star in node.stars do
 		star.Visible = open
 		star.ImageColor3 = if n <= earned then C.White else NO_STAR
@@ -221,12 +226,11 @@ end
 -- THE SIDE CARD ---------------------------------------------------------------------------------------------------
 
 local function buildPortrait(menu: any, parent: Instance, at: Vector2, size: number): Portrait
-	local frame = UI.panel({
+	local frame = UI.plate({
 		Name = "Monster",
+		Color = C.White,
 		Position = UDim2.fromOffset(at.X, at.Y),
 		Size = UDim2.fromOffset(size, size),
-		Cut = 14,
-		Outline = 3,
 		Shadow = 4,
 		Parent = parent,
 	})
@@ -245,13 +249,18 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	end
 	local portraits: { Portrait } = {}
 	for n = 1, MOST_MONSTERS do
-		portraits[n] = buildPortrait(menu, card, Vector2.new(14 + (n - 1) % 4 * 81, 90 + (n - 1) // 4 * 80), 73)
+		portraits[n] = buildPortrait(menu, card, Vector2.new(23 + (n - 1) % 4 * 78, 86 + (n - 1) // 4 * 69), 63)
 	end
-	local final = buildPortrait(menu, card, Vector2.new(14, 252), 73)
+	local final = buildPortrait(menu, card, Vector2.new(23, 224), 63)
 	local kind =
-		UI.label({ TextSize = 24, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 256), Size = UDim2.fromOffset(234, 28), Parent = card })
+		UI.label({ TextSize = 24, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 224), Size = UDim2.fromOffset(234, 28), Parent = card })
 	local finalTitle =
-		UI.label({ TextSize = 30, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 286), Size = UDim2.fromOffset(234, 36), Parent = card })
+		UI.label({ TextSize = 30, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 251), Size = UDim2.fromOffset(234, 36), Parent = card })
+	local strip =
+		UI.panel({ Name = "Power", Position = UDim2.fromOffset(14, 294), Size = UDim2.fromOffset(316, 36), Cut = 10, Outline = 3, Shadow = 0, Parent = card })
+	local mine = UI.label({ TextSize = 22, Role = "title", Dark = true, Position = UDim2.fromOffset(8, 2), Size = UDim2.fromOffset(150, 32), Parent = strip })
+	local asked =
+		UI.label({ TextSize = 22, Role = "title", Dark = true, Position = UDim2.fromOffset(158, 2), Size = UDim2.fromOffset(150, 32), Parent = strip })
 
 	local fly, flyLabel
 	local function go()
@@ -265,6 +274,20 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		Position = UDim2.fromOffset(14, 336),
 		Size = UDim2.fromOffset(316, 72),
 		OnClick = go,
+		Parent = card,
+	})
+	-- only on a planet that was left halfway: over the row of the final monster's title
+	local over
+	over = UI.button({
+		Name = "StartOver",
+		Text = "START OVER",
+		Variant = "navy",
+		TextSize = 20,
+		Position = UDim2.fromOffset(196, 45),
+		Size = UDim2.fromOffset(136, 32),
+		OnClick = function()
+			menu.act({ button = over, name = "StartOver", data = { level = chosen() }, quiet = true })
+		end,
 		Parent = card,
 	})
 	local solo = UI.label({
@@ -281,26 +304,36 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		local level = Worlds.level(i)
 		local open = i <= Planets.open(profile)
 		local earned = profile.levels[tostring(i)] or 0
-		card.BackgroundColor3 = if open then UI.tint(level.color) else UI.Themes.Play.off
+		local plate = if open then UI.plateColor(level.color) else (UI.themeOf(card) :: UI.Theme).off
 		title.Text = level.title
 		number.Text = `PLANET {i}`
+		local save = if open and profile.saves then profile.saves[tostring(i)] else nil
+		over.Visible = save ~= nil
 		for n, star in stars do
 			star.ImageColor3 = if n <= earned then C.White else NO_STAR
+			star.Visible = save == nil -- the button needs the room
 		end
 		local names = table.clone(level.regulars) -- the big ones come last
 		table.move(level.elites, 1, #level.elites, #names + 1, names)
 		for n, portrait in portraits do
 			local name = names[n]
 			portrait.frame.Visible = name ~= nil
+			portrait.frame.BackgroundColor3 = plate
 			portrait.set(name, name ~= nil and not profile.index[name])
 		end
+		final.frame.BackgroundColor3 = plate
 		final.set(level.final, not open)
 		kind.Text = if level.finalIsBoss then "BIG BOSS" else "FINAL MONSTER"
 		kind.TextColor3 = UI.tone(kind, if level.finalIsBoss then "bad" else "strong")
 		finalTitle.Text = if open then Monsters.byName[level.final].title else "???"
+		local have, need = Power.ofProfile(profile), Power.need(i)
+		mine.Text = `YOUR POWER {UI.number(have)}`
+		asked.Text = `NEEDS {UI.number(need)}`
+		strip.BackgroundColor3 = VERDICTS[Power.verdict(have, need)]
 		flyLabel.Position = UDim2.fromOffset(12, if open then 2 else 0)
 		flyLabel.Size = if open then UDim2.new(1, -24, 0, 46) else UDim2.new(1, -24, 1, 0)
-		flyLabel.Text = if open then "GO!" else Planets.need(i)
+		solo.Text = if save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"
+		flyLabel.Text = if save then "CONTINUE" elseif open then "GO!" else Planets.need(i, profile)
 		solo.Visible = open
 		UI.setEnabled(fly, open)
 	end
@@ -432,21 +465,17 @@ function Play.build(menu: any, area: Frame): any
 			pressedAt = scroller.CanvasPosition.X
 		end)
 		node.button.Activated:Connect(function()
-			local pad = Input.mode() == "Gamepad"
+			local pad = Input.mode() == "Gamepad" -- the cursor never drags
 			if not pad and math.abs(scroller.CanvasPosition.X - pressedAt) >= 8 then
 				return -- the map was dragged
 			end
 			local open = profile ~= nil and i <= Planets.open(profile)
-			UI.sound(if not open then "Error" elseif pad then "Click" else "Tab")
+			UI.sound(if open then "Tab" else "Error")
 			if not open then
 				UI.shake(node.button)
 			end
-			if not pad then
-				choose(i)
-				goTo(i, true)
-			elseif open then
-				GuiService.SelectedObject = card.fly
-			end
+			choose(i)
+			goTo(i, true)
 		end)
 		node.button.SelectionGained:Connect(function()
 			UI.sound("Hover")
@@ -472,13 +501,8 @@ function Play.build(menu: any, area: Frame): any
 		first = card.fly,
 		shoulder = function(direction: number)
 			local i = math.clamp(chosen + direction, 1, Worlds.COUNT)
-			local selected = GuiService.SelectedObject
-			if selected and selected:IsDescendantOf(route) then
-				GuiService.SelectedObject = nodes[i].button -- chooses it too
-			else
-				choose(i)
-				goTo(i, true)
-			end
+			choose(i)
+			goTo(i, true)
 		end,
 		refresh = function(new: any)
 			local before = if profile then Planets.open(profile) else 0

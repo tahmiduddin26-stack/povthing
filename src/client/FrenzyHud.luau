@@ -7,7 +7,9 @@ local RunService = game:GetService("RunService")
 
 local Bus = require(script.Parent.Bus)
 local Heat = require(script.Parent.Heat)
+local Gates = require(script.Parent.Game.Gates)
 local Hud = require(script.Parent.Hud)
+local Input = require(script.Parent.Input)
 local Rare = require(script.Parent.Rare)
 local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
@@ -39,12 +41,18 @@ local function buildMeter()
 		Parent = root,
 	})
 	meterName = UI.label({ TextSize = 26, Role = "title", Stroke = 4, Fit = false, Align = "Right", Size = UDim2.new(1, -2, 0, 26), Parent = meter })
+	Input.onMode(function(mode) -- on phones the buttons are down there, so it gets the line above the combo, its name on the left
+		local touch = mode == "Touch"
+		meter.Position = UDim2.new(1, -22, 0.5, if touch then -285 else 4)
+		meterName.Position = if touch then UDim2.fromOffset(-206, 22) else UDim2.new()
+	end)
 	meterBar = UI.bar({ Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 15), Value = 0, Parent = meter })
 end
 
 local function stepMeter()
 	local power, look = Heat.power(), Heat.look()
-	local on = power > 0 or Heat.fill > 0.12
+	local paused = State.run == nil or State.run.paused -- level up cards and films have the screen to themselves
+	local on = not paused and (power > 0 or Heat.fill > 0.12)
 	if meter.Visible ~= on then
 		meter.Visible = on
 	end
@@ -71,7 +79,7 @@ end
 -- the edge of the screen: glows in the colour of the tier. It breathes slowly, it never blinks
 ---------------------------------------------------------------------------
 
-local EDGE = { 0, 0.1, 0.2, 0.3, 0.38, 0.5 } -- strength by power
+local EDGE = { 0, 0.06, 0.12, 0.18, 0.24, 0.32 } -- strength by power
 local edges: { Frame } = {}
 local edgeNow, edgeShown = 0, -1
 local edgeColor = C.White
@@ -102,7 +110,9 @@ end
 local function stepEdges(dt: number)
 	local power, look = Heat.power(), Heat.look()
 	local now = os.clock()
-	local want = EDGE[power] or 0
+	local paused = State.run == nil or State.run.paused -- choosing a card is a calm moment: no glow, no stamps
+	root.Visible = not paused and not Hud.hushed()
+	local want = if paused then 0 else EDGE[power] or 0
 	if want > 0 and power >= 4 then
 		want *= 0.88 + 0.12 * math.sin(now * 3)
 	end
@@ -130,7 +140,10 @@ end
 
 -- rank: a smaller one never covers a bigger one. wait: it comes later instead of not at all
 type Stamp = { text: string, sub: string?, color: Color3, deep: Color3, size: number, time: number, rank: number, wait: boolean? }
-local STAMP_Y = 262 -- under the banners, over the hero's head
+-- at the left, under the health: the middle of the screen belongs to the fight
+local STAMP_AT = Vector2.new(200, 252)
+local STAMP_SHARE = 0.6 -- of the asked size
+local STAMP_SUB = 22
 local LAND = 0.09
 local LEAVE = 0.12
 
@@ -150,7 +163,7 @@ local function buildStamp()
 	stamp = UI.new("Frame", {
 		Name = "Stamp",
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 0, 0, STAMP_Y),
+		Position = UDim2.fromOffset(STAMP_AT.X, STAMP_AT.Y),
 		Size = UDim2.fromOffset(400, 100),
 		BackgroundTransparency = 1,
 		Rotation = -3,
@@ -158,7 +171,7 @@ local function buildStamp()
 		ZIndex = 10,
 		Parent = root,
 	})
-	stampRays = UI.rays(stamp, C.Yellow, 620, { ImageTransparency = 0.35, Visible = false })
+	stampRays = UI.rays(stamp, C.Yellow, 260, { ImageTransparency = 0.5, Visible = false })
 	stampScale = UI.new("UIScale", { Name = "Pop" })
 	stampBox = UI.new("Frame", {
 		Name = "Box",
@@ -174,7 +187,7 @@ local function buildStamp()
 	stampFace = UI.panel({ Name = "Face", Size = UDim2.fromScale(1, 1), Cut = 30, Outline = 6, Shadow = 9, Texture = true, ZIndex = 2, Parent = stampBox })
 	stampTitle = UI.label({ TextSize = 90, Role = "title", Stroke = 7, Fit = false, ZIndex = 5, Parent = stamp })
 	stampSubBox = UI.panel({ AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 1, 16), Cut = 13, Shadow = 5, ZIndex = 6, Parent = stamp })
-	stampSub = UI.label({ TextSize = 26, Role = "title", Color = C.Yellow, Fit = false, Parent = stampSubBox })
+	stampSub = UI.label({ TextSize = STAMP_SUB, Role = "title", Color = C.Yellow, Fit = false, Parent = stampSubBox })
 end
 
 local function hideStamp()
@@ -197,19 +210,21 @@ function playStamp(s: Stamp)
 	if before then
 		before.handle:cancel()
 	end
-	local wide, high = UI.textWidth(s.text, s.size, "title") + 70, math.round(s.size * 1.02) + 10
+	local size = math.round(s.size * STAMP_SHARE)
+	local wide, high = UI.textWidth(s.text, size, "title") + 44, math.round(size * 1.02) + 8
 	local layer: Frame
 	stamp.Size = UDim2.fromOffset(wide, high)
+	stamp.Position = UDim2.fromOffset(math.max(STAMP_AT.X, wide / 2 + 24), STAMP_AT.Y)
 	stampFace.BackgroundColor3, stampUnder.BackgroundColor3 = s.color, s.deep
-	stampTitle.Text, stampTitle.TextSize = s.text, s.size
+	stampTitle.Text, stampTitle.TextSize = s.text, size
 	stampRays.Visible, stampRays.ImageColor3 = false, s.color
 	stampTitle.Visible, stampSubBox.Visible = false, false
 	local sub = s.sub
 	if sub and sub ~= "" then
 		stampSub.Text = sub
-		stampSubBox.Size = UDim2.fromOffset(UI.textWidth(sub, 26, "title") + 44, 40)
+		stampSubBox.Size = UDim2.fromOffset(UI.textWidth(sub, STAMP_SUB, "title") + 32, 32)
 	end
-	stampScale.Scale = 1.8
+	stampScale.Scale = 1.35
 	stamp.Visible = true
 	local leaves = LAND + s.time
 	local show = Timeline.play({
@@ -223,17 +238,16 @@ function playStamp(s: Stamp)
 			at = LAND,
 			run = function(handle)
 				stampTitle.Visible = true
-				layer = ScreenFx.layer(handle, root, 9)
+				layer = ScreenFx.layer(handle, root, 0) -- behind the words
 				local at = ScreenFx.at(layer, stamp)
 				local big = s.rank >= 5
-				ScreenFx.ring(handle, layer, at, s.color, wide * (if big then 2 else 1.5), 0.45, if big then 22 else 12)
+				ScreenFx.ring(handle, layer, at, s.color, wide * (if big then 1.3 else 1.1), 0.4, if big then 10 else 6)
 				ScreenFx.burst(handle, layer, at, {
-					count = 8 + s.rank * 3,
+					count = 4 + s.rank,
 					color = s.color,
-					speed = 700 + s.rank * 90,
-					size = 20 + s.rank * 2,
-					life = 0.65,
-					stars = s.rank >= 3,
+					speed = 320 + s.rank * 30,
+					size = 12 + s.rank,
+					life = 0.45,
 				})
 				stampRays.Visible = big
 				handle:tween(stampScale, 0.05, { Scale = 0.94 }) -- gives way for a moment
@@ -287,7 +301,7 @@ local function buildGems()
 		Position = UDim2.new(1, -234, 0, 32),
 		Size = UDim2.fromOffset(100, 34),
 		Visible = false,
-		Parent = root,
+		Parent = UI.root("FrenzyGems", 11, Enum.ScreenInsets.DeviceSafeInsets), -- in one row with the coins of client/Hud,
 	})
 end
 
@@ -351,6 +365,7 @@ end
 ---------------------------------------------------------------------------
 
 local pointer: Frame
+local pointerCoin: GuiObject, pointerGate: GuiObject
 local tip: Frame
 local SIDE, TOP, LOW = 64, 118, 60 -- how far the arrow stays from the edges
 local BUTTONS = 330 -- the corner that belongs to the thumb
@@ -378,13 +393,15 @@ local function buildPointer()
 		ZIndex = 2,
 		Parent = pointer,
 	}, { UI.new("UICorner", { CornerRadius = UDim.new(1, 0) }), UI.stroke(4) })
-	UI.icon("coin", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Parent = pointer })
+	pointerCoin = UI.icon("coin", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3, Parent = pointer })
+	pointerGate = UI.icon("wind", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3, Parent = pointer })
 end
 
 local function stepPointer()
-	local at, camera = Rare.golden(), workspace.CurrentCamera
 	local run = State.run
-	if not at or not camera or (run and run.paused) then
+	local gate = if run and run.gate and Gates.at then Gates.at.Position + Vector3.new(0, 5, 0) else nil -- the way out goes first
+	local at, camera = gate or Rare.golden(), workspace.CurrentCamera
+	if not at or not camera or (run and run.paused) or Hud.bannerUp() then
 		pointer.Visible = false
 		return
 	end
@@ -406,6 +423,7 @@ local function stepPointer()
 	if x > size.X - BUTTONS and y > size.Y - BUTTONS then
 		y = size.Y - BUTTONS
 	end
+	pointerCoin.Visible, pointerGate.Visible = gate == nil, gate ~= nil
 	local angle = math.atan2(dy, dx)
 	pointer.Position = UDim2.fromOffset(x, y)
 	tip.Position = UDim2.new(0.5, math.cos(angle) * 27, 0.5, math.sin(angle) * 27)

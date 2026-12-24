@@ -18,6 +18,7 @@ local EVENTS = {
 	"RunAction", -- (name, data): Slam, Ult, PickCard, Reroll, Revive, Leave, Loaded
 }
 local UNRELIABLE = {
+	"RunFx", -- server -> client (name, data): run events that are only for looks
 	"Snapshot", -- server -> client (buffer): enemy positions, see Protocol
 	"Move", -- parkour. client -> server (clip id, heading 0..255), server -> team mates (player, id, heading), see shared/Moves
 }

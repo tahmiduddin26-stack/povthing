@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local GameConfig = require(Shared.GameConfig)
+local GroundColors = require(Shared.GroundColors)
 local Rigs = require(Shared.Rigs)
 local Worlds = require(Shared.Worlds)
 local FlightPath = require(script.Parent.FlightPath)
@@ -51,6 +52,7 @@ local TOPS: { [string]: Vector3 } = {
 	Arcade = Vector3.new(0.653, 0.663, 0.366),
 	Bone = Vector3.new(0.711, 0.681, -0.175),
 	Candy = Vector3.new(0.039, 0.625, -0.780),
+	Carnival = Vector3.new(-0.230, 0.627, -0.744),
 	Cocoa = Vector3.new(0.334, 0.772, 0.541),
 	Cosmos = Vector3.new(0.183, 0.664, -0.725),
 	Diner = Vector3.new(0.130, 0.806, 0.577),
@@ -61,8 +63,10 @@ local TOPS: { [string]: Vector3 } = {
 	Hollow = Vector3.new(0.678, 0.725, -0.122),
 	Honey = Vector3.new(0.039, 0.625, -0.780),
 	Jungle = Vector3.new(0.713, 0.687, 0.138),
+	Lab = Vector3.new(-0.007, 0.621, 0.784),
 	Lagoon = Vector3.new(0.039, 0.625, -0.780),
 	Molten = Vector3.new(-0.129, 0.622, -0.772),
+	Music = Vector3.new(-0.444, 0.667, 0.598),
 	Neon = Vector3.new(0.008, 0.697, -0.717),
 	Picnic = Vector3.new(0.205, 0.628, -0.750),
 	Reef = Vector3.new(0.154, 0.748, 0.646),
@@ -72,38 +76,14 @@ local TOPS: { [string]: Vector3 } = {
 	Sundae = Vector3.new(0.373, 0.654, -0.659),
 	Sunken = Vector3.new(-0.071, 0.629, 0.774),
 	Swamp = Vector3.new(0.498, 0.625, 0.602),
+	Teapot = Vector3.new(-0.589, 0.753, -0.293),
+	Topsy = Vector3.new(0.030, 0.719, -0.694),
 	Wreck = Vector3.new(0.039, 0.625, -0.780),
 }
 -- how high the ground is at that place: Lagoon has an island there
 local GROUND: { [string]: number } = { Lagoon = 1.056 }
--- mean colour of every floor tile seen from above, from assets/blender/floor_tints.py: the landing place is painted with it
-local TINTS: { [string]: Color3 } = {
-	Arcade = Color3.fromHex("38366D"),
-	Bone = Color3.fromHex("8D5842"),
-	Candy = Color3.fromHex("E894A7"),
-	Cocoa = Color3.fromHex("784125"),
-	Cosmos = Color3.fromHex("746A8F"),
-	Diner = Color3.fromHex("8F9B86"),
-	Docks = Color3.fromHex("69A4B1"),
-	Forge = Color3.fromHex("654146"),
-	Gardens = Color3.fromHex("49994B"),
-	Glacier = Color3.fromHex("5A94C5"),
-	Hollow = Color3.fromHex("5C598F"),
-	Honey = Color3.fromHex("CB7A17"),
-	Jungle = Color3.fromHex("237159"),
-	Lagoon = Color3.fromHex("EBBA6A"),
-	Molten = Color3.fromHex("4E4851"),
-	Neon = Color3.fromHex("524C9B"),
-	Picnic = Color3.fromHex("55A14E"),
-	Reef = Color3.fromHex("247788"),
-	Sands = Color3.fromHex("C98345"),
-	Shroom = Color3.fromHex("6E4A99"),
-	Station = Color3.fromHex("484D6D"),
-	Sundae = Color3.fromHex("D993B7"),
-	Sunken = Color3.fromHex("336999"),
-	Swamp = Color3.fromHex("3F5F45"),
-	Wreck = Color3.fromHex("9C8A6F"),
-}
+-- the landing place is painted with the colour of the floor
+local TINTS = GroundColors.tints
 local HUB_FLOOR = Color3.fromHex("398F30") -- the lawn of assets/blender/hubfloor.py
 -- the landing place, a round patch of the arena's ground that rises a little out of the ball. Its own radius, its middle
 local PATCH, PATCH_AT = 0.82, 0.2015

@@ -114,7 +114,13 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			UI.bar({ Position = UDim2.fromOffset(110, y + 2), Size = UDim2.fromOffset(266, 28), Color = stat.color, TextSize = 22, Value = 0, Parent = side })
 	end
 
-	local nextPanel = UI.panel({ Name = "Next", Position = UDim2.fromOffset(4, 186), Size = UDim2.fromOffset(374, 76), Parent = side })
+	local nextPanel = UI.panel({
+		Name = "Next",
+		Color = (UI.themeOf(area) :: UI.Theme).card2,
+		Position = UDim2.fromOffset(4, 186),
+		Size = UDim2.fromOffset(374, 76),
+		Parent = side,
+	})
 	local nextTitle =
 		UI.label({ TextSize = 22, Role = "title", Tone = "strong", Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(354, 26), Parent = nextPanel })
 	local nextWords = UI.label({ TextSize = 20, Position = UDim2.fromOffset(10, 38), Size = UDim2.fromOffset(354, 28), Parent = nextPanel })

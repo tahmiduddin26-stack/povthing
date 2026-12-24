@@ -37,10 +37,10 @@ local function buildCard(menu: any, area: Frame, perk: Weapons.Perk, i: number):
 		Name = perk.id,
 		Position = UDim2.fromOffset((i - 1) % COLUMNS * (CARD.X + GAP), (i - 1) // COLUMNS * (CARD.Y + GAP)),
 		Size = UDim2.fromOffset(CARD.X, CARD.Y),
-		Color = UI.tint(color),
 		Parent = area,
 	})
-	UI.icon(perk.icon, 62, { Position = UDim2.fromOffset(10, 8), Parent = panel })
+	UI.plate({ Color = color, Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(60, 60), Parent = panel })
+	UI.icon(perk.icon, 52, { Position = UDim2.fromOffset(16, 14), Parent = panel })
 	UI.label({
 		Text = perk.title,
 		TextSize = 32,
@@ -56,7 +56,7 @@ local function buildCard(menu: any, area: Frame, perk: Weapons.Perk, i: number):
 	UI.label({ Text = `NEXT: {perk.blurb}`, TextSize = 17, Position = UDim2.fromOffset(8, 106), Size = UDim2.fromOffset(238, 24), Parent = panel })
 	local price: any
 	price = menu.priceButton({
-		TextSize = 30,
+		TextSize = 38,
 		Position = UDim2.fromOffset(12, 134),
 		Size = UDim2.fromOffset(230, 54),
 		OnClick = function()

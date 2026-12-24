@@ -1,4 +1,5 @@
 --!strict
+--!native
 -- The monsters of one run: plain tables moved 20 times a second. No Humanoids, no parts.
 -- Horde decides where monsters go and when they attack, Climb how they get up and down. RunService decides what a hit does.
 
@@ -9,6 +10,7 @@ local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
 local Rigs = require(Shared.Rigs)
+local BossMoves = require(script.Parent.BossMoves)
 local Camp = require(script.Parent.Camp)
 local Climb = require(script.Parent.Climb)
 
@@ -34,6 +36,7 @@ function Horde.new(host: Host)
 		bolts = {} :: { any },
 		spawned = {} :: { Protocol.Spawned },
 		holes = {} :: { any },
+		hazards = {} :: { any }, -- what a boss has set going (BossMoves)
 		climb = Climb.new(host),
 		camp = Camp.new(),
 	}, Horde)
@@ -44,8 +47,22 @@ function Horde.new(host: Host)
 end
 export type Horde = typeof(Horde.new(nil :: any))
 
-function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: { small: boolean?, final: boolean?, hpScale: number?, scale: number? }?): Enemy
+-- another arena: nothing of the old one is left, not even in the packets
+function Horde.reset(self: Horde)
+	for _, list in { self.list, self.byId, self.bolts, self.spawned, self.holes, self.hazards } :: { { [any]: any } } do
+		table.clear(list)
+	end
+	self.climb = Climb.new(self.host)
+	self.camp = Camp.new()
+end
+
+type Options = { small: boolean?, final: boolean?, hpScale: number?, scale: number?, copy: boolean? }
+
+function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: Options?): Enemy
 	local m = Monsters.byName[model]
+	if opts and opts.copy then
+		m = Monsters.copyOf(m)
+	end
 	local rig = Rigs.models[model]
 	local s = Monsters.stats(m, self.host.power)
 	local o = opts or {}
@@ -317,56 +334,13 @@ local function explode(self: Horde, e: Enemy)
 	end)
 end
 
--- bosses go through a list of moves, faster when hurt
-local function bossMove(self: Horde, e: Enemy, t: Target)
-	local rage = e.hp < e.maxHp * 0.45
-	local move = math.random(1, 5)
-	if move == 1 then
-		for _, other in self.host.targets do
-			if other.alive then
-				self.host.send("Circle", { x = other.x, z = other.z, radius = 12, time = 1 })
-				local x, z = other.x, other.z
-				task.delay(1, function()
-					if e.hp > 0 then
-						self:blast(x, z, 12, 5, e.damage)
-						self.host.send("Boom", { x = x, z = z, radius = 12, kind = e.kind })
-					end
-				end)
-			end
-		end
-		slam(self, e, e.x, e.z, 19, 1)
-	elseif move == 2 then
-		charge(self, e, t, 0.9, 62, 1)
-	elseif move == 3 then
-		windup(self, e, 0.6, function()
-			local count = if rage then 20 else 14
-			for i = 1, count do
-				local a = i / count * math.pi * 2
-				self:bolt(e, math.sin(a), 0, math.cos(a), 24, 2.5)
-			end
-		end)
-	elseif move == 4 then
-		windup(self, e, 0.7, function()
-			self.host.summon(if rage then 10 else 7, e.x, e.z)
-		end)
-	else
-		-- "you can't hide up there": breaks the platforms around its target
-		self.host.send("Circle", { x = t.x, z = t.z, radius = 15, time = 1.1 })
-		local x, z = t.x, t.z
-		windup(self, e, 1.1, function()
-			self.host.smash(x, z, 15)
-			self:blast(x, z, 15, 40, e.damage * 0.8)
-			self.host.send("Boom", { x = x, z = z, radius = 15, kind = e.kind })
-		end)
-	end
-	e.cooldown = if rage then 1.7 else 2.7
-end
+BossMoves.setup({ windup = windup, slam = slam, charge = charge })
 
 local function decide(self: Horde, e: Enemy, t: Target, flat: number)
 	local role = e.monster.role
 	local above = t.y - e.y
-	if role == "boss" then
-		bossMove(self, e, t)
+	if role == "boss" or e.final then
+		BossMoves.next(self, e, t)
 	elseif role == "shooter" then
 		if flat < 46 then
 			local dx, dy, dz = aim(e, t)
@@ -405,22 +379,27 @@ end
 
 -- STEP ------------------------------------------------------------------------------------------------------------
 
-local grid: { [number]: { Enemy } } = {}
+local grid: { [number]: { Enemy } } = {} -- shared by all runs, every step fills it anew
+local filled: { { Enemy } } = {} -- the cells with somebody in them
 
 local function key(x: number, z: number): number
 	return math.floor(x / CELL) * 4096 + math.floor(z / CELL)
 end
 
 local function fillGrid(list: { Enemy })
-	for _, cell in grid do
+	for _, cell in filled do
 		table.clear(cell)
 	end
+	table.clear(filled)
 	for _, e in list do
 		local k = key(e.x, e.z)
 		local cell = grid[k]
 		if not cell then
 			cell = {}
 			grid[k] = cell
+		end
+		if #cell == 0 then
+			table.insert(filled, cell)
 		end
 		table.insert(cell, e)
 	end
@@ -429,15 +408,16 @@ end
 -- pushes monsters apart so a crowd looks like a crowd, not like one monster
 local function separate(e: Enemy): (number, number)
 	local px, pz, seen = 0, 0, 0
-	local cx, cz = math.floor(e.x / CELL), math.floor(e.z / CELL)
+	local x, y, z, radius = e.x, e.y, e.z, e.radius
+	local cx, cz = math.floor(x / CELL), math.floor(z / CELL)
 	for ix = cx - 1, cx + 1 do
 		for iz = cz - 1, cz + 1 do
 			local cell = grid[ix * 4096 + iz]
 			if cell then
 				for _, o in cell do
-					if o ~= e and math.abs(o.y - e.y) < 4 then
-						local dx, dz = e.x - o.x, e.z - o.z
-						local want = (e.radius + o.radius) * 0.85
+					if o ~= e and math.abs(o.y - y) < 4 then
+						local dx, dz = x - o.x, z - o.z
+						local want = (radius + o.radius) * 0.85
 						local d2 = dx * dx + dz * dz
 						if d2 < want * want then
 							local d = math.sqrt(d2) + 0.05
@@ -633,6 +613,7 @@ end
 function Horde.step(self: Horde, dt: number)
 	fillGrid(self.list)
 	stepHoles(self, dt)
+	BossMoves.step(self)
 	self.camp:step(self.host.targets, dt, function(t, heat)
 		if self.host.camped then
 			self.host.camped(t, heat)

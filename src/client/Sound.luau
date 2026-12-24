@@ -1,5 +1,5 @@
 --!strict
--- Plays every sound: pooled voices, limits per slot, left and right by where it happens on screen, and the music.
+-- Plays every sound: pooled voices, limits per slot, left and right by where it happens on screen. Says what music fits (client/Music plays it).
 -- Listens to the Bus itself. Others only need Sound.play(name, position?, pitch?). Names and numbers live in shared/Sounds.
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -11,7 +11,9 @@ local TweenService = game:GetService("TweenService")
 
 local Bus = require(script.Parent.Bus)
 local Heat = require(script.Parent.Heat)
+local Music = require(script.Parent.Music)
 local State = require(script.Parent.State)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Sounds = require(ReplicatedStorage.Shared.Sounds)
 
 local Sound = {}
@@ -300,35 +302,37 @@ end
 -- music
 ---------------------------------------------------------------------------
 
-local track = Instance.new("Sound")
-track.Name = "Track"
-track.SoundGroup = musicGroup
-track.Volume = Sounds.music.volume
-
-local list: { string } = Sounds.music.hub
-local listAt = 0
 local musicSetting = 1
 local surge, boss, cardsOpen = false, false, false
 local duckLevel, duckEnds = 1, 0
 local level, speed, high = 0, 1, 0
-local stalled = 0
+local fighting = false -- a run is on and not over
+local musicSector = 0 -- the sector the fight track was picked for
 
-local function nextTrack()
-	listAt = listAt % #list + 1
-	track.SoundId = list[listAt]
-	track.TimePosition = 0
-	track:Play()
-	stalled = 0
-end
-
-local function usePlaylist(which: { string })
-	if list == which and track.IsPlaying then
+-- a new track for every sector, the last one belongs to the boss
+local function sectorMusic(n: number)
+	if n == musicSector then
 		return
 	end
-	list = which
-	listAt = rng:NextInteger(0, #which - 1)
-	level = 0 -- fades in again
-	nextTrack()
+	musicSector = n
+	if n >= Sectors.COUNT then
+		Music.boss()
+	else
+		Music.battle()
+	end
+end
+
+local function startRun(run: State.Run?)
+	surge, boss, cardsOpen = false, false, false
+	fighting = true
+	musicSector = 0
+	sectorMusic(if run then run.sector else 1)
+end
+
+local function toHub()
+	surge, boss, cardsOpen = false, false, false
+	fighting = false
+	Music.hub()
 end
 
 -- the music steps back for a big moment
@@ -340,30 +344,15 @@ end
 local function musicFrame(dt: number, now: number)
 	local ducked = now < duckEnds
 	local wantLevel = (if ducked then duckLevel else 1) * (if boss or Heat.over then 1.25 elseif surge then 1.18 else 1) * (if cardsOpen then 0.7 else 1)
-	local wantSpeed = if Heat.over then 1.1 elseif surge then 1.07 elseif boss then 1.04 else 1
+	local wantSpeed = if surge then 1.07 elseif boss then 1.04 else 1
 	local wantHigh = if cardsOpen then -26 elseif ducked then -10 else 0
 	level += (wantLevel - level) * math.min(1, dt * (if ducked then 12 else 1.6))
 	speed += (wantSpeed - speed) * math.min(1, dt * 2)
 	high += (wantHigh - high) * math.min(1, dt * 5)
 	musicGroup.Volume = level * musicSetting
-	track.PlaybackSpeed = speed
+	Music.step(dt, speed, fighting and Heat.over)
 	muffle.HighGain = high
 	muffle.MidGain = high * 0.35
-end
-
--- a track that never loads never ends either: skip it
-local function watchMusic()
-	while true do
-		task.wait(2)
-		if track.IsPlaying and track.IsLoaded then
-			stalled = 0
-		else
-			stalled += 2
-			if stalled >= 8 then
-				nextTrack()
-			end
-		end
-	end
 end
 
 ---------------------------------------------------------------------------
@@ -408,6 +397,7 @@ end
 
 local function onRunEnd(data: any)
 	surge, boss, cardsOpen = false, false, false
+	fighting = false
 	table.clear(queue)
 	duck(0.12, 2.8)
 	Sound.play(if data and data.win then "Victory" else "Defeat")
@@ -431,6 +421,31 @@ local ULT_SOUNDS: { [string]: string } = {
 	dance = "Milestone",
 	rampage = "Claw",
 	nova = "BoomBig",
+}
+
+-- what it adds to the rising sound before
+local ULT_GATHERS: { [string]: string } = {
+	bubble = "DecoyInflate",
+	storm = "Draft",
+	meteor = "RocketLaunch",
+	shadow = "GooBombSuck",
+	dance = "CardDeal",
+	nova = "BlackHole",
+}
+-- how high the common blow sounds: light ones above 1, heavy ones below
+local ULT_PITCH: { [string]: number } = { bubble = 1.18, quake = 0.86, feast = 1.12, freeze = 1.1, meteor = 0.92, shadow = 0.96, dance = 1.08, nova = 0.8 }
+-- what is heard with every later beat: slot, pitch of the first one, and how much the next one differs
+local ULT_ECHOES: { [string]: { any } } = {
+	bubble = { "BubbleTrap", 1, 0.07 },
+	quake = { "Slam", 0.92, -0.1 },
+	storm = { "Zap", 1.1, -0.08 },
+	feast = { "DinnerBell", 0.94, -0.06 },
+	freeze = { "Ice", 1.35, 0 },
+	meteor = { "Explosion", 1.1, -0.04 },
+	shadow = { "Dash", 0.72, 0 },
+	dance = { "Milestone", 1, 0.12 },
+	rampage = { "Claw", 0.88, 0 },
+	nova = { "Shimmer", 0.8, 0 },
 }
 
 -- The big effects say where they are: a rising sound on gather, nothing on hold, low and bright together on the hit.
@@ -569,6 +584,10 @@ local function onBeat(data: any)
 			playAt("BigTell", at, 1, loud)
 		elseif beat == "gather" then
 			playAt("UltGather", at, 1, loud)
+			local more = ULT_GATHERS[data.id]
+			if more then
+				playAt(more, at, 1, loud * 0.8)
+			end
 			if data.mine then
 				duck(0.35, 0.5)
 			end
@@ -578,8 +597,13 @@ local function onBeat(data: any)
 			if data.mine then
 				duck(0.45, 0.9)
 			end
-			playAt("Ultimate", at, 1, loud)
+			playAt("Ultimate", at, ULT_PITCH[data.id] or 1, loud)
 			playAt(ULT_SOUNDS[data.id] or "Slam", at, 1, loud)
+		elseif beat == "echo" then
+			local echo = ULT_ECHOES[data.id]
+			if echo then
+				playAt(echo[1], at, echo[2] + echo[3] * ((data.k or 1) - 1), loud * 0.85)
+			end
 		end
 	elseif data.what == "Boss" then
 		if beat == "gather" then
@@ -609,6 +633,72 @@ local function onArrival(slotName: string, time: number)
 	Sound.play(slotName)
 end
 
+-- the countdown to a flight: alone or by portal (FlyCount) or on a party pad (PadCount). They are heard as one, so never twice
+local counts: { fly: number?, pad: number? } = {}
+local counted: number? = nil -- the number heard last
+
+local function countBeat(left: number)
+	local C = Sounds.count
+	local step = C.steps[left]
+	if not step then
+		return
+	end
+	local pitch = 2 ^ (step / 12)
+	if left <= C.duckFrom then
+		duck(0.55, 1.1)
+	end
+	playAt("CountBeat", nil, pitch, C.loud[left])
+	if left <= C.double then
+		task.delay(C.doubleAfter, function()
+			if counted == left then
+				playAt("CountBeat", nil, pitch, C.loud[left] * C.doubleLoud)
+			end
+		end)
+	end
+end
+
+local function onCount()
+	local before, left = counted, counts.fly or counts.pad
+	if left == before then
+		return
+	end
+	counted = left
+	if left and left > 0 then
+		countBeat(left)
+	elseif left == 0 or before and before > 0 and Players.LocalPlayer:GetAttribute("RunId") ~= nil then -- a leader may start early
+		duck(0.3, 1)
+		Sound.play("CountGo")
+	elseif before and before > 0 then
+		Sound.play("CountCancel")
+	end
+end
+
+-- the last seconds before the gate to the next sector closes
+local gateSecond = 0
+local function gateFrame(now: number)
+	local gate = State.run and State.run.gate
+	local left = if gate and not gate.through then math.ceil(gate.ends - now) else 0
+	if left ~= gateSecond then
+		gateSecond = left
+		if left > 0 and left <= Sounds.count.gate then
+			Sound.play("GateTick")
+		end
+	end
+end
+
+local healthAt = -1 -- when a health pack was taken: its chime stands for the healing too
+
+local function onPowerTaken(data: any)
+	if data.mine then
+		if data.kind == "Health" then
+			healthAt = os.clock()
+		elseif data.kind == "Bomb" then
+			duck(0.45, 0.7)
+		end
+	end
+	playAt(`Power{data.kind}`, data.position, 1, if data.mine then 1 else Sounds.powerFar)
+end
+
 -- messages that only play one slot where they happen
 local AT_POSITION = {
 	Jump = "Jump",
@@ -621,6 +711,10 @@ local AT_POSITION = {
 	Bounce = "Bounce",
 	Cannon = "Cannon",
 	Skid = "Skid",
+	GeyserHiss = "Draft",
+	GeyserBurst = "GeyserBurst",
+	TubeIn = "Dash",
+	TubeOut = "Bounce",
 }
 
 -- moves without a sound of their own message
@@ -638,6 +732,9 @@ local MOVE_SOUNDS: { [string]: string } = {
 	Updraft = "Draft",
 	Roll = "Tumble",
 	Slide = "Swing",
+	Tube = "Zip",
+	Geyser = "Bounce",
+	Portal = "Portal",
 }
 
 local function listen()
@@ -680,6 +777,16 @@ local function listen()
 	Bus.on("Flow", function(data) -- every new move in a chain climbs the scale
 		Sound.play("Flow", nil, note(data.level * 2))
 	end)
+	-- hook anchors: a whoosh through the lowest point, a kick at the end, a note higher for every anchor of a chain
+	Bus.on("SwingLow", function(position)
+		Sound.play("Swing", position)
+	end)
+	Bus.on("SwingLaunch", function(position)
+		Sound.play("Bounce", position)
+	end)
+	Bus.on("SwingChain", function(count)
+		Sound.play("Flow", nil, note(math.min(count, 12) * 2))
+	end)
 	Bus.on("Grind", function(data)
 		if data.kind == "Rail" or data.kind == "Zip" then
 			ride(data.kind)
@@ -701,9 +808,24 @@ local function listen()
 		Sound.play("Hurt")
 	end)
 	Bus.on("Heal", function(amount)
-		if (tonumber(amount) or 0) >= 5 then -- regeneration stays silent
+		if (tonumber(amount) or 0) >= 5 and os.clock() - healthAt > 0.5 then -- regeneration stays silent
 			Sound.play("Heal")
 		end
+	end)
+	Bus.on("PowerSpawn", function(data)
+		Sound.play("PowerSpawn", data.position)
+	end)
+	Bus.on("PowerTaken", onPowerTaken)
+	Bus.on("PowerEnd", function()
+		Sound.play("PowerEnd")
+	end)
+	Bus.on("FlyCount", function(left)
+		counts.fly = left
+		onCount()
+	end)
+	Bus.on("PadCount", function(left)
+		counts.pad = left
+		onCount()
 	end)
 	Bus.on("XpGain", onGem)
 	Bus.on("CoinGain", function()
@@ -736,7 +858,18 @@ local function listen()
 	end)
 	Bus.on("Boss", function()
 		boss = true
+		Music.boss()
 		onArrival("RoarBoss", 2.2)
+	end)
+	Bus.on("BossPhase", function(data)
+		Sound.play("RoarBoss", data.position)
+	end)
+	Bus.on("BossMove", function(data)
+		Sound.play(if data.move == "wave" then "Slam" elseif data.move == "beam" then "BlackHole" else "DecoyInflate", data.position)
+	end)
+	Bus.on("Sector", function(data)
+		sectorMusic(data.n)
+		Sound.play("Milestone")
 	end)
 	Bus.on("BossDown", function()
 		boss = false
@@ -751,10 +884,7 @@ local function listen()
 	Bus.on("Revived", function()
 		Sound.play("Revive")
 	end)
-	Bus.on("RunStart", function()
-		surge, boss, cardsOpen = false, false, false
-		usePlaylist(Sounds.music.run)
-	end)
+	Bus.on("RunStart", startRun)
 	Bus.on("Launch", function()
 		duck(0.4, 1.5)
 		Sound.play("Cannon")
@@ -770,13 +900,8 @@ local function listen()
 		end
 	end)
 	Bus.on("RunEnd", onRunEnd)
-	Bus.on("RunClosed", function()
-		surge, boss, cardsOpen = false, false, false
-		usePlaylist(Sounds.music.hub)
-	end)
-	Bus.on("ResultsClosed", function()
-		usePlaylist(Sounds.music.hub)
-	end)
+	Bus.on("RunClosed", toHub)
+	Bus.on("ResultsClosed", toHub)
 	Bus.on("Profile", readSettings)
 end
 
@@ -812,20 +937,23 @@ function Sound.init()
 	end
 	started = true
 	stage.Parent = workspace
-	track.Parent = musicGroup
-	track.Ended:Connect(nextTrack)
+	Music.init(musicGroup)
 	readSettings(State.profile)
 	listen()
-	usePlaylist(if State.run then Sounds.music.run else Sounds.music.hub)
+	if State.run then
+		startRun(State.run)
+	else
+		toHub()
+	end
 	RunService.Heartbeat:Connect(function(dt)
 		local now = os.clock()
 		drainQueue(now)
 		musicFrame(dt, now)
 		lowHealthFrame(now)
+		gateFrame(now)
 		rideFrame(dt, now)
 	end)
 	task.spawn(warmUp)
-	task.spawn(watchMusic)
 end
 
 return Sound

@@ -31,6 +31,7 @@ local Rigs = require(Shared.Rigs)
 local Bus = require(script.Parent.Bus)
 local CameraRig = require(script.Parent.Game.CameraRig)
 local Flight = require(script.Parent.Flight)
+local Cursor = require(script.Parent.Cursor)
 local Input = require(script.Parent.Input)
 local Pieces = require(script.Parent.Pieces)
 local Sound = require(script.Parent.Sound)
@@ -81,7 +82,6 @@ type Show = {
 	conns: { RBXScriptConnection },
 	hidden: { ScreenGui },
 	root: BasePart?, -- of the real character, held in place
-	selected: GuiObject?,
 	body: Actor,
 	lid: Actor?,
 	seam: Part,
@@ -1234,10 +1234,7 @@ local function restore(show: Show)
 		CameraRig.jump()
 		CameraRig.follow(1 / 60, false)
 	end
-	local selected = show.selected
-	if selected and Input.mode() == "Gamepad" and selected:IsDescendantOf(game) then
-		GuiService.SelectedObject = selected
-	end
+	Cursor.hold("PackShow", false)
 end
 
 function finish(show: Show)
@@ -1303,8 +1300,7 @@ local function takeOver(show: Show)
 		root.Anchored = true
 		show.root = root
 	end
-	show.selected = GuiService.SelectedObject
-	GuiService.SelectedObject = nil
+	Cursor.hold("PackShow", true)
 	GuiService.TouchControlsEnabled = false
 	Input.setContext("Show", true)
 	table.insert(show.conns, player.CharacterRemoving:Connect(PackShow.stop))

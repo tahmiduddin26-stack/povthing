@@ -4,7 +4,9 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Arena = require(ReplicatedStorage.Shared.Arena)
 local C = require(ReplicatedStorage.Shared.GameConfig).Camera
+local ArenaView = require(script.Parent.ArenaView)
 local Vfx = require(script.Parent.Parent.Vfx)
 
 local CameraRig = {}
@@ -19,12 +21,101 @@ function CameraRig.setZoom(value: number)
 	zoom = value
 end
 
+-- THE HERO SHOT: the camera flies down in front of my hero, looks up at the flying gun, comes closer for the catch
+-- and flies back up (client/Cheer). It swings to the side only a little, and not at all for who runs on: left stays left.
+local SHOT = {
+	In = 0.4, -- seconds down
+	Out = 0.45, -- and back up
+	From = -30, -- degrees to the side
+	To = 24,
+	Pitches = { 7, 20, 33, 46 }, -- degrees down, the first one with nothing in the way
+	Far = 21, -- studs away while the gun flies
+	Near = 16, -- for the catch
+	Fov = 44,
+}
+
+type Shot = { time: number, length: number, push: number, calm: number, pitch: number, solids: { Instance } }
+local shot: Shot? = nil
+
+local function smooth(k: number): number
+	k = math.clamp(k, 0, 1)
+	return k * k * (3 - 2 * k)
+end
+
+-- `length`: seconds until it is back over the player, `push`: when it comes closer
+function CameraRig.hero(length: number, push: number)
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	ArenaView.prepare(root.Position)
+	shot = { time = 0, length = length, push = push, calm = 1, pitch = SHOT.Pitches[1], solids = ArenaView.solids() }
+end
+
+local function aimShot(target: Vector3, yaw: number, pitch: number, distance: number): CFrame
+	return CFrame.new(target) * CFrame.Angles(0, math.rad(yaw), 0) * CFrame.Angles(-math.rad(pitch), 0, 0) * CFrame.new(0, 0, distance)
+end
+
+-- `from`, `steep`, `away`: the usual picture it starts from and goes back to
+local function stepShot(s: Shot, root: BasePart, dt: number, from: Vector3, steep: number, away: number)
+	s.time += dt
+	if s.time >= s.length then
+		shot = nil
+		ArenaView.reveal()
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local v = root.AssemblyLinearVelocity
+	local still = Vector2.new(v.X, v.Z).Magnitude < 4
+	s.calm += ((if still then 1 else 0) - s.calm) * (1 - math.exp(-6 * dt))
+
+	local close = smooth((s.time - s.push + 0.2) / 0.4)
+	local target = root.Position + Vector3.new(0, 3.6 - 1 * close, 0)
+	local distance = SHOT.Far + (SHOT.Near - SHOT.Far) * close * (0.4 + 0.6 * s.calm)
+	local yaw = (SHOT.From + (SHOT.To - SHOT.From) * s.time / s.length) * s.calm
+
+	local want = SHOT.Pitches[#SHOT.Pitches]
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = s.solids
+	for _, pitch in SHOT.Pitches do
+		local eye = aimShot(target, yaw, pitch, distance + 1).Position
+		local out = (eye - ArenaView.origin).Z > Arena.PLAY_HALF -- behind the fence it has to look over it
+		if (not out or pitch > 30) and not workspace:Spherecast(target, 1, eye - target, params) then
+			want = pitch
+			break
+		end
+	end
+	s.pitch = if s.time < 0.1 then want else s.pitch + (want - s.pitch) * (1 - math.exp(-8 * dt))
+
+	local weight = smooth(s.time / SHOT.In) * smooth((s.length - s.time) / SHOT.Out)
+	local function mix(a: number, b: number): number
+		return a + (b - a) * weight
+	end
+	-- the point it looks at goes first, so the hero never leaves the picture on the way
+	local at = from:Lerp(target, math.min(weight * 2, 1))
+	camera.CFrame = aimShot(at, yaw * weight, mix(steep, s.pitch), mix(away, distance)) * Vfx.shakeOffset()
+	if weight > 0.2 then
+		ArenaView.unveil(camera.CFrame.Position, target)
+	end
+	camera.FieldOfView += (SHOT.Fov - camera.FieldOfView) * weight
+	camera.Focus = CFrame.new(at)
+end
+
 local shownZoom = 1
+local pull, shownPull = 1, 1
+
+-- the same on top, for a hero on a rope. Comes and goes faster
+function CameraRig.setPull(value: number)
+	pull = value
+end
 
 -- the next step starts fresh at the player instead of gliding there
 function CameraRig.jump()
-	focus = nil
-	shownZoom = zoom
+	focus, shot = nil, nil
+	ArenaView.reveal()
+	shownZoom, shownPull = zoom, pull
 end
 
 -- looks at `target` from `distance` studs away, `pitch` degrees down
@@ -79,9 +170,15 @@ function CameraRig.follow(dt: number, inRun: boolean)
 	height += (root.Position.Y - height) * (1 - math.exp(-3.5 * dt)) -- slower, so jumps feel high
 	focus = at
 	shownZoom += (zoom - shownZoom) * (1 - math.exp(-2 * dt))
+	shownPull += (pull - shownPull) * (1 - math.exp(-3.5 * dt))
 
 	local pitch, distance = CameraRig.rest(inRun)
-	CameraRig.view((at :: Vector3) + Vector3.new(0, height, 0), pitch, distance * shownZoom)
+	local target = (at :: Vector3) + Vector3.new(0, height, 0)
+	distance *= shownZoom * shownPull
+	CameraRig.view(target, pitch, distance)
+	if shot then
+		stepShot(shot, root, dt, target, pitch, distance)
+	end
 end
 
 function CameraRig.step(dt: number, inRun: boolean)

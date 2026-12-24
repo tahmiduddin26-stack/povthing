@@ -21,6 +21,13 @@ local GameConfig = {
 		SlamSpeed = 170,
 		SlamMinHeight = 5, -- studs above the floor before the button turns from DASH into SLAM
 		SlamCooldown = 1.2,
+		SlamLongest = 1, -- a slam that has not landed by then got caught on something
+		-- the way out for a hero who is caught between things: pushes the stick, gets nowhere (client/Game/Movement)
+		StuckMove = 1.5, -- studs, moving less than this is getting nowhere
+		StuckHop = 0.7, -- seconds, then a hop towards the nearest free spot
+		StuckPlace = 1.8, -- seconds, then put there
+		StuckReach = 9, -- the farthest such a spot may be
+		StuckRise = 14, -- and the highest above the feet
 		MaxHp = 100,
 		HurtCooldown = 0.75, -- seconds of safety after a hit
 		HighGround = 1.25, -- damage multiplier while standing 6+ studs up
@@ -28,6 +35,7 @@ local GameConfig = {
 		Magnet = 13,
 		ReviveTime = 3, -- a teammate standing close
 		ReviveRange = 9,
+		ReviveBlast = 18, -- studs: getting back up blows up the small monsters this close
 	},
 
 	Camera = {
@@ -63,8 +71,21 @@ local GameConfig = {
 		SlabHoldTime = 6, -- big slabs
 		LiftTime = 8, -- seconds up and down again
 		OrbitSpeed = 9, -- studs per second on the circle
+		WheelSpeed = 7, -- the same on a ferris wheel
+		BeatTime = 4.2, -- seconds a metronome swings there and back
 	},
 
+	-- between two sectors: a gate opens, the crew walks in and comes out somewhere else on the planet
+	Gate = {
+		Opens = 2.7, -- seconds after the last monster is gone: the heroes cheer (client/Cheer) and the gate has risen
+		Time = 30, -- then everybody goes, wherever they stand
+		Rest = 7, -- the same after the first one went in
+		Reach = 7, -- studs from its middle
+		TripTime = 18, -- longest wait for slow devices
+		Near = { 11, 15 }, -- so far from the crew it opens: right next to them
+		Room = 7, -- clear floor around it
+		Exit = { x = 0, z = 12 }, -- in the new area, right behind the place where heroes land
+	},
 	Run = {
 		TickRate = 20, -- server enemy steps per second
 		SnapshotRate = 10,
@@ -72,12 +93,10 @@ local GameConfig = {
 		MaxEnemiesSurge = 170,
 		Length = 240, -- seconds until the final monster arrives
 		FirstRunLength = 130, -- level 1-1 for a brand new player
-		SurgeEvery = 60,
 		SurgeWarning = 3.5,
 		SurgeTime = 15,
 		SurgeSpawn = 2.6, -- spawn rate multiplier
 		SpawnRing = { 58, 78 }, -- studs from a player, just off screen
-		EliteTimes = { 75, 165 },
 		DamageScale = { 0.45, 0.6, 0.75, 0.85 }, -- damage taken: first run ever, then levels 1, 2 and 3. Later levels hit in full
 		HpPerMinute = 0.42,
 		HpPerExtraPlayer = 0.35, -- elites and bosses only
@@ -87,9 +106,12 @@ local GameConfig = {
 		CardCount = 3,
 		MaxAbilities = 5,
 		MaxPassives = 5,
+		MaxGunCards = 3,
 		MaxCardLevel = 5,
 		Rerolls = 1,
 		FreeRevives = 1,
+		FallTime = 9, -- the whole crew is down: seconds to use a revive before the run is lost
+		WipeTime = 1.6, -- the same when nobody has one left
 		UltKills = 45, -- kills to fill the ultimate
 	},
 
@@ -234,6 +256,39 @@ local GameConfig = {
 		Gems = 5,
 	},
 
+	-- Health packs and power-ups on the floor (server/Powerups). They lie away from everybody, so there is a reason to run
+	Powerups = {
+		MostHealth = 1, -- at the same time
+		MostPowers = 2,
+		FirstHealth = 14, -- seconds into a sector
+		FirstPower = 6,
+		HealthEvery = 22, -- seconds from one to the next
+		LowEvery = 9, -- the same while somebody is below LowHealth
+		LowHealth = 0.4,
+		PowerEvery = 16,
+		Stay = 25, -- then it is gone
+		Blink = 4, -- its last seconds
+		Away = { 40, 95 }, -- studs from every player who stands
+		Apart = 25,
+		FromDen = 22, -- not among sleeping monsters
+		Room = 5, -- clear floor around it
+		Reach = 5,
+		ReachUp = 8, -- feet this high still touch it
+		Heal = 0.35, -- part of the full health
+		PullTime = 6, -- gems need this long from the far end of the arena
+		PointBelow = 0.6, -- own health: only then an arrow points to a health pack
+		Bomb = { Radius = 26, Push = 50, BigSeconds = 5, BigShare = 0.08 }, -- big ones lose so many seconds of shooting, at most this part of their health
+		-- seconds 0 = at once. bonus multiplies the player's numbers (shared/Stats)
+		Kinds = {
+			Health = { seconds = 0, color = "FF4F8B", icon = "heart", text = "HEALTH BACK!" },
+			Rage = { seconds = 8, color = "FF5A1E", icon = "dumbbell", text = "DOUBLE DAMAGE!", bonus = { damage = 2 } },
+			Speed = { seconds = 8, color = "FFD81E", icon = "wind", text = "SUPER SPEED!", bonus = { speed = 1.4 } },
+			Shield = { seconds = 6, color = "3E9BFF", icon = "star", text = "NOTHING CAN HURT YOU!" },
+			Magnet = { seconds = 0, color = "A436FF", icon = "gem", text = "ALL GEMS FLY TO YOU!" },
+			Bomb = { seconds = 0, color = "FF9A2E", icon = "flame", text = "BOOM!" },
+		} :: { [string]: { seconds: number, color: string, icon: string, text: string, bonus: { [string]: number }? } },
+	},
+
 	-- Rare cards (Weapons.legendaries) in the draft
 	Legendary = {
 		From = 3, -- the first card break that can have one
@@ -314,6 +369,15 @@ local GameConfig = {
 		FrostStar = "rbxassetid://83079770080710", -- frost_star.png
 		SunSpikes = "rbxassetid://106937623557054", -- sun_spikes.png
 		SoftDark = "rbxassetid://131853291454797", -- soft_dark.png
+		-- the effects kit (client/FxKit): 4x4 flipbooks, made by assets/blender/fxbooks.py
+		FxGoo = "rbxassetid://123470623227211",
+		FxBoom = "rbxassetid://114937031900422",
+		FxPuff = "rbxassetid://91220778925355",
+		FxArc = "rbxassetid://101614798031002",
+		FxFrost = "rbxassetid://81653517985027",
+		FxFire = "rbxassetid://79263372762424",
+		FxImpact = "rbxassetid://113728936286343",
+		FxSwirl = "rbxassetid://117605268009325",
 	},
 }
 

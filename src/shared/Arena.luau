@@ -3,6 +3,7 @@
 -- All positions are relative to the arena centre, y = 0 is the floor the monsters walk on.
 
 local GameConfig = require(script.Parent.GameConfig)
+local Anchors = require(script.Parent.Layouts.Anchors)
 local Builder = require(script.Parent.Layouts.Builder)
 local Recipes = require(script.Parent.Layouts.Recipes)
 local P = GameConfig.Platform
@@ -14,7 +15,16 @@ export type Feature = Builder.Feature -- see PARKOUR.md and Layouts/Builder
 export type Scenery = Builder.Scenery -- solid parts of the centrepiece, y from bottom to top
 export type Prop = { index: number, x: number, z: number, turn: number }
 export type Landmark = { model: string, x: number, z: number, turn: number } -- turn in degrees, always a multiple of 90
-export type Layout = { platforms: { Platform }, features: { Feature }, landmark: Landmark?, scenery: { Scenery }, props: { Prop }, half: number }
+export type Anchor = Anchors.Anchor -- what the hook swings on, see shared/Swings
+export type Layout = {
+	platforms: { Platform },
+	features: { Feature },
+	anchors: { Anchor },
+	landmark: Landmark?,
+	scenery: { Scenery },
+	props: { Prop },
+	half: number,
+}
 
 local Arena = {}
 
@@ -43,17 +53,30 @@ local function scatterProps(rng: Random): { Prop }
 	return props
 end
 
--- `planet` = index in Worlds.list: it decides the shape, the seed only the details
-function Arena.make(seed: number, planet: number?): Layout
+local DAY = 25 -- a night planet (31 to 50) has the shape of the planet this many places before it
+
+local function recipeOf(planet: number): Recipes.Recipe
+	return Recipes[planet] or Recipes[(planet - 1) % DAY + 1]
+end
+
+-- sectors 2, 3 and 4 play in other parts of the planet: laid out like planets this many places further on, without their centrepiece
+local AWAY = { [2] = 7, [3] = 13, [4] = 18 }
+
+-- `planet` = index in Worlds.list: it decides the shape, the seed only the details. `area` = 1 to 5, the sector.
+-- The first and the last area are around the planet's own centrepiece
+function Arena.make(seed: number, planet: number?, area: number?): Layout
 	local rng = Random.new(seed)
-	local recipe = Recipes[math.clamp(planet or 1, 1, #Recipes)]
-	local piece = centrepiece(recipe.id)
+	local home = planet or 1
+	local away = AWAY[area or 1]
+	local recipe = if away then Recipes[(home - 1 + away) % #Recipes + 1] else recipeOf(home)
+	local piece = if away then nil else centrepiece(recipe.id)
 	local builder = Builder.new(rng, piece)
 	recipe.draw(builder)
 	local mark = builder.mark
 	return {
 		platforms = builder.platforms,
 		features = builder.features,
+		anchors = Anchors.place(seed, builder.platforms, builder.features, builder.scenery),
 		landmark = if mark and piece then { model = `Landmark{recipe.id}`, x = mark.x, z = mark.z, turn = mark.turn } else nil,
 		scenery = builder.scenery,
 		props = scatterProps(rng),
@@ -63,7 +86,17 @@ end
 
 -- the colour of everything a player can use on this planet
 function Arena.accent(planet: number): Color3
-	return Color3.fromHex(Recipes[math.clamp(planet, 1, #Recipes)].accent)
+	return Color3.fromHex(recipeOf(planet).accent)
+end
+
+-- where on its wheel a cabin is, radians, 0 = out to the side
+function Arena.turn(p: Platform, clock: number): number
+	return p.phase * math.pi * 2 + clock * P.WheelSpeed / p.travel
+end
+
+-- how far the arm of a metronome leans over, radians
+function Arena.lean(p: Platform, clock: number): number
+	return math.asin(p.travel / p.top) * math.sin((clock / P.BeatTime + p.phase) * math.pi * 2)
 end
 
 -- how far a moving platform is from its x, z right now. An Orbit circles x, z at `travel` studs (alongX = clockwise from above).
@@ -74,27 +107,40 @@ function Arena.offset(p: Platform, clock: number): (number, number)
 		local a = p.phase * math.pi * 2 + clock * P.OrbitSpeed / p.travel * (if p.alongX then 1 else -1)
 		return math.cos(a) * p.travel, math.sin(a) * p.travel
 	end
-	local d = math.sin((clock / P.MoverTime + p.phase) * math.pi * 2) * p.travel
+	local d
+	if p.kind == "Wheel" then
+		d = math.cos(Arena.turn(p, clock)) * p.travel
+	elseif p.kind == "Metronome" then
+		d = math.sin(Arena.lean(p, clock)) * p.top
+	else
+		d = math.sin((clock / P.MoverTime + p.phase) * math.pi * 2) * p.travel
+	end
 	if p.alongX then
 		return d, 0
 	end
 	return 0, d
 end
 
--- the middle of a platform right now: x, extra height (a Lift goes from top to top + travel), z
+-- the middle of a platform right now: x, extra height (a Lift goes from top to top + travel, a Wheel to top + 2 travel, a Metronome dips below its top), z
 function Arena.place(p: Platform, clock: number): (number, number, number)
 	if p.kind == "Lift" then
 		return p.x, (0.5 - 0.5 * math.cos((clock / P.LiftTime + p.phase) * math.pi * 2)) * p.travel, p.z
 	end
 	local x, z = Arena.offset(p, clock)
-	return p.x + x, 0, p.z + z
+	local y = 0
+	if p.kind == "Wheel" then
+		y = (1 + math.sin(Arena.turn(p, clock))) * p.travel
+	elseif p.kind == "Metronome" then
+		y = (math.cos(Arena.lean(p, clock)) - 1) * p.top
+	end
+	return p.x + x, y, p.z + z
 end
 
 -- how far a platform has sunk. `touched` = run clock of the first touch, `hold` = seconds it holds.
 -- Returns the drop in studs and whether the whole trip is over.
 function Arena.drop(p: Platform, touched: number, hold: number, clock: number): (number, boolean)
 	local t = clock - touched - hold
-	local depth = p.top + 1.5 + (if p.kind == "Lift" then p.travel else 0)
+	local depth = p.top + 1.5 + (if p.kind == "Lift" then p.travel elseif p.kind == "Wheel" then p.travel * 2 else 0)
 	if t < 0 then
 		return 0, false
 	elseif t < P.SinkTime then

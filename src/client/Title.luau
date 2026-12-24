@@ -1,8 +1,8 @@
 --!strict
--- The curtain. When you join: the loading picture of src/first gets its monsters, its progress bar and the way in. Between hub and
+-- The curtain. When you join: the loading picture of src/first gets its monsters and its progress bar. Between hub and
 -- fights: the same picture with the planet's name and colour while an arena is being built. Beat sheet in VFX.md.
 -- The hub's models load behind it (HUB_SETS). The bar counts what is really there and never goes back. After LONGEST_WAIT a slow
--- device gets in anyway and the rest follows. JUMP IN only shows when it works, and after AUTO_ENTER it goes by itself.
+-- device gets in anyway and the rest follows. A full bar goes straight into the hub, nobody has to press anything.
 
 local ContentProvider = game:GetService("ContentProvider")
 local GuiService = game:GetService("GuiService")
@@ -43,12 +43,12 @@ local DASH_TIPS = { Keyboard = "PRESS SHIFT TO DASH OUT OF TROUBLE", Gamepad = "
 local TIP_TIME = 3.6
 
 -- what stands in the hub loads behind the curtain, so nothing pops in once it is gone
-local HUB_SETS = { "hubbase", "hubshops", "npcs", "heroes", "loot", "arsenal" } -- the last two fill the menus
--- these show up without a warning in the middle of a fight: they load while the player walks around the hub
-local FIGHT_SETS = { "gadgets", "parkour", "globes" }
-local LONGEST_WAIT = 15 -- seconds; a slow phone gets in anyway, the rest follows
-local HELPERS = 6 -- meshes loading at the same time
-local AUTO_ENTER = 9 -- seconds after JUMP IN came up
+local HUB_SETS = { "hubbase", "hubshops", "npcs" } -- only what is in sight on arrival: the curtain waits for these
+-- the rest loads while the player walks around: what fills the menus, then what shows up without a warning in a fight
+local LATER_SETS = { "heroes", "loot", "arsenal", "gadgets", "parkour", "globes" }
+local LONGEST_WAIT = 7 -- seconds; a slow phone gets in anyway, the rest follows
+local HELPERS = 12 -- meshes loading at the same time
+local FULL_BAR = 0.35 -- the full bar is seen before the picture goes
 local SOUND_WAIT = 1.2 -- the title lands without its sound rather than late
 -- how much of the bar each step is worth
 local WORTH = { profile = 0.08, packs = 0.14, meshes = 0.72, game = 0.06 }
@@ -82,11 +82,8 @@ local LAND_SOUNDS = { "BossGather", "PackBurst", "GooBig" }
 
 local tip: TextLabel
 local bar: UI.Bar
-local button: TextButton
-local tapAll: TextButton
 local building = false -- an arena is on its way
 local joining = true -- the first time, with the bar
-local waiting = false -- JUMP IN is on screen
 local tipIndex = math.random(1, #TIPS)
 local landing: Timeline.Handle? = nil
 local visit = 0 -- counts every time the curtain closes
@@ -231,17 +228,11 @@ end
 
 -- IN AND OUT --------------------------------------------------------------------------------------------------------
 
-local function hideControls()
-	bar.frame.Visible = false
-	button.Visible, tapAll.Visible = false, false
-	waiting = false
-end
-
 local function show(small: string, big: string, color: Color3?, line: string?)
 	visit += 1
 	stopLanding()
 	TitleCast.clear()
-	hideControls()
+	bar.frame.Visible = false
 	Input.setContext("Title", true)
 	Sea.tide = 1
 	Backdrop.show(small, big, color)
@@ -262,7 +253,7 @@ local function leave(quick: boolean)
 	local mine = visit
 	stopLanding()
 	TitleCast.close()
-	hideControls()
+	bar.frame.Visible = false
 	Input.setContext("Title", false)
 	Backdrop.leave(if quick then Backdrop.WAYS.quick else Backdrop.WAYS.enter, function(beat: string)
 		if beat == "gone" then
@@ -271,30 +262,6 @@ local function leave(quick: boolean)
 			end
 		elseif not quick then
 			Sound.play(WAY_SOUNDS[beat])
-		end
-	end)
-end
-
-local function enter()
-	if not waiting or building then
-		return
-	end
-	joining = false
-	UI.sound("Click")
-	Sound.play("Bounce")
-	leave(false)
-end
-
-local function offerEntry()
-	local mine = visit
-	bar.frame.Visible = false
-	button.Visible, tapAll.Visible = true, true
-	UI.rise(button, 30, 0.22)
-	waiting = true
-	Sound.play("Reveal")
-	task.delay(AUTO_ENTER, function()
-		if visit == mine then
-			enter()
 		end
 	end)
 end
@@ -364,7 +331,7 @@ local function join()
 			if visit == mine then
 				TitleCast.planets()
 			end
-			preload(FIGHT_SETS)
+			preload(LATER_SETS)
 		end)
 		if not game:IsLoaded() then
 			game.Loaded:Wait()
@@ -379,28 +346,18 @@ local function join()
 			handle = landing
 		end
 		if not building and joining and visit == mine then
-			task.wait(0.25) -- the full bar is seen
+			task.wait(FULL_BAR)
 		end
 		if not building and joining and visit == mine then
-			offerEntry()
+			joining = false
+			Sound.play("Bounce")
+			leave(false)
 		end
 	end)
 end
 
 local function buildControls()
 	local layer: Frame = Backdrop.controls
-	tapAll = UI.new("TextButton", {
-		Name = "Anywhere",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "",
-		AutoButtonColor = false,
-		Selectable = false,
-		Visible = false,
-		ZIndex = 1,
-		Parent = layer,
-	})
-	tapAll.Activated:Connect(enter)
 	tip = UI.label({
 		TextSize = 30,
 		Stroke = 3.5,
@@ -420,21 +377,6 @@ local function buildControls()
 		ZIndex = 3,
 		Parent = layer,
 	})
-	button = UI.button({
-		Text = "JUMP IN!",
-		Variant = "yellow",
-		Size = UDim2.fromOffset(320, 68),
-		TextSize = 44,
-		Sound = false,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 1, -52),
-		Visible = false,
-		ZIndex = 4,
-		OnClick = enter,
-		Parent = layer,
-	})
-	Input.chip(button, "Enter", { Position = UDim2.new(1, -4, 0, 10) })
-	Input.on("Enter", enter)
 end
 
 function Title.init()

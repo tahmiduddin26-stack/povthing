@@ -6,7 +6,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
+local Anchors = require(script.Parent.Anchors)
 local ArenaGear = require(script.Parent.ArenaGear)
+local GroundTones = require(script.Parent.GroundTones)
+local Slices = require(script.Parent.Slices)
 local Models = require(Shared.Models)
 local Rigs = require(Shared.Rigs)
 local Worlds = require(Shared.Worlds)
@@ -29,7 +32,10 @@ type Stand = {
 
 local ArenaView = {}
 ArenaView.origin = Vector3.zero
+ArenaView.clock = 0 -- the run clock of this frame
+ArenaView.area = 1 -- which part of the planet stands here, 1 to 5 like the sectors
 ArenaView.layout = nil :: Arena.Layout?
+ArenaView.anchors = nil :: Anchors.View? -- the hook anchors, client/Game/Swinger lights them up
 
 local LAND = 2000 -- the planet's surface around the arena, only seen from far above and past the outer tiles
 
@@ -88,6 +94,11 @@ local function buildLand(world: Worlds.World, origin: CFrame, parent: Folder)
 	land.Parent = parent
 end
 
+-- between two pieces of the arena: a pause when this frame had enough. False when the arena was cleared meanwhile
+local function goOn(mine: Folder): boolean
+	return not Slices.rest() or folder == mine
+end
+
 -- false when the arena was cleared again while it was being built
 local function buildGround(world: Worlds.World, origin: CFrame, parent: Folder): boolean
 	buildLand(world, origin, parent)
@@ -95,23 +106,24 @@ local function buildGround(world: Worlds.World, origin: CFrame, parent: Folder):
 	local tiles = GameConfig.Arena.Tiles + 4 -- two extra rows outside the walls
 	for x = 1, tiles do
 		for z = 1, tiles do
-			local at = Vector3.new((x - tiles / 2 - 0.5) * size, -2, (z - tiles / 2 - 0.5) * size)
-			put(`{world.kit}Tile`, origin * CFrame.new(at) * CFrame.Angles(0, math.pi / 2 * ((x * 3 + z * 5 + x * z) % 4), 0), parent)
-		end
-		if x % 3 == 0 then
-			task.wait()
-			if folder ~= parent then
+			if not goOn(parent) then
 				return false
 			end
+			local at = Vector3.new((x - tiles / 2 - 0.5) * size, -2, (z - tiles / 2 - 0.5) * size)
+			put(`{world.kit}Tile`, origin * CFrame.new(at) * CFrame.Angles(0, math.pi / 2 * ((x * 3 + z * 5 + x * z) % 4), 0), parent)
 		end
 	end
 	local half = Arena.HALF
 	for side = 0, 3 do
 		local turn = CFrame.Angles(0, side * math.pi / 2, 0)
 		for i = 0, half * 2 / 16 - 1 do
+			if not goOn(parent) then
+				return false
+			end
 			put(`{world.kit}Wall`, origin * turn * CFrame.new(-half + 8 + i * 16, 0, -half - 2), parent)
 		end
-		collider(Vector3.new(half * 2 + 20, 90, 4), origin * turn * CFrame.new(0, 40, -Arena.PLAY_HALF - 4), parent)
+		-- 3 studs behind the last place for a platform: a hero fits through there
+		collider(Vector3.new(half * 2 + 20, 90, 4), origin * turn * CFrame.new(0, 40, -Arena.PLAY_HALF - 5), parent).Name = "Edge"
 	end
 	collider(Vector3.new(half * 2 + 160, 6, half * 2 + 160), origin * CFrame.new(0, -3, 0), parent).Name = "Floor"
 	return true
@@ -147,7 +159,7 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 		end
 	elseif p.kind == "Slab" then
 		ArenaGear.slab(base, p, colors, parent, parts)
-	elseif p.kind == "Lift" or p.kind == "Orbit" then
+	elseif p.kind == "Lift" or p.kind == "Orbit" or p.kind == "Wheel" or p.kind == "Metronome" then
 		ArenaGear.floater(base, p, colors, parent, parts)
 		thickness = 2.6
 	elseif p.kind == "Bouncer" then
@@ -222,65 +234,160 @@ local function buildLandmark(layout: Arena.Layout, colors: ArenaGear.Colors, ori
 end
 
 -- yields a few frames so phones never freeze. Stops by itself when clear() is called meanwhile
-function ArenaView.build(worldIndex: number, seed: number, origin: Vector3)
+-- area: which part of the planet, 1 to 5 like the sectors
+function ArenaView.build(worldIndex: number, seed: number, origin: Vector3, area: number)
 	ArenaView.clear()
 	local world = Worlds.list[worldIndex]
 	local f = Instance.new("Folder")
 	f.Name = "Arena"
 	f.Parent = workspace
 	folder = f
-	ArenaView.origin = origin
-	local layout = Arena.make(seed, worldIndex)
+	ArenaView.origin, ArenaView.area = origin, area
+	local layout = Arena.make(seed, worldIndex, area)
 	ArenaView.layout = layout
 	local at = CFrame.new(origin)
 	if not buildGround(world, at, f) then
 		return
 	end
+	GroundTones.build(worldIndex, area, at, f)
 	local colors = ArenaGear.colors(world, worldIndex)
 	local bare = layout.landmark ~= nil and Rigs.models[layout.landmark.model] == nil -- its mesh is not there yet: plain boxes
 	buildLandmark(layout, colors, at, bare, f)
-	for i, p in layout.platforms do
+	for _, p in layout.platforms do
+		if not goOn(f) then
+			return
+		end
 		table.insert(stands, buildStand(world, colors, at, p, bare, f))
-		if i % 12 == 0 then
-			task.wait()
-			if folder ~= f then
-				return
-			end
-		end
 	end
-	for i, feature in layout.features do
+	for _, feature in layout.features do
+		if not goOn(f) then
+			return
+		end
 		ArenaGear.feature(feature, layout, colors, at, f)
-		if i % 5 == 0 then
-			task.wait()
-			if folder ~= f then
-				return
-			end
-		end
 	end
-	local props = {}
+	ArenaView.anchors = Anchors.build(layout.anchors, origin, f)
+	local kinds = {}
 	local prefix = `{world.kit}Prop`
 	for name in Rigs.models do
 		if string.sub(name, 1, #prefix) == prefix then
-			table.insert(props, name)
+			table.insert(kinds, name)
 		end
 	end
-	if #props == 0 then
+	if #kinds == 0 then
 		return
 	end
-	table.sort(props)
+	table.sort(kinds)
 	for _, prop in layout.props do
-		put(props[(prop.index - 1) % #props + 1], at * CFrame.new(prop.x, 0, prop.z) * CFrame.Angles(0, math.rad(prop.turn), 0), f)
+		if not goOn(f) then
+			return
+		end
+		put(kinds[(prop.index - 1) % #kinds + 1], at * CFrame.new(prop.x, 0, prop.z) * CFrame.Angles(0, math.rad(prop.turn), 0), f)
 	end
 end
 
+local hidden: { [Stand]: boolean } = {}
+local props: { BasePart } = {} -- poles, plants and other small things around the hero of a close shot
+local gone: { BasePart } = {} -- those of them that are not drawn now
+local NEAR, SMALL = 45, 40
+
+local function setHidden(s: Stand, on: boolean)
+	for _, m in s.parts do
+		m.LocalTransparencyModifier = if on then 1 else 0
+	end
+end
+
+-- does the line pass through this box, or closer than `room` to it?
+local function crosses(box: BasePart, from: Vector3, to: Vector3, room: number): boolean
+	local a, b = box.CFrame:PointToObjectSpace(from), box.CFrame:PointToObjectSpace(to)
+	local half, way = box.Size / 2 + Vector3.one * room, b - a
+	local first, last = 0, 1
+	for _, axis in { "X", "Y", "Z" } do
+		local p, d, h = (a :: any)[axis] :: number, (way :: any)[axis] :: number, (half :: any)[axis] :: number
+		if math.abs(d) < 1e-4 then
+			if math.abs(p) > h then
+				return false
+			end
+		else
+			local k1, k2 = (-h - p) / d, (h - p) / d
+			first, last = math.max(first, math.min(k1, k2)), math.min(last, math.max(k1, k2))
+		end
+	end
+	return first <= last
+end
+
+-- a close shot of a hero at `at` begins
+function ArenaView.prepare(at: Vector3)
+	ArenaView.reveal()
+	table.clear(props)
+	local mine: { [BasePart]: boolean } = {}
+	for _, s in stands do
+		for _, m in s.parts do
+			mine[m] = true
+		end
+	end
+	for _, p in if folder then folder:GetDescendants() else {} do
+		if p:IsA("BasePart") and p.Name ~= "Tone" and not mine[p] and p.Transparency < 1 and p.LocalTransparencyModifier == 0 then
+			local size = p.Size
+			local top = p.Position.Y + math.max(size.X, size.Y, size.Z) / 2
+			if (p.Position - at).Magnitude < NEAR and math.max(size.X, size.Y, size.Z) < SMALL and top > at.Y and p.Position.Y > ArenaView.origin.Y then
+				table.insert(props, p)
+			end
+		end
+	end
+end
+
+-- platforms and props between a close camera and the hero are not drawn until reveal(). They stay solid
+function ArenaView.unveil(eye: Vector3, target: Vector3)
+	for _, s in stands do
+		if not hidden[s] and crosses(s.collider, eye, target, 2) then
+			hidden[s] = true
+			setHidden(s, true)
+		end
+	end
+	for i = #props, 1, -1 do
+		local p = props[i]
+		if crosses(p, eye, target, 1.5) then
+			p.LocalTransparencyModifier = 1
+			table.insert(gone, p)
+			table.remove(props, i)
+		end
+	end
+end
+
+function ArenaView.reveal()
+	for s in hidden do
+		setHidden(s, false)
+	end
+	table.clear(hidden)
+	for _, p in gone do
+		p.LocalTransparencyModifier = 0
+	end
+	table.clear(gone)
+end
+
+-- what a close camera has to go around: everything solid but the platforms, the floor and the invisible edge
+function ArenaView.solids(): { Instance }
+	local list = {}
+	for _, p in if folder then folder:GetChildren() else {} do
+		if p:IsA("BasePart") and p.CanCollide and p.Name ~= "Edge" and p.Name ~= "Floor" and p:GetAttribute("Platform") == nil then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
 function ArenaView.clear()
+	table.clear(hidden)
+	table.clear(props)
+	table.clear(gone)
 	if folder then
 		folder:Destroy()
 		folder = nil
 	end
 	table.clear(stands)
 	ArenaGear.clear()
-	ArenaView.layout = nil
+	GroundTones.clear()
+	ArenaView.layout, ArenaView.anchors = nil, nil
 end
 
 -- the server says a platform was stepped on
@@ -310,6 +417,13 @@ function ArenaView.dropOf(id: number, clock: number): number
 	return if s and s.touched then (Arena.drop(s.platform, s.touched, s.hold, clock)) else 0
 end
 
+-- the invisible box of a platform that is coming up again after sinking, nil = it is not
+function ArenaView.rising(id: number, clock: number): BasePart?
+	local s = stands[id]
+	local t = if s and s.touched then clock - s.touched - s.hold else 0
+	return if s and t >= GameConfig.Platform.SinkTime + GameConfig.Platform.DownTime then s.collider else nil
+end
+
 -- 0 = fresh, 1 = about to sink. Nil when it holds forever.
 function ArenaView.strain(id: number, clock: number): number?
 	local s = stands[id]
@@ -333,6 +447,7 @@ local movedParts: { BasePart } = {}
 local movedFrames: { CFrame } = {}
 
 function ArenaView.step(clock: number, dt: number)
+	ArenaView.clock = clock
 	table.clear(movedParts)
 	table.clear(movedFrames)
 	local origin = CFrame.new(ArenaView.origin)

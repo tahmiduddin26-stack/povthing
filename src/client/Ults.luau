@@ -3,6 +3,7 @@
 -- The hit is Weapons.ULT_IMPACT seconds after the press, the moment the server hurts the monsters.
 -- Until then everything travels with the hero, afterwards it stays where it hit. Auras go on for as long as the boost.
 -- Seen from about 70 studs above: big flat shapes count, tall thin ones do not.
+-- Each has its own shape (a mesh of client/FxKit), its own mark on the floor, its own camera movement and its own later sounds ("echo").
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,8 +29,10 @@ local GOLD = rgb("FFD23F")
 local TINY = Vector3.new(0.05, 0.05, 0.05)
 local V, C, A = Vector3.new, CFrame.new, CFrame.Angles
 local take, go, polar = Pieces.take, Pieces.go, Strokes.polar
+local spring, sized = Strokes.spring, Pieces.sized
 
 type Show = {
+	id: string,
 	set: Pieces.Set,
 	aura: Pieces.Set?, -- stays with the hero
 	handle: Timeline.Handle,
@@ -44,6 +47,7 @@ type Show = {
 	calm: boolean,
 	pulse: number, -- for auras
 	bits: { Pieces.Piece }, -- what later beats need again
+	named: { [number]: Pieces.Piece? }, -- the same for single ones, each in its place even if the pool was empty
 }
 type Beat = { at: number, keep: boolean?, run: (Show) -> () }
 type Ult = { beats: { Beat }, length: number, aura: boolean?, stays: boolean? }
@@ -87,14 +91,36 @@ local function gather(s: Show, radius: number, drops: number)
 end
 
 -- everything at once: the white frame, the light on the floor, the bump
-local function strike(s: Show, power: number)
+local function strike(s: Show, power: number, shake: number)
 	local floor = s.set.floor
 	Strokes.core(s.set, s.core, 8 + 12 * power, 2)
 	Vfx.emit("Glow", floor + V(0, 3, 0), s.color, 20 + 30 * power, 1)
 	if s.mine then
 		Vfx.flash(s.color:Lerp(WHITE, 0.7), 0.25 + 0.3 * power, 0.16)
 	end
-	Vfx.shakeFrom(floor, 0.4 + 0.5 * power, 0.35 + 0.25 * power)
+	Vfx.shakeFrom(floor, shake, 0.3 + 0.3 * shake)
+end
+
+-- a movement of the camera, for the one who pressed only. right and up in studs, roll in degrees
+local function jolt(s: Show, right: number, up: number, roll: number, time: number)
+	if s.mine then
+		Vfx.kick(V(right, up, 0), roll, time)
+	end
+end
+
+local function zoom(s: Show, amount: number, time: number, hold: number?)
+	if s.mine then
+		Vfx.punch(amount, time, hold)
+	end
+end
+
+local function sound(s: Show, beat: string, k: number?)
+	Bus.fire("Beat", { what = "Ult", id = s.id, beat = beat, position = s.set.feet, mine = s.mine, k = k })
+end
+
+-- something that is no piece, `wait` seconds from now. It never happens if the effect is called off before
+local function later(s: Show, wait: number, run: () -> ())
+	s.handle:add(task.delay(math.max(wait, 0), run))
 end
 
 local function world(s: Show, offset: Vector3): Vector3
@@ -111,7 +137,7 @@ end
 local SHOWS: { [string]: Ult } = {}
 
 ---------------------------------------------------------------------------
--- ROOKIE, bubble blast: a soap bubble grows around the hero until it bursts
+-- ROOKIE, bubble blast: a soap bubble grows around the hero until it bursts into a crown of water with jets around it
 ---------------------------------------------------------------------------
 
 SHOWS.bubble = {
@@ -123,47 +149,74 @@ SHOWS.bubble = {
 			run = function(s)
 				gather(s, 26, 10)
 				local time = left(s, GATHERED)
-				local skin = keep(s, take(s.set, "Blob", s.color, C(0, 3, 0), V(3, 3, 3), { clear = 0.55, high = true }))
+				local skin = take(s.set, "Blob", s.color, C(0, 3, 0), V(3, 3, 3), { clear = 0.6, high = true })
 				go(skin, time, nil, V(27, 22, 27), "both")
-				local rim = keep(s, take(s.set, "Flat", WHITE, C(0, 3, 0), V(3, 0.05, 3), { texture = T.Ring, high = true }))
-				go(rim, time, nil, V(30, 0.05, 30), "both")
+				-- the soap winds up around it
+				local band = take(s.set, "Ribbon", s.color:Lerp(WHITE, 0.35), C(0, 0, 0), TINY, { high = true, spin = -9 })
+				go(band, time, nil, sized("Ribbon", 31, 17), "both")
 				-- the window that every cartoon bubble mirrors
-				local shine = keep(s, take(s.set, "Blob", WHITE, C(-1, 4, -1), TINY, { clear = 0.05, high = true }))
+				local shine = take(s.set, "Blob", WHITE, C(-1, 4, -1), TINY, { clear = 0.05, high = true })
 				go(shine, time, C(-6.5, 11.5, -4) * A(0, 0.9, 0.3), V(6.5, 1, 2.6), "both")
-				local dot = keep(s, take(s.set, "Blob", WHITE, C(-1, 4, -1), TINY, { clear = 0.05, high = true }))
-				go(dot, time, C(-9.5, 9, 1.5), V(1.8, 1, 1.8), "both")
+				s.named = { skin, band, shine }
 			end,
 		},
 		{
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.5)
-				local skin, rim, shine, dot = s.bits[1], s.bits[2], s.bits[3], s.bits[4]
-				go(skin, 0.09, nil, V(s.radius * 2, 14, s.radius * 2), "out", 0.8)
+				strike(s, 0.4, 0.3)
+				zoom(s, -0.05, 0.4, 0.06) -- the picture breathes out
+				local skin, band, shine = s.named[1], s.named[2], s.named[3]
+				local wide = s.radius * 2
+				go(skin, 0.09, nil, V(wide, 14, wide), "out", 0.8)
 				go(skin, 0.07, nil, nil, "line", 1, 0.09)
-				go(rim, 0.1, C(0, 1, 0), V(s.radius * 2.2, 0.05, s.radius * 2.2), "out")
-				go(rim, 0.3, nil, nil, "line", 1, 0.1)
+				go(band, 0.12, nil, TINY, "in")
 				go(shine, 0.04, nil, TINY, "line")
-				go(dot, 0.04, nil, TINY, "line")
-				table.clear(s.bits)
-				Strokes.splash(s.set, s.color, some(s, 22), 9, s.radius, 4, 3, 0.8)
-				Vfx.emit("Burst", world(s, V(0, 5, 0)), s.core, 40, 1)
+				-- the crown: up and out, then it falls flat
+				for i = 1, if s.quality > 1 then 2 else 1 do
+					local size, wait = wide * (if i == 1 then 0.9 else 0.52), 0.07 * (i - 1)
+					local tone = if i == 1 then s.color else s.color:Lerp(WHITE, 0.45)
+					local crown = take(s.set, "Crown", tone, A(0, i, 0), TINY)
+					go(crown, 0.001, nil, sized("Crown", size * 0.35, 5), "line", nil, wait)
+					go(crown, 0.15, nil, sized("Crown", size, 17), "out", nil, wait + 0.002)
+					go(crown, 0.22, nil, sized("Crown", size * 1.12, 0.6), "in", 0.2, wait + 0.18)
+					go(crown, 0.03, nil, TINY, "line", nil, wait + 0.41)
+				end
+				Strokes.sheet(s.set, s.color:Lerp(BLACK, 0.12), T.FxGoo, wide * 1.1, 1, 0.2)
+				Strokes.splash(s.set, s.color, some(s, 14), 9, s.radius, 4, 3, 0.8)
+				Vfx.emit("FxImpact", world(s, V(0, 5, 0)), s.core, 34, 1)
 				Vfx.emit("Hearts", world(s, V(0, 5, 0)), WHITE, 6, some(s, 12))
 			end,
 		},
 		{
-			at = HIT + 0.1,
+			at = HIT + 0.12,
 			run = function(s)
-				Strokes.ring(s.set, WHITE, 10, s.radius + 6, 0.45, 0, Strokes.pick("GooRing", T.Shockwave))
+				local jets = some(s, 7)
+				for i = 1, jets do
+					local seat = polar(i / jets * math.pi * 2, s.radius * 0.74)
+					spring(
+						s.set,
+						"Pillar",
+						s.color,
+						seat,
+						sized("Pillar", 5.5, 10),
+						{ grow = 0.12, stay = 0.1, gone = 0.22, wait = 0.05 * (i % 2), ease = "back" }
+					)
+				end
 				-- small bubbles swell up and pop one after the other, faster and faster
 				local count = some(s, 9)
 				for i = 1, count do
 					local at = 0.5 * (1 - (1 - i / count) ^ 1.6)
 					local big = rng:NextNumber(5, 9)
-					local ball = take(s.set, "Blob", s.color:Lerp(WHITE, 0.45), C(around(s.radius - 5, 10) + V(0, 2.5, 0)), TINY, { clear = 0.4 })
+					local spot = around(s.radius - 5, 10) + V(0, 2.5, 0)
+					local ball = take(s.set, "Blob", s.color:Lerp(WHITE, 0.45), C(spot), TINY, { clear = 0.4 })
 					go(ball, 0.16, nil, V(big, big, big), "back", nil, at)
 					go(ball, 0.07, nil, V(big, big, big) * 1.5, "out", 1, at + 0.2)
+					if i % 2 == 1 then
+						later(s, at + 0.2, function()
+							sound(s, "echo", i)
+						end)
+					end
 				end
 			end,
 		},
@@ -171,29 +224,29 @@ SHOWS.bubble = {
 }
 
 ---------------------------------------------------------------------------
--- SIR SLAMMER, king quake: his crown slams down and runs out over the floor, three times
+-- SIR SLAMMER, king quake: his crown slams down, and rocks burst out of the floor in three rings, each bigger than the last
 ---------------------------------------------------------------------------
 
-local POINTS = 8
+type Ring = { at: number, count: number, wide: number, tall: number }
+local ROCKS: { Ring } = {
+	{ at = 0.36, count = 7, wide = 8, tall = 7 },
+	{ at = 0.66, count = 10, wide = 10, tall = 10 },
+	{ at = 0.95, count = 14, wide = 12, tall = 14 },
+}
 
--- side `i` of a zigzag ring with 8 points
-local function side(i: number, radius: number, height: number, wide: number, tall: number): (CFrame, Vector3)
-	local function corner(k: number): Vector3
-		local angle, out = k / (POINTS * 2) * math.pi * 2, if k % 2 == 0 then radius * 1.2 else radius * 0.86
-		return V(math.cos(angle) * out, height, math.sin(angle) * out)
+local function rocks(s: Show, k: number)
+	local ring = ROCKS[k]
+	local out, count = s.radius * ring.at, some(s, ring.count)
+	for i = 1, count do
+		local seat = polar((i + k * 0.4) / count * math.pi * 2, out, -0.4) * A(-0.45, 0, 0) * A(0, rng:NextNumber(-0.7, 0.7), 0)
+		local tone = if i % 3 == 0 then s.color else s.color:Lerp(BLACK, 0.45)
+		local size = sized("Rock", ring.wide, ring.tall) * rng:NextNumber(0.85, 1.15)
+		spring(s.set, "Rock", tone, seat, size, { grow = 0.08, stay = 0.22 + 0.1 * (i % 3) / 3, gone = 0.24, look = { dull = true } })
 	end
-	local a, b = corner(i), corner(i + 1)
-	return CFrame.lookAt((a + b) / 2, b), V(wide, tall, (b - a).Magnitude + wide * 0.7)
-end
-
-local function crownWave(s: Show, color: Color3, reach: number, wide: number)
-	for i = 1, POINTS * 2 do
-		local cf0, size0 = side(i, 5, 0.6, wide, 1.6)
-		local cf1, size1 = side(i, reach / 1.2, 0.4, wide * 0.55, 0.8)
-		local wall = take(s.set, "Block", color, cf0, size0)
-		go(wall, 0.3, cf1, size1, "out")
-		go(wall, 0.2, nil, V(0.05, 0.3, size1.Z), "in", nil, 0.2)
-	end
+	Strokes.wall(s.set, if k == 2 then s.color else GOLD, out * 0.5, out * 1.25, 3 + k, 0.36)
+	Strokes.dust(s.set, s.color:Lerp(WHITE, 0.5), some(s, 6), out * 0.6, out * 1.15, 4, 0.5)
+	jolt(s, 0, -0.9 - 0.7 * k, 0, 0.24 + 0.06 * k)
+	Vfx.shakeFrom(s.set.floor, 0.3 + 0.2 * k, 0.3 + 0.07 * k)
 end
 
 SHOWS.quake = {
@@ -205,16 +258,11 @@ SHOWS.quake = {
 			run = function(s)
 				gather(s, 24, 8)
 				local time = left(s, GATHERED)
-				for i = 1, POINTS * 2 do
-					local cf0, size0 = side(i, 1, 4, 0.4, 0.6)
-					local cf1, size1 = side(i, 6.4, 13, 1.5, 2.6)
-					local wall = keep(s, take(s.set, "Block", if i % 2 == 0 then GOLD else rgb("FFE58A"), cf0, size0, { high = true }))
-					go(wall, time, cf1, size1, "back")
-				end
-				for i = 1, POINTS do -- jewels on the points
-					local spot = polar(i / POINTS * math.pi * 2 + math.pi / 2, 7.7, 14)
-					local jewel = keep(s, take(s.set, "Blob", s.color, C(0, 5, 0), TINY, { high = true }))
-					go(jewel, time, spot, V(2, 2, 2), "back")
+				local crown = keep(s, take(s.set, "KingCrown", GOLD, C(0, 3, 0), TINY, { high = true, spin = 1.5 }))
+				go(crown, time, C(0, 13, 0), sized("KingCrown", 19, 11), "back")
+				for i = 1, 4 do -- jewels turn with it
+					local jewel = keep(s, take(s.set, "Blob", s.color, C(0, 5, 0), TINY, { high = true, orbit = 1.5 }))
+					go(jewel, time, polar(i / 4 * math.pi * 2, 8.4, 14.6), V(2.4, 2.4, 2.4), "back")
 				end
 			end,
 		},
@@ -223,62 +271,78 @@ SHOWS.quake = {
 			keep = true,
 			run = function(s)
 				for _, piece in s.bits do -- down it comes
-					go(piece, 0.05, piece.cf - V(0, 12.5, 0), nil, "in")
-					go(piece, 0.01, nil, TINY, "line", nil, 0.05)
+					go(piece, 0.05, piece.cf - V(0, 12.6, 0), nil, "in")
 				end
-				table.clear(s.bits)
 			end,
 		},
 		{
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.55)
-				crownWave(s, GOLD, s.radius * 0.8, 3)
-				Strokes.cracks(s.set, s.dark, s.radius * 0.95, some(s, 8), 4, 1.5, 0.16, 0.7)
-				-- slabs of floor tilt up around him
-				local count = some(s, 9)
-				for i = 1, count do
-					local angle, out = i / count * math.pi * 2, rng:NextNumber(11, 15)
-					local slab = take(s.set, "Block", s.dark:Lerp(s.color, 0.35), polar(angle, out, -2), V(6, 1.2, 4), { dull = true })
-					go(slab, 0.09, polar(angle, out + 1, 1.2) * A(0.55, 0, 0), nil, "out")
-					go(slab, 0.35, polar(angle, out + 1, -2), TINY, "in", nil, 0.6 + 0.3 * i / count)
+				strike(s, 0.5, 0.4)
+				for i, piece in s.bits do
+					if i == 1 then -- the crown is driven flat into the floor
+						go(piece, 0.07, C(0, 0, 0), sized("KingCrown", 25, 5), "out")
+						go(piece, 0.3, nil, V(27, 0.05, 27), "in", 0.4, 0.3)
+						go(piece, 0.03, nil, TINY, "line", nil, 0.6)
+					else
+						go(piece, 0.03, nil, TINY, "line")
+					end
 				end
+				table.clear(s.bits)
+				Strokes.broken(s.set, s.dark, GOLD, s.radius * 2, 0.12, 0.85)
 				Vfx.chunks(world(s, V(0, 0, 0)), s.color, some(s, 10), 1.1, 30, true)
+				rocks(s, 1)
 			end,
 		},
 		{
 			at = HIT + 0.2,
 			run = function(s)
-				if s.quality > 1 then
-					crownWave(s, s.color, s.radius, 3.4)
-				end
-				Vfx.shakeFrom(s.set.floor, 0.7, 0.35)
-				Strokes.dust(s.set, s.color:Lerp(WHITE, 0.5), some(s, 10), 8, s.radius * 0.8, 5, 0.6)
+				rocks(s, 2)
+				sound(s, "echo", 1)
 			end,
 		},
 		{
-			at = HIT + 0.35,
+			at = HIT + 0.42,
 			run = function(s)
-				crownWave(s, s.core, s.radius * 1.2, 4)
-				Strokes.ring(s.set, GOLD, 12, s.radius * 1.3, 0.4)
-				Vfx.shakeFrom(s.set.floor, 0.95, 0.5)
+				rocks(s, 3)
+				sound(s, "echo", 2)
 			end,
 		},
 	},
 }
 
 ---------------------------------------------------------------------------
--- PROF. VOLT, lightning storm: a ring of clouds closes above him and empties itself
+-- PROF. VOLT, lightning storm: a thundercloud winds itself up above him and empties itself in forked bolts
 ---------------------------------------------------------------------------
 
-local function bolts(s: Show, count: number)
+local function fork(s: Show, spot: Vector3, tall: number, wait: number)
+	local seat = C(spot) * A(0, rng:NextNumber(-0.7, 0.7), 0)
+	local size = sized("Fork", tall * 0.52, tall)
+	local bolt = take(s.set, "Fork", s.core, seat, TINY)
+	go(bolt, 0.02, nil, size, "line", nil, wait)
+	go(bolt, 0.05, nil, nil, "line", nil, wait + 0.05, s.color)
+	go(bolt, 0.1, nil, V(size.X * 0.12, tall, 0.2), "in", nil, wait + 0.1)
+	go(bolt, 0.01, nil, TINY, "line", nil, wait + 0.21)
+	later(s, wait, function()
+		Vfx.emit("FxArc", world(s, spot + V(0, 1.5, 0)), s.color, tall * 0.62, 1)
+		Vfx.emit("Glow", world(s, spot + V(0, 1, 0)), s.core, tall * 0.4, 1)
+	end)
+end
+
+local function volley(s: Show, count: number, k: number)
+	local turn = rng:NextNumber(0, 6)
 	for i = 1, count do
-		local spot = world(s, around(s.radius * 0.75, 12))
-		Vfx.lightning(spot + V(rng:NextNumber(-7, 7), 15, -4), spot, s.color)
-		Strokes.ring(s.set, s.color, 2, 7, 0.25, 0.02 * i, nil, 0.16)
+		local out = s.radius * (if i % 2 == 0 then rng:NextNumber(0.3, 0.45) else rng:NextNumber(0.55, 0.78))
+		fork(s, polar(turn + i / count * math.pi * 2, out).Position, rng:NextNumber(24, 30), 0.03 * (i % 3))
+	end
+	jolt(s, if k % 2 == 0 then 0.9 else -0.9, -0.5, if k % 2 == 0 then 0.8 else -0.8, 0.16)
+	if k > 0 then
+		sound(s, "echo", k)
 	end
 end
+
+local STORM = { rgb("2E2A44"), rgb("4A4568"), rgb("6B658C") }
 
 SHOWS.storm = {
 	length = 1.8,
@@ -288,14 +352,15 @@ SHOWS.storm = {
 			keep = true,
 			run = function(s)
 				gather(s, s.radius * 0.8, 6)
-				local time, count = left(s, GATHERED), some(s, 18)
+				zoom(s, -0.05, 0.15, left(s, HIT) - 0.05)
+				local time, count = left(s, GATHERED), some(s, 14)
+				local eye = keep(s, take(s.set, "Funnel", STORM[2], C(0, 10, 0), sized("Funnel", 16, 4), { clear = 0.3, spin = -5, dull = true }))
+				go(eye, time, nil, sized("Funnel", 50, 9), "both")
 				for i = 1, count do
 					local angle = i / count * math.pi * 2
-					local out = if i % 3 == 0 then 36 elseif i % 3 == 1 then 31 else 25
-					local size = V(rng:NextNumber(15, 19), 6, rng:NextNumber(11, 14)) * (if s.quality == 3 then 1 else 1.35)
-					local tone = if i % 3 == 0 then rgb("2E2A44") elseif i % 3 == 1 then rgb("4A4568") else rgb("6B658C")
-					local cloud = keep(s, take(s.set, "Blob", tone, polar(angle - 0.9, 52, 13), size * 0.3, { dull = true, clear = 0.3 }))
-					go(cloud, time, polar(angle, out, 13 + i % 3), size, "both")
+					local size = V(rng:NextNumber(15, 19), 6, rng:NextNumber(11, 14)) * (if s.quality == 3 then 1 else 1.3)
+					local cloud = keep(s, take(s.set, "Blob", STORM[i % 3 + 1], polar(angle - 0.9, 52, 13), size * 0.3, { dull = true, clear = 0.3 }))
+					go(cloud, time, polar(angle, 28 + 4 * (i % 3), 15 + i % 3), size, "both")
 				end
 			end,
 		},
@@ -303,36 +368,40 @@ SHOWS.storm = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.6)
-				for i, cloud in s.bits do -- lit from inside, for a moment
-					go(cloud, 0.03, nil, nil, "line", nil, nil, if i % 2 == 0 then s.color else s.core)
-					go(cloud, 0.22, nil, nil, "line", 0.55, 0.06, if i % 2 == 0 then rgb("4A4568") else rgb("2E2A44"))
+				strike(s, 0.55, 0.55)
+				for i, cloud in s.bits do -- lit from inside, for a moment. The eye opens, so the floor can be seen
+					go(cloud, 0.03, nil, nil, "line", if i == 1 then 0.75 else nil, nil, if i % 2 == 0 then s.color else STORM[3])
+					go(cloud, 0.18, nil, nil, "line", if i == 1 then 0.9 else 0.5, 0.05, STORM[i % 2 + 1])
 				end
-				Strokes.cracks(s.set, s.color, s.radius * 0.95, some(s, 8), 5, 1.6, 0.06, 0.12)
-				if s.quality > 1 then
-					Strokes.cracks(s.set, s.core, s.radius * 0.7, some(s, 5), 4, 0.9, 0.05, 0.1)
+				Strokes.broken(s.set, s.dark, s.color, s.radius * 1.75, 0.05, 0.3)
+				if not s.calm then -- it flickers
+					Strokes.sheet(s.set, s.color, T.FxArc, s.radius * 1.7, 0.55, 0.45)
 				end
-				bolts(s, some(s, 4))
+				fork(s, V(0, 0, 0), 36, 0)
+				volley(s, some(s, 5), 0)
 			end,
 		},
 		{
-			at = HIT + 0.16,
+			at = HIT + 0.17,
 			run = function(s)
-				bolts(s, some(s, 3))
+				volley(s, some(s, 4), 1)
 			end,
 		},
 		{
-			at = HIT + 0.3,
+			at = HIT + 0.36,
 			run = function(s)
-				bolts(s, some(s, 4))
-				Strokes.ring(s.set, rgb("8C7BFF"), 14, s.radius, 0.5)
-				Vfx.shakeFrom(s.set.floor, 0.4, 0.25)
+				volley(s, some(s, 6), 2)
+				if not s.calm then
+					Strokes.sheet(s.set, rgb("8C7BFF"), T.FxArc, s.radius * 1.9, 0.6, 0.5)
+				end
+				Strokes.wall(s.set, rgb("8C7BFF"), 14, s.radius, 3, 0.45)
+				Vfx.shakeFrom(s.set.floor, 0.45, 0.3)
 			end,
 		},
 		{
-			at = HIT + 0.5,
+			at = HIT + 0.55,
 			run = function(s)
-				shrink(s.bits, 0.35, 0.4)
+				shrink(s.bits, 0.35, 0.35)
 				Vfx.emit("Spark", world(s, V(0, 3, 0)), s.color, 6, some(s, 12))
 			end,
 		},
@@ -340,25 +409,25 @@ SHOWS.storm = {
 }
 
 ---------------------------------------------------------------------------
--- CHEF CHOMP, dinner bell: the bell swings over a round table that is laid in one go
+-- CHEF CHOMP, dinner bell: the bell swings over a round table that is laid in one go. The camera sways with it
 ---------------------------------------------------------------------------
 
-type BellPart = { kind: Pieces.Kind, color: Color3, at: Vector3, size: Vector3 }
-local BELL: { BellPart } = {
-	{ kind = "Blob", color = rgb("FFC52E"), at = V(0, -4, 0), size = V(11, 12, 11) },
-	{ kind = "Disc", color = rgb("FFB01F"), at = V(0, -7, 0), size = V(12, 4, 12) },
-	{ kind = "Disc", color = rgb("E88A12"), at = V(0, -9.4, 0), size = V(15.5, 1.5, 15.5) },
-	{ kind = "Disc", color = rgb("FF6A4A"), at = V(0, -6, 0), size = V(12.5, 1.1, 12.5) },
-	{ kind = "Blob", color = rgb("7A3C10"), at = V(0, -10.6, 0), size = V(4.2, 4.2, 4.2) },
-	{ kind = "Blob", color = rgb("FFF3C4"), at = V(-3, -0.4, -2.2), size = V(3.4, 2, 2) },
-	{ kind = "Blob", color = rgb("E88A12"), at = V(0, 2.6, 0), size = V(3.6, 2.6, 3.6) },
-}
+local BELL_TOP, BELL_TALL = 23, 17
 
 local function swing(s: Show, tilt: number, scale: number, time: number, ease: Pieces.Ease, wait: number?)
-	for i, piece in s.bits do
-		local part = BELL[i]
-		go(piece, time, C(0, 20, 0) * A(0, 0, tilt) * C(part.at * scale), part.size * scale, ease, nil, wait)
-	end
+	local tall = BELL_TALL * scale
+	local hung = C(0, BELL_TOP, 0) * A(0, 0, tilt)
+	go(s.named[1], time, hung * C(0, -tall, 0), sized("Bell", 16 * scale, tall), ease, nil, wait)
+	go(s.named[2], time, C(0, BELL_TOP, 0) * A(0, 0, tilt * 1.35) * C(0, -tall, 0), V(4.4, 4.4, 4.4) * scale, ease, nil, wait)
+end
+
+-- one stroke of the bell: a wave you can see
+local function ding(s: Show, color: Color3, k: number)
+	Strokes.wall(s.set, color, 8, s.radius * (0.95 + 0.08 * k), 4, 0.42)
+	Strokes.ring(s.set, WHITE, 6, s.radius * 0.9, 0.4, 0.05, T.Ring, 0.5)
+	Vfx.emit("FxImpact", world(s, V(if k % 2 == 0 then 7 else -7, 8, 0)), s.core, 13, 1)
+	Vfx.emit("Hearts", world(s, V(0, 5, 0)), WHITE, 8, some(s, 12))
+	jolt(s, if k % 2 == 0 then 1.7 else -1.5, 0, (if k % 2 == 0 then 2.4 else -2) * (1 - 0.2 * k), 0.36)
 end
 
 SHOWS.feast = {
@@ -369,14 +438,9 @@ SHOWS.feast = {
 			keep = true,
 			run = function(s)
 				gather(s, 24, 8)
-				for _, part in BELL do
-					local at = C(0, 20, 0) * C(part.at * 0.1)
-					local piece = take(s.set, part.kind, part.color, at, part.size * 0.1, { high = true, dull = true })
-					if not piece then
-						break -- swing() counts on the order
-					end
-					keep(s, piece)
-				end
+				local bell = take(s.set, "Bell", rgb("FFC52E"), C(0, BELL_TOP, 0), TINY, { high = true, dull = true })
+				local clapper = take(s.set, "Blob", rgb("7A3C10"), C(0, BELL_TOP, 0), TINY, { high = true, dull = true })
+				s.named = { bell, clapper }
 				swing(s, 0.75, 1, left(s, GATHERED), "both")
 			end,
 		},
@@ -384,7 +448,7 @@ SHOWS.feast = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.4)
+				strike(s, 0.35, 0.2)
 				swing(s, -0.7, 1.12, 0.09, "out")
 				-- the table: a red cloth, a cream one over it, plates with food
 				for i, cloth in { { rgb("FF6A4A"), 62, 0.04 }, { rgb("FFF4DE"), 55, 0.1 } } :: { any } do
@@ -396,55 +460,61 @@ SHOWS.feast = {
 				for i = 1, count do
 					local angle, late = i / count * math.pi * 2, 0.03 * i
 					local gone = 0.7 + 0.35 * i / count
-					local plate = take(s.set, "Disc", WHITE, polar(angle, 19.5, 0.3), TINY, { dull = true })
+					local seat = polar(angle, 19.5, 0.3)
+					local plate = take(s.set, "Disc", WHITE, seat, TINY, { dull = true })
 					go(plate, 0.14, nil, V(9.5, 0.3, 9.5), "back", nil, late)
 					go(plate, 0.18, nil, TINY, "in", nil, gone)
-					local rim = take(s.set, "Disc", rgb("6FD6C0"), polar(angle, 19.5, 0.4), TINY, { dull = true })
+					local rim = take(s.set, "Disc", rgb("6FD6C0"), seat + V(0, 0.1, 0), TINY, { dull = true })
 					go(rim, 0.14, nil, V(6.8, 0.3, 6.8), "back", nil, late + 0.02)
 					go(rim, 0.18, nil, TINY, "in", nil, gone)
-					local food = take(s.set, "Blob", Vfx.PARTY[i % #Vfx.PARTY + 1], polar(angle, 19.5, 1.4), TINY, { dull = true })
+					local food = take(s.set, "Blob", Vfx.PARTY[i % #Vfx.PARTY + 1], seat + V(0, 1.1, 0), TINY, { dull = true })
 					go(food, 0.16, nil, V(4.4, 3.2, 3.6), "back", nil, late + 0.05)
 					go(food, 0.12, nil, TINY, "in", nil, gone - 0.1)
+					if i % 2 == 1 then
+						later(s, late + 0.1, function() -- it is hot
+							Vfx.emit("FxPuff", world(s, seat.Position + V(0, 4, 0)), WHITE, 6, 1)
+						end)
+					end
 				end
-				Strokes.ring(s.set, GOLD, 8, s.radius, 0.45)
-				Vfx.emit("Hearts", world(s, V(0, 5, 0)), WHITE, 8, some(s, 16))
+				ding(s, GOLD, 0)
 			end,
 		},
 		{
-			at = HIT + 0.2,
+			at = HIT + 0.22,
 			run = function(s)
 				swing(s, 0.55, 1.05, 0.18, "both")
-				Strokes.ring(s.set, rgb("8CFF9E"), 8, s.radius, 0.5, 0.05)
+				ding(s, rgb("8CFF9E"), 1)
+				sound(s, "echo", 1)
 			end,
 		},
 		{
-			at = HIT + 0.42,
+			at = HIT + 0.46,
 			run = function(s)
 				swing(s, -0.35, 1, 0.2, "both")
-				Strokes.ring(s.set, GOLD, 8, s.radius * 1.1, 0.55, 0.05, T.Ring)
-				Vfx.emit("Hearts", world(s, V(0, 5, 0)), WHITE, 7, some(s, 10))
+				ding(s, GOLD, 2)
+				sound(s, "echo", 2)
 			end,
 		},
 		{
-			at = HIT + 0.9,
+			at = HIT + 0.95,
 			run = function(s)
 				swing(s, 0, 0.02, 0.28, "in")
-				table.clear(s.bits)
 			end,
 		},
 	},
 }
 
 ---------------------------------------------------------------------------
--- FROSTINE, deep freeze: a bud of ice that snaps open into a flower
+-- FROSTINE, deep freeze: splinters close around her, ice shoots out of the floor in three rings, everything stands still, then it shatters
 ---------------------------------------------------------------------------
 
-type Layer = { count: number, long: number, wide: number, color: Color3, height: number }
-local PETALS: { Layer } = {
-	{ count = 7, long = 38, wide = 14, color = rgb("4FB4F2"), height = 0.4 },
-	{ count = 7, long = 27, wide = 11, color = rgb("9BE4FF"), height = 0.9 },
-	{ count = 6, long = 16, wide = 7.5, color = rgb("F2FCFF"), height = 1.5 },
+type Frost = { count: number, out: number, wide: number, tall: number, lean: number }
+local ICE: { Frost } = {
+	{ count = 6, out = 12, wide = 9, tall = 13, lean = 0.45 },
+	{ count = 9, out = 0.42, wide = 12, tall = 13, lean = 0.6 },
+	{ count = 14, out = 0.7, wide = 14, tall = 12, lean = 0.75 },
 }
+local STILL = 0.62 -- seconds nothing moves
 
 SHOWS.freeze = {
 	length = 1.9,
@@ -454,19 +524,13 @@ SHOWS.freeze = {
 			keep = true,
 			run = function(s)
 				gather(s, 34, 10)
-				local time = left(s, GATHERED)
-				for l, layer in PETALS do
-					if s.quality == 1 and l == 2 then
-						continue
-					end
-					for i = 1, layer.count do
-						local angle = (i + l * 0.5) / layer.count * math.pi * 2
-						local out = 2.5 + (3 - l) * 1.6
-						-- standing up and leaning in: a closed bud
-						local seat = polar(angle, out + 4, 1) * A(0.4, 0, 0)
-						local petal = keep(s, take(s.set, "Blob", layer.color, seat, TINY, { high = true, clear = 0.08 }))
-						go(petal, time, polar(angle, out, 6) * A(1.35, 0, 0), V(layer.wide * 0.55, 0.9, 13), "both")
-					end
+				local time, count = left(s, GATHERED), some(s, 12)
+				for i = 1, count do
+					local angle = i / count * math.pi * 2
+					local tone = if i % 2 == 0 then s.color else s.color:Lerp(WHITE, 0.5)
+					local shard = keep(s, take(s.set, "Shard", tone, polar(angle, 42, 8) * A(-0.3, 0, i), TINY, { high = true, dull = true }))
+					go(shard, time * 0.3, nil, sized("Shard", 9), "out")
+					go(shard, time * 0.7, polar(angle, 5.5, 6) * A(-1.25, 0, i), sized("Shard", 12), "in", nil, time * 0.3)
 				end
 			end,
 		},
@@ -474,79 +538,101 @@ SHOWS.freeze = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.55)
-				local n = 0
-				for l, layer in PETALS do
+				strike(s, 0.5, 0.35)
+				zoom(s, 0.07, 0.3, STILL) -- the camera freezes with them
+				shrink(s.bits, 0.05, 0)
+				for l, ring in ICE do
 					if s.quality == 1 and l == 2 then
 						continue
 					end
-					for i = 1, layer.count do
-						n += 1
-						local angle = (i + l * 0.5) / layer.count * math.pi * 2
-						local petal = s.bits[n]
-						go(petal, 0.09, polar(angle, layer.long * 0.52, layer.height) * A(0.03, 0, 0), V(layer.wide, 0.8, layer.long), "out", 0.25)
-						-- the outer leaves break first
-						go(petal, 0.28, nil, V(0.05, 0.4, layer.long * 0.8), "in", nil, 0.5 + 0.18 * (l - 1) + 0.12 * i / layer.count)
+					local count = some(s, ring.count)
+					for i = 1, count do
+						local angle = (i + l * 0.5) / count * math.pi * 2
+						local out = (if ring.out < 1 then ring.out * s.radius else ring.out) * rng:NextNumber(0.94, 1.06)
+						local seat = polar(angle, out, -0.5) * A(-ring.lean, 0, 0) * A(0, i, 0)
+						local tone = if i % 3 == 0 then s.color:Lerp(WHITE, 0.55) else s.color
+						spring(s.set, "Ice", tone, seat, sized("Ice", ring.wide, ring.tall) * rng:NextNumber(0.85, 1.15), {
+							wait = 0.045 * (l - 1),
+							grow = 0.08,
+							stay = STILL - 0.045 * l - 0.08 + 0.05 * (3 - l),
+							gone = 0.1,
+							look = { dull = true },
+						})
 					end
 				end
-				table.clear(s.bits)
-				local sheet = take(s.set, "Disc", s.color, C(0, 0.02, 0), V(6, 0.05, 6), { clear = 0.55, dull = true })
-				go(sheet, 0.14, nil, V(s.radius * 1.9, 0.05, s.radius * 1.9), "out")
-				go(sheet, 0.7, nil, nil, "line", 1, 0.5)
-				local frost = Strokes.pick("FrostStar", T.Rays)
-				Strokes.ring(s.set, WHITE, 10, s.radius * 0.9, 0.7, 0, frost)
-				-- crystals out where the cold ends
-				local count = some(s, 16)
-				for i = 1, count do
-					local angle, tall = i / count * math.pi * 2 + rng:NextNumber(-0.1, 0.1), rng:NextNumber(4, 7)
-					local out = s.radius * rng:NextNumber(0.6, 0.78)
-					local lean = polar(angle, out, tall * 0.3) * A(-0.7, 0.4, 0)
-					local ice = take(s.set, "Block", if i % 2 == 0 then s.core else s.color, polar(angle, out, -1), TINY, { clear = 0.1 })
-					go(ice, 0.08, lean, V(1.8, tall, 1.8), "out", nil, 0.02)
-					go(ice, 0.2, nil, TINY, "in", nil, 0.6 + 0.5 * i / count)
-				end
+				local ground = take(s.set, "Disc", s.color, C(0, 0.02, 0), V(6, 0.05, 6), { clear = 0.5, dull = true })
+				go(ground, 0.14, nil, V(s.radius * 1.9, 0.05, s.radius * 1.9), "out")
+				go(ground, 0.5, nil, nil, "line", 1, STILL + 0.1)
+				Strokes.sheet(s.set, WHITE, T.FxFrost, s.radius * 1.95, 1.15, 0.3)
+				Strokes.ring(s.set, WHITE, 10, s.radius * 0.9, 0.7, 0, Strokes.pick("FrostStar", T.Rays))
 				Vfx.emit("Spark", world(s, V(0, 2, 0)), WHITE, 9, some(s, 14))
 			end,
 		},
 		{
-			at = HIT + 0.1,
+			at = HIT + STILL, -- it lets go
 			run = function(s)
+				sound(s, "echo", 1)
+				jolt(s, 0, 0.8, 0, 0.2)
+				Vfx.shakeFrom(s.set.floor, 0.4, 0.3)
+				local count = some(s, 22)
+				for i = 1, count do
+					local angle, out = i * 2.4, s.radius * rng:NextNumber(0.2, 0.7)
+					local turn = A(rng:NextNumber(0, 6), 0, rng:NextNumber(0, 6))
+					local shard = take(s.set, "Shard", if i % 2 == 0 then WHITE else s.color, polar(angle, out, 4) * turn, sized("Shard", 5), { dull = true })
+					go(shard, 0.2, polar(angle, out + 5, 11) * turn * A(1, 0, 1), nil, "out")
+					go(shard, 0.25, polar(angle, out + 8, 0) * turn * A(2, 0, 2), sized("Shard", 1), "in", nil, 0.2)
+					go(shard, 0.03, nil, TINY, "line", nil, 0.45)
+				end
 				Strokes.ring(s.set, s.color, 20, s.radius, 0.5)
-				Strokes.star(s.set, { WHITE, s.core }, some(s, 12), 13, 1.6, 2.2, 0.7)
+				for i = 1, some(s, 4) do
+					Vfx.emit("FxFrost", world(s, polar(i * 1.6, s.radius * 0.45, 3).Position), s.core, 18, 1)
+				end
 			end,
 		},
 	},
 }
 
 ---------------------------------------------------------------------------
--- KABOOM, boom shower: shadows on the floor first, then the round bombs that made them
+-- KABOOM, boom shower: shadows on the floor first, then the burning rocks that made them, one enormous
 ---------------------------------------------------------------------------
 
--- a shadow that grows for `time` seconds, a bomb that falls into it, a boom
-local function bomb(s: Show, spot: Vector3, size: number, time: number)
-	local rim = take(s.set, "Disc", rgb("FF9A2E"), C(spot + V(0, 0.1, 0)), TINY)
-	go(rim, time * 0.8, nil, V(size * 2 + 1.6, 0.05, size * 2 + 1.6), "both")
-	go(rim, 0.12, nil, TINY, "in", nil, time)
-	local shade = take(s.set, "Disc", BLACK, C(spot + V(0, 0.16, 0)), TINY, { dull = true })
-	go(shade, time * 0.8, nil, V(size * 2, 0.05, size * 2), "both")
-	go(shade, 0.4, nil, TINY, "in", nil, time + 0.35 + rng:NextNumber(0, 0.3)) -- stays as a scorch mark
-	local high, fall = spot + V(12, 62, -10), math.min(0.26, time)
-	local land = spot + V(0, size * 0.4, 0)
-	local shell = V(size, size, size)
-	local looks = { { rgb("231D33"), V(0, 0, 0), shell }, { GOLD, V(size * 0.35, size * 0.5, -size * 0.1), shell * 0.38 } } :: { any }
-	if s.quality > 1 then
-		table.insert(looks, { rgb("8A84A8"), V(-size * 0.2, size * 0.36, -size * 0.12), shell * 0.3 })
-	end
-	for i, look in looks do
-		local ball = take(s.set, "Blob", look[1], C(high + look[2]), TINY, { dull = i ~= 2 })
-		go(ball, 0.01, nil, look[3], "line", nil, time - fall)
-		go(ball, fall - 0.01, C(land + look[2]), look[3], "in", nil, time - fall + 0.01)
-		go(ball, 0.01, nil, TINY, "line", nil, time)
-	end
-end
+local FALL = V(16, 60, -14)
+local TAIL = CFrame.lookAt(Vector3.zero, FALL) * A(-math.pi / 2, 0, 0) -- a meteor's flames point back up along its way
+local HOT = rgb("FF8A2A")
+local SCORCH = rgb("6B4A38")
 
-local function boom(s: Show, spot: Vector3, size: number)
-	Vfx.explosion(world(s, spot), size * 1.6, s.color)
+-- a shadow that grows for `time` seconds, a meteor that falls into it, a boom
+local function meteor(s: Show, spot: Vector3, size: number, time: number, k: number?)
+	local rim = take(s.set, "Flat", rgb("FF9A2E"), C(spot + V(0, 0.16, 0)), TINY, { texture = T.Ring })
+	go(rim, time * 0.8, nil, V(size * 2.2, 0.05, size * 2.2), "both")
+	go(rim, 0.12, nil, TINY, "in", nil, time)
+	local shade = take(s.set, "Disc", SCORCH, C(spot + V(0, 0.1, 0)), TINY, { dull = true, clear = 0.5 })
+	go(shade, time * 0.8, nil, V(size * 1.5, 0.05, size * 1.5), "both")
+	-- what stays is a light brown smudge. Anything dark and wide reads as a hole
+	go(shade, 0.1, nil, V(size, 0.05, size), "out", 0.65, time)
+	go(shade, 0.35, nil, nil, "line", 1, time + 0.3)
+	local fall = math.min(0.28, time)
+	local full = sized("Meteor", size * 1.25)
+	local rock = take(s.set, "Meteor", HOT, TAIL + spot + FALL, TINY)
+	go(rock, 0.01, nil, full, "line", nil, time - fall)
+	go(rock, fall - 0.01, TAIL + spot + V(0, size * 0.35, 0), full, "in", nil, time - fall + 0.01)
+	go(rock, 0.01, nil, TINY, "line", nil, time)
+	Strokes.broken(s.set, s.dark, if size > 6 then HOT else nil, size * 3, 0.06, 0.45, time, C(spot + V(0, 0.2, 0)))
+	Strokes.wall(s.set, rgb("FFC05A"), size * 0.5, size * 2.1, size * 0.4, 0.3, time, spot)
+	later(s, time, function()
+		local at = world(s, spot)
+		Vfx.emit("FxBoom", at + V(0, size * 0.5, 0), HOT, size * 3.6, 1)
+		Vfx.emit("Glow", at + V(0, 2, 0), GOLD, size * 3, 1)
+		Vfx.chunks(at, s.color, some(s, 5), 0.8, 24, true)
+		Vfx.shakeFrom(at, 0.18 + size * 0.03, 0.25)
+		jolt(s, rng:NextNumber(-0.5, 0.5), -0.09 * size, 0, 0.18)
+		if k then
+			sound(s, "echo", k)
+		end
+	end)
+	later(s, time + 0.3, function() -- what is left burns
+		Vfx.emit("FxFire", world(s, spot + V(0, size * 0.5, 0)), HOT, size * 1.2, 1)
+	end)
 end
 
 SHOWS.meteor = {
@@ -558,20 +644,17 @@ SHOWS.meteor = {
 			keep = true,
 			run = function(s)
 				gather(s, s.radius, 0)
-				local first = math.max(some(s, 5), 3)
-				local later = some(s, 7)
 				local turn = rng:NextNumber(0, 6)
+				meteor(s, polar(turn, 15).Position, 13, left(s, HIT))
+				local first = math.max(some(s, 4), 2)
 				for i = 1, first do
-					local spot = polar(turn + i / first * math.pi * 2, 19).Position
-					bomb(s, spot, 7.5, left(s, HIT))
-					s.handle:add(task.delay(left(s, HIT), boom, s, spot, 7.5))
+					meteor(s, polar(turn + (i + 0.2) / (first + 1) * math.pi * 2, 23).Position, 7, left(s, HIT) + 0.02 * i)
 				end
 				-- the rest comes in ever faster
-				for i = 1, later do
+				local after = some(s, 8)
+				for i = 1, after do
 					local spot = polar(turn + i * 2.4, s.radius * rng:NextNumber(0.6, 0.9)).Position
-					local at = HIT + 0.1 + 0.55 * (1 - (1 - i / later) ^ 1.7)
-					bomb(s, spot, 5, left(s, at))
-					s.handle:add(task.delay(left(s, at), boom, s, spot, 5))
+					meteor(s, spot, rng:NextNumber(4.6, 6), left(s, HIT + 0.12 + 0.6 * (1 - (1 - i / after) ^ 1.7)), i)
 				end
 			end,
 		},
@@ -579,33 +662,23 @@ SHOWS.meteor = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.6)
+				strike(s, 0.55, 0.75)
+				zoom(s, 0.05, 0.5)
 				Strokes.ring(s.set, s.color, 14, s.radius, 0.45)
-				Strokes.cracks(s.set, rgb("FF8A2A"), 26, some(s, 6), 4, 1.3, 0.12, 0.5)
 			end,
 		},
 	},
 }
 
 ---------------------------------------------------------------------------
--- SHADE, shadow rush: a black pool with a burning rim, and copies that break out of it
+-- SHADE, shadow rush: a black pool with a burning rim, and hooded copies that break out of it and cut
 ---------------------------------------------------------------------------
 
--- a dark figure with a bright edge, seen from above
-local function figure(s: Show, from: CFrame, to: CFrame, time: number, ease: Pieces.Ease, gone: number)
-	local looks = {
-		{ "Disc", s.color, V(0, 0.4, 0), V(5.2, 0.2, 5.2) },
-		{ "Blob", BLACK, V(0, 2.6, 0), V(3.6, 4.6, 2.8) },
-		{ "Blob", BLACK, V(0, 5.6, -0.3), V(2.6, 2.6, 2.6) },
-	} :: { any }
-	for i, look in looks do
-		if s.quality == 1 and i == 3 then
-			continue
-		end
-		local piece = take(s.set, look[1], look[2], from * C(look[3]), look[4], { dull = i > 1 })
-		go(piece, time, to * C(look[3]), nil, ease)
-		go(piece, 0.14, nil, TINY, "in", nil, gone)
-	end
+-- a copy that runs from one place to the other and is gone after `gone` seconds
+local function ghost(s: Show, from: CFrame, to: CFrame, time: number, ease: Pieces.Ease, gone: number, wide: number)
+	local copy = take(s.set, "Ghost", s.color:Lerp(BLACK, 0.3), from, sized("Ghost", wide * 0.5), { dull = true })
+	go(copy, time, to, sized("Ghost", wide), ease)
+	go(copy, 0.12, nil, V(0.05, wide * 1.2, 0.05), "in", nil, gone)
 end
 
 SHOWS.shadow = {
@@ -618,14 +691,17 @@ SHOWS.shadow = {
 			run = function(s)
 				gather(s, 22, 0)
 				local time = left(s, GATHERED)
-				local rim = keep(s, take(s.set, "Disc", s.color, C(0, 0.1, 0), TINY))
+				local rim = take(s.set, "Disc", s.color, C(0, 0.1, 0), TINY)
 				go(rim, time, nil, V(15, 0.05, 15), "both")
-				local pool = keep(s, take(s.set, "Disc", BLACK, C(0, 0.2, 0), TINY, { dull = true }))
+				local pool = take(s.set, "Disc", BLACK, C(0, 0.2, 0), TINY, { dull = true })
 				go(pool, time, nil, V(13.4, 0.05, 13.4), "both")
+				local band = take(s.set, "Ribbon", s.color, C(0, 0, 0), sized("Ribbon", 40, 3), { high = true, spin = 10 })
+				go(band, time, nil, sized("Ribbon", 13, 12), "in")
+				s.named = { rim, pool, band }
 				local count = some(s, 6)
 				for i = 1, count do -- they step into him
 					local angle = i / count * math.pi * 2
-					figure(s, polar(angle, 21), polar(angle, 1), time, "in", time)
+					ghost(s, polar(angle, 23) * A(0, math.pi, 0), polar(angle, 2) * A(0, math.pi, 0), time, "in", time, 8)
 				end
 			end,
 		},
@@ -633,14 +709,19 @@ SHOWS.shadow = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.35)
-				local rim, pool = s.bits[1], s.bits[2]
+				strike(s, 0.3, 0.2)
+				if s.mine then -- for a blink the world has no colour
+					Vfx.drain(0.8, 0.28)
+				end
+				zoom(s, 0.08, 0.3)
+				local rim, pool, band = s.named[1], s.named[2], s.named[3]
 				local wide = s.radius * 2
 				go(rim, 0.09, nil, V(wide + 2.6, 0.05, wide + 2.6), "out")
 				go(rim, 0.45, nil, TINY, "in", nil, 0.6)
 				go(pool, 0.08, nil, V(wide, 0.05, wide), "out")
 				go(pool, 0.4, nil, TINY, "in", nil, 0.62)
-				table.clear(s.bits)
+				go(band, 0.18, nil, sized("Ribbon", wide, 1), "out")
+				go(band, 0.05, nil, TINY, "line", nil, 0.18)
 				local count = some(s, 26)
 				for i = 1, count do -- the jagged edge
 					local angle, long = i / count * math.pi * 2, if i % 3 == 0 then rng:NextNumber(12, 16) else rng:NextNumber(5, 9)
@@ -651,30 +732,30 @@ SHOWS.shadow = {
 				local clones = math.max(some(s, 6), 3)
 				for i = 1, clones do
 					local angle = (i + 0.5) / clones * math.pi * 2
-					figure(s, polar(angle, 2, 0.4), polar(angle, 27, 0.4), 0.2, "out", 0.34 + 0.04 * i)
-					local streak = take(s.set, "Blob", s.core, polar(angle, 3, 1), V(1.6, 0.6, 2))
-					go(streak, 0.12, polar(angle, 14, 1), V(1.8, 0.6, 22), "out")
-					go(streak, 0.16, polar(angle, 21, 1), V(0.05, 0.4, 10), "in", nil, 0.14)
+					ghost(s, polar(angle, 2, 0.4), polar(angle, 25, 0.4), 0.2, "out", 0.32 + 0.04 * i, 13)
+					-- and what it cuts at the end of its run
+					local wait = 0.13 + 0.03 * i
+					local cut = take(s.set, "Slash", s.color, polar(angle, 21, 3) * A(0, 0.7, 0), TINY)
+					go(cut, 0.07, polar(angle, 25, 3), sized("Slash", 20, 1.6), "out", nil, wait)
+					go(cut, 0.14, polar(angle, 29, 3) * A(0, -0.4, 0), V(24, 0.1, 3), "in", nil, wait + 0.09)
+					go(cut, 0.02, nil, TINY, "line", nil, wait + 0.23)
 				end
 				if s.aura then
 					local ring = take(s.aura, "Disc", s.color, C(0, 0.35, 0), TINY, { high = true })
 					go(ring, 0.2, nil, V(9, 0.05, 9), "back", nil, 0.6)
 					local hole = take(s.aura, "Disc", BLACK, C(0, 0.42, 0), TINY, { high = true, dull = true })
 					go(hole, 0.2, nil, V(7.8, 0.05, 7.8), "back", nil, 0.6)
-					for i = 1, 3 do
-						local wisp =
-							take(s.aura, "Blob", if i == 1 then s.color else BLACK, polar(i * 2.1, 4.6, 1.2), TINY, { high = true, dull = i > 1, orbit = 5 })
-						go(wisp, 0.2, nil, V(1.1, 0.9, 3.4) * 1, "back", nil, 0.6)
-						go(wisp, 0.01, polar(i * 2.1, 4.6, 1.2) * A(0, math.pi / 2, 0), nil, "line", nil, 0.82)
-					end
+					local veil = take(s.aura, "Ribbon", s.color, C(0, 0.4, 0), TINY, { high = true, spin = 6 })
+					go(veil, 0.25, nil, sized("Ribbon", 9.5, 4), "back", nil, 0.6)
 				end
 			end,
 		},
 		{
-			at = HIT + 0.12,
+			at = HIT + 0.17,
 			run = function(s)
+				sound(s, "echo", 1)
 				Strokes.ring(s.set, s.color, 12, s.radius * 1.35, 0.4)
-				Vfx.emit("Smoke", world(s, V(0, 2, 0)), s.color, 8, some(s, 10))
+				Vfx.emit("FxPuff", world(s, V(0, 3, 0)), s.color:Lerp(BLACK, 0.4), 22, 1)
 				Vfx.afterimage(s.player, s.color)
 			end,
 		},
@@ -682,7 +763,7 @@ SHOWS.shadow = {
 }
 
 ---------------------------------------------------------------------------
--- DJ DISCO, dance fever: the floor becomes a disco floor
+-- DJ DISCO, dance fever: the floor becomes a disco floor under a mirror ball, and everything jumps on the beat
 ---------------------------------------------------------------------------
 
 local GRID: { { reach: number, step: number } } = {
@@ -708,17 +789,18 @@ local function eachTile(s: Show, fn: (index: number, x: number, z: number, out: 
 	end
 end
 
--- the pattern jumps on the beat, softly and at most three times a second
+-- the pattern jumps on the beat, softly and at most three times a second. LESS FLASHING keeps the colours still
 local function nextBeat(beat: number): (Show) -> ()
 	return function(s)
-		if s.calm then
-			return
-		end
-		eachTile(s, function(i, x, z)
-			go(s.bits[i], 0.1, nil, nil, "both", nil, nil, tileColor(x, z, beat))
-		end)
-		if beat % 2 == 1 then
-			Vfx.emit("Stars", world(s, around(24) + V(0, 4, 0)), Vfx.PARTY[beat % #Vfx.PARTY + 1], 6, some(s, 6))
+		local color = Vfx.PARTY[beat % #Vfx.PARTY + 1]
+		sound(s, "echo", beat)
+		jolt(s, 0, -0.7, if beat % 2 == 0 then 1.1 else -1.1, 0.26)
+		Strokes.wall(s.set, color, 7, s.radius * 0.62, 3.2, 0.34)
+		Vfx.emit("Stars", world(s, around(24) + V(0, 4, 0)), color, 6, some(s, 6))
+		if not s.calm then
+			eachTile(s, function(i, x, z)
+				go(s.bits[i], 0.1, nil, nil, "both", nil, nil, tileColor(x, z, beat))
+			end)
 		end
 	end
 end
@@ -738,6 +820,12 @@ SHOWS.dance = {
 					keep(s, tile)
 					go(tile, time * 0.5, nil, V(step * 0.92, 0.12, step * 0.92), "back", nil, late)
 				end)
+				local ball = take(s.set, "Disco", rgb("DDE6FF"), C(0, 60, 0), sized("Disco", 14), { high = true, spin = 2.4, dull = true })
+				go(ball, time, C(0, 19, 0), nil, "out")
+				go(ball, 0.05, nil, sized("Disco", 17), "out", nil, left(s, HIT))
+				go(ball, 0.15, nil, sized("Disco", 14), "both", nil, left(s, HIT) + 0.05)
+				go(ball, 0.25, C(0, 60, 0), nil, "in", nil, left(s, HIT) + 1.35)
+				go(ball, 0.02, nil, TINY, "line", nil, left(s, HIT) + 1.6)
 				if s.mine then
 					Vfx.dim(1, left(s, HIT))
 				end
@@ -747,11 +835,11 @@ SHOWS.dance = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.4)
+				strike(s, 0.35, 0.25)
 				eachTile(s, function(i, x, z)
 					go(s.bits[i], 0.05, nil, nil, "line", nil, nil, tileColor(x, z, 0))
 				end)
-				Strokes.ring(s.set, WHITE, 16, s.radius, 0.5)
+				Strokes.wall(s.set, s.color, 16, s.radius, 4, 0.5)
 				for i = 1, 2 do -- the light of the mirror ball turns over the floor
 					local rays = take(s.set, "Flat", if i == 1 then WHITE else GOLD, C(0, 0.35 + i * 0.05, 0), V(10, 0.05, 10), {
 						texture = T.Rays,
@@ -761,15 +849,16 @@ SHOWS.dance = {
 					go(rays, 0.1, nil, V(84, 0.05, 84), "out")
 					go(rays, 0.5, nil, nil, "line", 1, 1.1)
 				end
-				local ball = take(s.set, "Blob", rgb("DDE6FF"), C(0, 26, 0), TINY, { high = true })
-				go(ball, 0.1, C(0, 18, 0), V(7.5, 7.5, 7.5), "back")
-				go(ball, 0.25, C(0, 30, 0), TINY, "in", nil, 1.2)
-				for i = 1, some(s, 8) do
-					local mirror =
-						take(s.set, "Block", Vfx.PARTY[i % #Vfx.PARTY + 1], polar(i * 0.8, 3.2, 18 + (i % 3) * 1.2), TINY, { high = true, orbit = 2.5 })
-					go(mirror, 0.1, nil, V(1.6, 1.6, 0.6), "back", nil, 0.04)
-					go(mirror, 0.2, nil, TINY, "in", nil, 1.15)
+				local spots = some(s, 7)
+				for i = 1, spots do -- round spots of light wander about
+					local spot = take(s.set, "Disc", Vfx.PARTY[i % #Vfx.PARTY + 1], polar(i / spots * math.pi * 2, 17 + 14 * (i % 2), 0.3), TINY, {
+						clear = 0.35,
+						orbit = if i % 2 == 0 then 0.9 else -1.1,
+					})
+					go(spot, 0.1, nil, V(9, 0.05, 9), "back")
+					go(spot, 0.3, nil, TINY, "in", nil, 1.15)
 				end
+				Vfx.emit("FxImpact", s.set.feet + V(0, 19, 0), WHITE, 26, 1)
 				Vfx.confetti(world(s, V(0, 1, 0)), some(s, 30), 34, true)
 			end,
 		},
@@ -789,22 +878,33 @@ SHOWS.dance = {
 }
 
 ---------------------------------------------------------------------------
--- FANG, rampage: claws tear the floor open, then he burns until the boost is over
+-- FANG, rampage: two paws tear the floor open, left and right, then he burns until the boost is over
 ---------------------------------------------------------------------------
 
-local function claws(s: Show, turn: number, reach: number, stay: number)
+-- three blades sweep over the floor, and the gashes they leave
+local function claws(s: Show, turn: number, way: number, reach: number, stay: number)
 	for i = -1, 1 do
-		local lane = A(0, turn, 0) * C(i * 10, 0, math.abs(i) * 4) * A(0, i * -0.12, 0)
+		local at = A(0, turn, 0) * C(0, 3 + i * 0.5, i * 9 + 6)
+		local blade = take(s.set, "Slash", if i == 0 then s.core else s.color, at * A(0, way * 1.1, 0), TINY)
+		local wait = 0.025 * (i + 1)
+		go(blade, 0.02, nil, sized("Slash", reach * 0.7, 2.4), "line", nil, wait)
+		go(blade, 0.11, at * A(0, way * -0.6, 0), sized("Slash", reach, 2.4), "out", nil, wait + 0.02)
+		go(blade, 0.13, at * A(0, way * -0.8, 0), V(reach, 0.1, 3), "in", nil, wait + 0.14)
+		go(blade, 0.02, nil, TINY, "line", nil, wait + 0.27)
+
+		local lane = A(0, turn + math.pi / 2 + way * 0.5, 0) * C(i * 10, 0, math.abs(i) * 4) * A(0, i * -0.12, 0)
 		local long = reach * (if i == 0 then 1 else 0.82)
-		local tones = { { BLACK, 8, 0.2, 1.08 }, { s.color, 5.4, 0.45, 1 }, { s.core, 2, 0.7, 0.86 } } :: { any }
+		local tones = { { BLACK, 7, 0.2, 1.08 }, { s.color, 4.4, 0.45, 1 }, { s.core, 1.6, 0.7, 0.86 } } :: { any }
 		for t, tone in tones do
-			local late = 0.02 * (i + 1)
+			local late = 0.05 + wait
 			local mark = take(s.set, "Blob", tone[1], lane * C(0, tone[3], long / 2), TINY, { dull = t == 1 })
 			go(mark, 0.08, lane * C(0, tone[3], 0), V(tone[2], 0.5, long * tone[4]), "out", nil, late)
 			-- the light goes first, the black scratch last
 			go(mark, 0.25, nil, V(0.05, 0.4, long * tone[4]), "in", nil, late + stay + 0.16 * (3 - t))
 		end
 	end
+	Vfx.emit("FxImpact", world(s, V(0, 4, 0)), s.core, 24, 1)
+	jolt(s, way * 1.8, -0.5, way * -2.8, 0.3)
 end
 
 SHOWS.rampage = {
@@ -816,11 +916,12 @@ SHOWS.rampage = {
 			keep = true,
 			run = function(s)
 				gather(s, 24, 6)
-				local time, count = left(s, GATHERED), some(s, 14)
+				local time, count = left(s, GATHERED), some(s, 16)
 				for i = 1, count do -- a mane of spikes closes in
 					local angle = i / count * math.pi * 2
-					local spike = keep(s, take(s.set, "Blob", if i % 2 == 0 then BLACK else s.color, polar(angle, 22, 1), V(1, 0.6, 1), { dull = i % 2 == 0 }))
-					go(spike, time, polar(angle, 8.5, 1), V(3.2, 0.8, 8), "both")
+					local tone = if i % 2 == 0 then s.dark else s.color
+					local spike = keep(s, take(s.set, "Shard", tone, polar(angle, 26, 3), sized("Shard", 4), { high = true, dull = true }))
+					go(spike, time, polar(angle, 8, 2) * A(0.5, 0, 0), sized("Shard", 11), "both")
 				end
 			end,
 		},
@@ -828,56 +929,54 @@ SHOWS.rampage = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 0.5)
+				strike(s, 0.45, 0.5)
 				for i, spike in s.bits do
-					go(spike, 0.09, spike.cf * C(0, 0, -7), V(3.6, 0.8, 15), "out")
-					go(spike, 0.2, nil, V(0.05, 0.4, 8), "in", nil, 0.12 + 0.02 * (i % 5))
+					go(spike, 0.1, spike.cf * C(0, 0, -11), sized("Shard", 16), "out")
+					go(spike, 0.18, nil, V(0.05, 0.4, 8), "in", nil, 0.12 + 0.02 * (i % 5))
 				end
 				table.clear(s.bits)
-				claws(s, 0.5, 50, 0.22)
+				claws(s, 0.4, 1, 48, 0.22)
 				Vfx.chunks(s.set.floor, s.color, some(s, 12), 1.1, 32, true)
 				if s.aura then
 					local rim = take(s.aura, "Disc", s.color, C(0, 0.3, 0), TINY, { high = true })
 					go(rim, 0.2, nil, V(15, 0.05, 15), "back", nil, 0.3)
 					local floor = take(s.aura, "Disc", rgb("2A1040"), C(0, 0.38, 0), TINY, { high = true, dull = true })
 					go(floor, 0.2, nil, V(13.6, 0.05, 13.6), "back", nil, 0.3)
-					local count = some(s, 14)
+					local count = some(s, 12)
 					for i = 1, count do
-						local flame = take(
-							s.aura,
-							"Blob",
-							if i % 3 == 0 then s.core elseif i % 3 == 1 then s.color else rgb("FF5CA8"),
-							polar(i / count * math.pi * 2, 6.6, 1),
-							TINY,
-							{ high = true, orbit = 2.2 }
-						)
-						keep(s, flame)
+						local tone = if i % 3 == 0 then s.core elseif i % 3 == 1 then s.color else rgb("FF5CA8")
+						keep(s, take(s.aura, "Shard", tone, polar(i / count * math.pi * 2, 6.6, 1), TINY, { high = true, orbit = 2.2, dull = true }))
 					end
 				end
 			end,
 		},
 		{
-			at = HIT + 0.34, -- the other paw
+			at = HIT + 0.32, -- the other paw
 			run = function(s)
-				claws(s, -0.6, 44, 0.3)
-				Strokes.ring(s.set, s.color, 10, 32, 0.4)
+				claws(s, -0.5, -1, 44, 0.3)
+				sound(s, "echo", 1)
+				Strokes.wall(s.set, s.color, 10, 32, 3.5, 0.4)
 				Vfx.shakeFrom(s.set.floor, 0.6, 0.3)
 			end,
 		},
 	},
 }
 
--- the flames lick outwards in turn. Called a few times a second while the rage lasts
+-- the mane licks outwards in turn, small flames between it. Called a few times a second while the rage lasts
 local function burn(s: Show)
-	for i, flame in s.bits do
+	for i, spike in s.bits do
 		local angle = i / #s.bits * math.pi * 2
 		local tall = (if (i + math.floor(s.pulse * 4)) % 2 == 0 then 1 else 0.55) * rng:NextNumber(0.85, 1.1)
-		go(flame, 0.24, polar(angle, 6.4 + tall, 1.2) * A(0.5, 0, 0), V(2, 1.6, 5.5 * tall), "both")
+		go(spike, 0.24, polar(angle, 6.4 + tall, 1.4) * A(0.5, 0, 0), V(2, 1.8, 6.5 * tall), "both")
+	end
+	local aura = s.aura
+	if aura and #s.bits > 0 then
+		Vfx.emit("FxFire", aura.feet + polar(rng:NextNumber(0, 6), 6.5, 2.5).Position, if s.pulse % 0.5 < 0.25 then s.color else rgb("FF5CA8"), 6, 1)
 	end
 end
 
 ---------------------------------------------------------------------------
--- NOVA, supernova: a black hole swallows the light, shrinks to a point and turns white
+-- NOVA, supernova: a whirlpool of light drains into a black hole, shrinks to a point and turns white
 ---------------------------------------------------------------------------
 
 SHOWS.nova = {
@@ -889,27 +988,18 @@ SHOWS.nova = {
 			run = function(s)
 				gather(s, s.radius * 0.8, 0)
 				local time = left(s, GATHERED - 0.03)
-				for i = 1, 2 do -- the light it drinks
-					local swirl = keep(
-						s,
-						take(s.set, "Flat", if i == 1 then s.color else rgb("FF8A3D"), C(0, 2 + i * 0.1, 0), V(70, 0.05, 70), {
-							texture = T.Rays,
-							clear = 0.15,
-							spin = if i == 1 then 7 else 5,
-						})
-					)
-					go(swirl, time, nil, V(26, 0.05, 26), "in")
-				end
-				local rim = keep(s, take(s.set, "Disc", s.core, C(0, 3, 0), TINY))
-				go(rim, time * 0.8, nil, V(17.5, 0.05, 17.5), "both")
+				zoom(s, -0.1, 0.05, time) -- it pulls at the whole picture
+				local pit = keep(s, take(s.set, "Funnel", s.color, C(0, 0.6, 0), sized("Funnel", 74, 5), { spin = 9, clear = 0.05 }))
+				go(pit, time, nil, sized("Funnel", 24, 12), "in")
 				local hole = keep(s, take(s.set, "Blob", BLACK, C(0, 5, 0), TINY, { dull = true }))
-				go(hole, time * 0.8, nil, V(16, 9, 16), "both")
-				local count = some(s, 26)
+				go(hole, time * 0.8, nil, V(15, 10, 15), "both")
+				Strokes.sheet(s.set, rgb("FF8A3D"), T.FxSwirl, 84, time + 0.1, 0.4)
+				local count = some(s, 24)
 				for i = 1, count do
 					local far, late = rng:NextNumber(26, 46), time * 0.4 * (i % 5) / 5
-					local tone = if i % 3 == 0 then s.dark elseif i % 3 == 1 then s.color else s.core
-					local bit = take(s.set, "Block", tone, polar(i * 2.4, far, 3), V(1.8, 1.2, 3.4), { orbit = 6, dull = i % 3 == 0 })
-					go(bit, time - late, polar(i * 2.4 + 1, 3, 4), V(0.5, 0.5, 3), "in", nil, late)
+					local tone = if i % 3 == 0 then rgb("7C6BFF") elseif i % 3 == 1 then s.color else s.core
+					local bit = take(s.set, "Shard", tone, polar(i * 2.4, far, 3), sized("Shard", 5), { orbit = 6, dull = true })
+					go(bit, time - late, polar(i * 2.4 + 1, 3, 4), sized("Shard", 2), "in", nil, late)
 					go(bit, 0.02, nil, TINY, "line", nil, time)
 				end
 			end,
@@ -927,28 +1017,37 @@ SHOWS.nova = {
 			at = HIT,
 			keep = true,
 			run = function(s)
-				strike(s, 1)
+				strike(s, 1, 0.95)
+				zoom(s, 0.14, 0.7)
 				shrink(s.bits, 0.02, 0)
-				Strokes.star(s.set, { s.core, s.color, rgb("3A1D08") }, some(s, 28), s.radius * 1.05, 5, 1.4, 0.55, rng:NextNumber(0, 1))
+				Strokes.star(s.set, { s.core, s.color, rgb("3A1D08") }, some(s, 24), s.radius * 1.05, 5, 1.4, 0.55, rng:NextNumber(0, 1))
+				Strokes.broken(s.set, rgb("3A1D08"), s.color, s.radius * 1.9, 0.09, 0.8)
 				local disc = take(s.set, "Disc", s.color, C(0, 0.1, 0), V(6, 0.05, 6), { clear = 0.25 })
 				go(disc, 0.1, nil, V(s.radius * 1.3, 0.05, s.radius * 1.3), "out")
 				go(disc, 0.35, nil, TINY, "in", nil, 0.18)
-				Strokes.ring(s.set, s.core, 16, s.radius, 0.4)
-				local spikes = Strokes.pick("SunSpikes", T.Rays)
-				Strokes.ring(s.set, s.color, 20, s.radius * 1.1, 0.6, 0, spikes, 0.5)
-				Vfx.chunks(s.set.floor, s.color, some(s, 20), 1.4, 46, true)
+				Strokes.wall(s.set, s.color, 16, s.radius, 7, 0.42)
+				Strokes.ring(s.set, s.color, 20, s.radius * 1.1, 0.6, 0, Strokes.pick("SunSpikes", T.Rays), 0.5)
+				local count = some(s, 18)
+				for i = 1, count do -- splinters of the star
+					local angle, out = i / count * math.pi * 2 + rng:NextNumber(-0.1, 0.1), s.radius * rng:NextNumber(0.7, 1.05)
+					local tone = if i % 3 == 0 then rgb("7C6BFF") else s.color
+					local splinter = take(s.set, "Shard", tone, polar(angle, 5, 3), sized("Shard", 4), { dull = true })
+					go(splinter, 0.3, polar(angle, out, 5) * A(0, 0, 4), sized("Shard", 10), "out")
+					go(splinter, 0.3, polar(angle, out * 1.08, 0.5) * A(0, 0, 7), TINY, "in", nil, 0.3)
+				end
 			end,
 		},
 		{
-			at = HIT + 0.1,
+			at = HIT + 0.12,
 			run = function(s)
-				Strokes.ring(s.set, rgb("7C6BFF"), 20, s.radius * 1.25, 0.65) -- the one accent, late
-				Strokes.star(s.set, { rgb("FF8A3D"), s.core }, some(s, 14), s.radius * 0.6, 3.4, 2, 0.35, 0.2)
+				Strokes.wall(s.set, rgb("7C6BFF"), 18, s.radius * 1.2, 5, 0.6) -- the one accent, late
+				Strokes.star(s.set, { rgb("FF8A3D"), s.core }, some(s, 12), s.radius * 0.6, 3.4, 2, 0.35, 0.2)
 			end,
 		},
 		{
-			at = HIT + 0.3,
+			at = HIT + 0.32,
 			run = function(s)
+				sound(s, "echo", 1)
 				Strokes.ring(s.set, s.color, 26, s.radius * 1.05, 0.5, 0, T.Ring)
 				Vfx.emit("Stars", world(s, V(0, 4, 0)), s.color, 9, some(s, 14))
 			end,
@@ -959,10 +1058,6 @@ SHOWS.nova = {
 ---------------------------------------------------------------------------
 -- playing them
 ---------------------------------------------------------------------------
-
-local function sound(s: Show, id: string, beat: string)
-	Bus.fire("Beat", { what = "Ult", id = id, beat = beat, position = s.set.feet, mine = s.mine })
-end
 
 -- a four-pointed glint on the hero
 local function glint(feet: Vector3, color: Color3)
@@ -1024,7 +1119,13 @@ function Ults.play(id: string, player: Player, feet: Vector3, color: Color3, sec
 	end
 	local mine = player == Players.LocalPlayer
 	local floor = Strokes.floorOf(feet)
+	-- one big show at a time: a team mate's that starts into another one is drawn in its simplest form
+	local crowded = false
+	for _, other in playing do
+		crowded = crowded or other.handle.clock < HIT + 0.6
+	end
 	local s = {
+		id = id,
 		set = Pieces.open(floor, feet),
 		aura = if ult.aura and seconds > 0 then Pieces.open(floor, feet) else nil,
 		player = player,
@@ -1033,11 +1134,12 @@ function Ults.play(id: string, player: Player, feet: Vector3, color: Color3, sec
 		dark = color:Lerp(BLACK, 0.72),
 		radius = Weapons.ULT_RADIUS[id],
 		seconds = seconds,
-		quality = Vfx.quality(mine),
+		quality = if crowded and not mine then 1 else Vfx.quality(mine),
 		mine = mine,
 		calm = Vfx.calm(),
 		pulse = 0,
 		bits = {},
+		named = {},
 	} :: Show
 	table.insert(playing, s)
 
@@ -1055,19 +1157,19 @@ function Ults.play(id: string, player: Player, feet: Vector3, color: Color3, sec
 	add(0, function()
 		if not (mine and os.clock() - toldAt < 1.5) then -- your own came with the press
 			glint(feet, color)
-			sound(s, id, "tell")
+			sound(s, "tell")
 		end
 	end, true)
 	add(0.04, function()
 		if s.handle.clock < 0.22 then -- later it would sound into the silence
-			sound(s, id, "gather")
+			sound(s, "gather")
 		end
 	end, true)
 	add(GATHERED, function()
-		sound(s, id, "hold")
+		sound(s, "hold")
 	end)
 	add(HIT, function()
-		sound(s, id, "hit")
+		sound(s, "hit")
 	end, true)
 	for _, beat in ult.beats do
 		add(beat.at, beat.run, beat.keep)

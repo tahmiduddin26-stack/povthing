@@ -233,22 +233,15 @@ local function tierUp(tier: number)
 		{
 			at = 0,
 			run = function()
-				Strokes.core(set, WHITE, 4 + tier, 1.2)
-				Strokes.splash(set, look.color, some(6 + tier * 3), 2, 9 + tier * 3, 1.6 + tier * 0.25, 2, 0.25)
-				if tier >= 3 then
-					Strokes.star(set, { WHITE, look.color, look.deep }, some(8 + tier * 2), 12 + tier * 3.5, 1.4 + tier * 0.3, 1.2, 0.18)
-				end
-				Vfx.emit("Rays", feet + V(0, 2, 0), look.color, 14 + tier * 4, 1)
+				Strokes.core(set, WHITE, 2 + tier * 0.4, 0.8)
+				Strokes.splash(set, look.color, some(3 + tier), 2, 6 + tier, 1 + tier * 0.1, 1.2, 0.22)
 			end,
 		},
 		{
 			at = 0.07,
 			run = function()
-				Strokes.ring(set, look.color, 4, 12 + tier * 4, 0.42)
-				Vfx.emit("Stars", feet + V(0, 3, 0), Heat.bright(), 3 + tier * 0.4, some(4 + tier * 2))
-				if tier >= 4 then
-					Strokes.ring(set, WHITE, 3, 10 + tier * 3, 0.34, 0.06)
-				end
+				Strokes.ring(set, look.color, 3, 7 + tier, 0.34) -- small: the fight around the hero stays readable
+				Vfx.emit("Stars", feet + V(0, 3, 0), Heat.bright(), 2.4, some(2 + tier))
 			end,
 		},
 	}, set)
@@ -281,8 +274,8 @@ local function enter()
 				at = 0.06, -- gather: the floor goes dark, everything is drawn into the hero
 				run = function()
 					tell("Overdrive", "gather")
-					Vfx.dim(0.85, HIT - 0.08)
-					Strokes.shade(set, 34, 0.26, HIT)
+					Vfx.dim(0.35, HIT - 0.08)
+					Strokes.shade(set, 16, 0.26, HIT)
 					Strokes.pull(set, main, some(18), 30, 0.32, 1.7)
 					Strokes.pull(set, accent, some(8), 22, 0.32, 1.2)
 					local heart = take(set, "Blob", main:Lerp(WHITE, 0.7), C(0, 2.4, 0), TINY, { clear = 0.25 })
@@ -302,33 +295,26 @@ local function enter()
 				at = HIT,
 				run = function()
 					tell("Overdrive", "hit")
-					Bus.fire("Stamp", { text = "OVERDRIVE!", color = main, deep = deep, size = 112, time = 1.15, rank = 8 })
-					Vfx.flash(main:Lerp(WHITE, 0.6), 0.6, 0.24)
-					Vfx.shake(0.8, 0.6)
+					Bus.fire("Stamp", { text = "OVERDRIVE!", color = main, deep = deep, size = 96, time = 0.9, rank = 8 })
+					Vfx.flash(main:Lerp(WHITE, 0.6), 0.2, 0.18)
+					Vfx.shake(0.5, 0.4)
 					Vfx.slow(0.08, 0.1)
-					Strokes.core(set, WHITE, 15, 2)
-					Strokes.star(set, { WHITE, main, BLACK }, some(18), 38, 3.4, 1.6, 0.32)
-					Strokes.splash(set, main, some(22), 4, 32, 4, 3, 0.7)
-					Strokes.cracks(set, main:Lerp(WHITE, 0.3), 30, some(8), 4, 1.3, 0.1, 0.5)
-					Vfx.emit("Rays", at + V(0, 2, 0), main, 46, 1)
-					Vfx.emit("Glow", at + V(0, 2, 0), main, 26, 1)
-					Vfx.chunks(at, main, some(16), 1.2, 36, true)
+					Strokes.core(set, WHITE, 6, 1.2)
+					Strokes.star(set, { WHITE, main, BLACK }, some(9), 17, 1.8, 1.2, 0.24)
+					Strokes.splash(set, main, some(10), 4, 15, 2, 2, 0.45)
+					Strokes.cracks(set, main:Lerp(WHITE, 0.3), 16, some(5), 4, 0.9, 0.1, 0.4)
+					Vfx.emit("Rays", at + V(0, 2, 0), main, 18, 1)
+					Vfx.emit("Glow", at + V(0, 2, 0), main, 10, 1)
+					Vfx.chunks(at, main, some(8), 0.8, 24, true)
 				end,
 			},
 			{
 				at = HIT + 0.08, -- echo, in the second colour
 				run = function()
-					Strokes.ring(set, main, 10, 44, 0.55)
-					Strokes.ring(set, accent, 8, 34, 0.6, 0.07)
-					Strokes.ring(set, WHITE, 6, 24, 0.35, 0.03)
-					Strokes.dust(set, deep:Lerp(WHITE, 0.3), some(16), 8, 32, 4.5, 0.6)
-					Vfx.emit("Stars", at + V(0, 3, 0), accent, 6, some(14))
-				end,
-			},
-			{
-				at = HIT + 0.3,
-				run = function()
-					Vfx.confetti(at, some(16), 30, true)
+					Strokes.ring(set, main, 6, 22, 0.45)
+					Strokes.ring(set, accent, 5, 17, 0.45, 0.07)
+					Strokes.dust(set, deep:Lerp(WHITE, 0.3), some(8), 6, 17, 2.5, 0.45)
+					Vfx.emit("Stars", at + V(0, 3, 0), accent, 3, some(8))
 				end,
 			},
 		},

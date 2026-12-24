@@ -42,11 +42,11 @@ settings: { music, sfx, shake, flash: boolean } tutorial: number
 - `ShopService`, `RewardService`, `MonetizationService`, `LeaderboardService`: answer `HubAction` through `HubActions.handle(name, fn(player, data) -> (boolean, any))`.
 
 ## Client modules
-`Bus` (messages), `State` (profile, run), `UI` (kit), `Hud`, `Cards`, `Results`, `Menus`, `Hub` (NPCs, signs), `Sound`, `Vfx`, `Motion` (monster animation), `Outfit` (hero clothes and gun on avatars),
+`Bus` (messages), `State` (profile, run), `UI` (kit), `Hud`, `Cards`, `Results`, `Menus`, `Hub` (NPCs, signs), `Sound`, `Music` (tracks and crossfades; files in `assets/music`), `Vfx`, `Motion` (monster animation), `Outfit` (hero clothes and gun on avatars),
 `Reveal` (one queue for prizes: `Reveal.show`), `ScreenFx` (2D goo, rings, bursts on a `Timeline`).
-Menu colours: `UI.Themes`, one per menu, inherited through the `Theme` attribute; `UI.dye` gives the run's boxes the planet's colour. A menu has tabs only for its own `parts`.
+Menu colours: `UI.Themes`, one per menu, inherited through the `Theme` attribute: `face` (the band, its own colour), `window` (another hue), `card` and `card2`. The colour of an item goes on a `UI.plate` behind its picture, never on the card. `UI.dye` gives the run's boxes the planet's colour. A menu has tabs only for its own `parts`.
 Blur behind menus: `UI.blurWhile(who, isOpen)`, one effect for all of them, it asks every frame. Never make a second BlurEffect.
-`src/first` (ReplicatedFirst.First) = the loading picture from the first moment on, without shared code; `Title` = its bar, tips, JUMP IN and the curtain between hub and fights; `TitleCast` = the models in it. See VFX.md.
+`src/first` (ReplicatedFirst.First) = the loading picture from the first moment on, without shared code; `Title` = its bar, tips and the curtain between hub and fights; `TitleCast` = the models in it. See VFX.md.
 `Game/` = the run itself: `Arena`, `Monsters`, `Arsenal`, `Pickups`, `Movement`, `Camera`.
 Every module has `init()` unless noted. `init.client.luau` requires them; modules reach each other through `Bus` and `State` wherever possible.
 
@@ -54,6 +54,9 @@ Every module has `init()` unless noted. `init.client.luau` requires them; module
 HOOK and GADGET: numbers and target picking in `shared/Skills`, what they do in `server/Skills` (one per run, on the run clock), ropes and gadgets on screen in `Game/Skills`.
 `RunAction` "Hook" `{ kind, id, dx, dz }` and "Gadget" `{ dx, dz }`; answers to everybody by `RunEvent`: `HookUsed`, `GadgetUsed` (both with `wait` = cooldown), `GadgetBang` (spring box), `GadgetOver` (gone without a pop).
 The pull itself is a parkour move (`Parkour.hook`), so it counts for FLOW and chains into the others.
+HOOK ANCHORS (rings to swing on and launch from, free, for everybody): numbers and physics in `shared/Swings`, places in `shared/Layouts/Anchors` (part of the layout, checked by `tools/check_layouts.py`),
+looks in `Game/Anchors`, aiming, camera and chain counter in `Game/Swinger`, ropes in `Game/Ropes`, knock-overs and chain rewards in `server/Swings`. The hub's are `HubLayout.swings`, run by `client/HubSwing` without the server.
+`RunAction` "Swing" `{ id }` (0 = let go); `RunEvent` `Swing` `{ userId, id }` to everybody, `SwingChain` `{ count, coins }` to the player.
 Numbers and geometry of the moves: `shared/Moves`. Clips are made in `assets/blender/parkour_anim.py`. Team mates see moves through the unreliable `Move` remote (`server/MoveRelay`, which also keeps the FLOW damage bonus).
 
 ### Bus messages
@@ -69,7 +72,10 @@ Fired by the run code, for HUD, sound and effects:
 | `XpGain`, `CoinGain` | amount |
 | `LevelUp` | new level |
 | `Cards` | `{ choices = { { id, kind = "ability"/"passive"/"evolve"/"heal", level, title, blurb } }, rerolls, ends = os.clock() time }`, nil when they close |
-| `SurgeWarning`, `SurgeStart`, `SurgeEnd` | |
+| `SurgeWarning`, `SurgeStart`, `SurgeEnd` | the finale of a sector |
+| `Sector` | a new sector began |
+| `Gate`, `GateThrough` | the gate to the next sector opens; a player went in |
+| `BossPhase`, `BossMove` | phase; `{ move, position }` |
 | `Elite`, `Boss` | `{ title }` when it arrives |
 | `BossDown` | |
 | `UltReady`, `Ult` | `{ player, hero, position, seconds, at }`: `at` = server time of the press, it hits `Weapons.ULT_IMPACT` later |
@@ -82,14 +88,32 @@ Fired by the run code, for HUD, sound and effects:
 | `Siege` | position where monsters start to pile up against a platform |
 | `Move`, `Flow` | parkour: `{ name = clip, position, direction, flow }` when a move starts, `{ level = 1..5, position }` when the chain grows |
 | `Grind`, `Skid` | `{ kind = clip, position }` about 11 times a second during long moves, position |
+| `SwingStarted`, `SwingLow`, `SwingLaunch`, `SwingChain` | nothing, position of the lowest point, position, count of anchors in a row |
 | `ComboMilestone` | count (10, 25, 50, 100, 150, 200, ...) |
+| `PowerSpawn`, `PowerTaken`, `PowerEnd` | something on the floor: `{ kind, position }`, `{ kind, position, mine }`, `{ kind }` (my own effect ran out). Kinds: `GameConfig.Powerups.Kinds` |
 | `Toast` | text, kind |
 Fired by the UI, for the run code: `PickCard` (i), `Reroll`, `Smart` (dash or slam), `UltPressed`, `HookPressed`, `GadgetPressed`, `RevivePressed`, `LeavePressed`, `ResultsClosed`.
-Fired by the hub: `PlayPressed` when a countdown to a flight starts, `FlyCount` (seconds left or nil), `OpenMenu` (name: "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Pass", "Quests", "Settings", "Play"), `CloseMenu`.
+Fired by the hub: `PlayPressed` when a countdown to a flight starts, `FlyCount` (seconds left or nil), `PadCount` (the same for the party pad you stand on), `OpenMenu` (name: "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Pass", "Quests", "Settings", "Play"), `CloseMenu`.
 Fired by the menus: `MenuShown` (open), the hub HUD hides behind them.
-Big effects: `Vfx` (pools, quality, shake, `Vfx.flash` for every full screen flash, `Vfx.dim`), `Pieces` (parts lent to one effect), `Strokes` (rings, cracks, stars),
-`Timeline` (beats), and on top of them `Ults` and `Moments`. Timing sheet: VFX.md.
-Input actions live in `client/Input` (JumpRequest is Roblox's own): SMART = E, LeftShift, ButtonX; ULT = Q, ButtonY; cards = 1 2 3, D-pad + A; menu close = B.
+Big effects: `Vfx` (pools, quality, shake, `Vfx.flash` for every full screen flash, `Vfx.dim`), `Pieces` (parts lent to one effect), `FxKit` (loads the kit meshes and flipbooks in the background; until then `Pieces` and `Vfx` draw a simpler spare), `Strokes` (rings, cracks, stars),
+`Timeline` (beats), and on top of them `Ults` and `Moments`. Looks of guns and abilities: `GunFx`, `AbilityFx`, counted by `Small`. Timing sheet: VFX.md.
+Input actions live in `client/Input` (JumpRequest is Roblox's own): SMART = E, LeftShift, ButtonX; ULT = Q, ButtonY; HOOK = F, ButtonR1 (held at anchors, `Input.held`); cards = 1 2 3, D-pad or left stick + A; menu close = B; leave a run = View, twice. Hub on a pad: Y play, X friends, LB settings, D-pad up goal, View cursor.
+Controller: `client/Cursor` turns Roblox's own cursor on while a menu is open and stops the hero and the camera meanwhile. If it cannot come, the D-pad selects buttons. `Input.chip` draws the sticker of the real button (Xbox or PlayStation).
+To test the look without a pad set the attribute `TestPad` on the player in Studio; for a real one open Studio's Controller Emulator before pressing play.
+
+## Sectors and bosses
+A run is 5 sectors (`shared/Sectors`): four fights with a twist each, picked per planet, and the boss. `RunService.stepWaves` runs them, each ends in a surge and pays coins and health.
+Bosses (`shared/Bosses` numbers and sets, `server/BossMoves` behaviour) get more moves at 66% and 33% health. The client draws them in `Game/Threats`. Admin command `NextSector` jumps ahead, and ends the wait at an open gate.
+**Between two sectors:** the last monster of a sector is swept away, everybody down gets up, and `Progress.saveSector` writes `profile.saves[level]` (sector, level, cards) for each player.
+Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 7 s after the first one went in) and the whole crew leaves together. `run.gate` stands still for the fight; run messages: `Gate`, `Through`, `Travel`, `Go`, `Sector`.
+- **The ground:** `client/Game/GroundTones` lays three see-through shapes (`assets/blender/ground.py`) over the tiles, in tones of the floor's own colour from `shared/GroundColors`, turned and mixed differently in every sector.
+- **The cheer:** while the gate rises (`GameConfig.Gate.Opens`) `client/Cheer` lets every hero throw the gun up, catch it and jump, through `Outfit.overlays`. Running on is allowed, then only the arms join in. `CameraRig.hero` flies down in front of the hero for it and back up, and the HUD is hidden meanwhile (`Hud.hushed`).
+- **Looks:** `shared/Gates` = what is different on each of the 30 worlds (way in, pose, tunnel, way out, colours, the call). `shared/GateFacts` = where the mouth and the moving part are, written by `tools/gen_gates.py` from `assets/blender/gates/*.json`.
+  Models `Gate<Id>` (Body, Extra) and `Ride<Id>`: `assets/blender/gates_a.py`, `gates_b.py`, `gates_c.py`.
+- **Client:** `Game/Gates` = the gate in the arena, `SectorTrip` = the film (skip after 1 s). The arena is rebuilt during the ride.
+  To look at a film from the hub in Studio set the attribute `TripTest` = 1 to 30 on the player.
+- **New place:** `Arena.make(seed, planet, area)`: sectors 2 to 4 borrow the layout of another planet, in this planet's look. The time of day moves on too.
+- **Coming back:** starting a planet with a save goes to that sector with the same cards. A win deletes the save, `StartOver { level }` too. `tools/check_layouts.py` takes a sector as its 4th argument.
 
 ## The galaxy (25 planets, one run each)
 `Worlds.list` has 25 planets (generated by `tools/gen_worlds.py`), a level is a planet: `Worlds.level(i).world == i`, `level.id` is its number. No stages any more.
@@ -112,6 +136,11 @@ Monsters belong to 10 `Worlds.families`; `finalIsBoss` is true on the ten planet
   `Helper.raise` lifts their gun and perks for that run. A win opens one planet at most, the crew flies on together to `run.next`.
 - Results fires `FlyPressed` (Game sends `FlyNext`); after a loss the same action restarts the planet without a trip. `RunEnd` also carries `next` and `seconds`. `FlightEnd` always follows `Flight`; its position is nil when the trip was called off.
 
+## When everybody is down
+`RunService.stepFallen`: once nobody stands, the run message `Fallen` { seconds, hope } goes out. With a revive left (free or bought) the crew has `Run.FallTime` seconds,
+GET UP (`Revive`) or GIVE UP (`GiveUp`) end it earlier. With none left the results come after `Run.WipeTime`, nobody waits for nothing.
+**Toasts:** `UI.toastLane(above)`: at the bottom of the screen in a fight, never over the hero; under the top row in the hub.
+
 ## Camping (src/server/Camp.luau, GameConfig.Camp)
 Staying within 13 studs on a high spot for more than 3.5 s builds heat (full at 9 s). Heat removes the high ground bonus,
 makes climbing and leaping monsters tougher against that player, speeds up piles, adds spawns, and sends packs that leap up
@@ -130,6 +159,14 @@ through them 0.15 to 0.36 s behind the server; the delay follows how late packet
 ## Lairs (server/Lairs.luau, client/Game/Lairs.luau, GameConfig.Lairs)
 Monsters with `e.mind` do not chase: dens sleep around a chest (state Sleep, no auto-aim) and wake when somebody is close or they are hit,
 patrols march in a column from planet 2, thieves run off with coins. Beating the whole group pays everybody. RunEvent "Lair".
+
+## Pickups on the floor (server/Powerups, client/Game/Powerups, client/PowerHud, GameConfig.Powerups)
+Health packs and power-ups (Rage, Speed, Shield, Magnet, Bomb) appear 40 to 95 studs from everybody, so players have a reason to run. At most 1 and 2 at a time, on the run clock.
+The server decides where, when and who takes one (feet within 5 studs, up to 8 high). A health pack comes sooner while somebody is low, and full health does not take it. All of it ends with the sector.
+Rage and Speed are hidden cards (`Stats.powerCard(kind)`, "~Rage") that travel in `Build` like the rampage bonus. Shield is checked in `hurt`. While a Magnet pulls, `Pickups` from any distance count.
+RunEvent `Power`, to everybody: `{ what = "spawn", id, kind, x, z, seconds }`, `{ what = "gone", id }`, `{ what = "taken", id, kind, userId, seconds }` (0 = works at once), `{ what = "end", kind, userId }`.
+Models `Power<Kind>`, a coloured ball while one is missing. `PowerHud` shows what is running under the health, and at most two arrows on the edge of the screen: to a health pack below 60% health, and to the nearest power-up.
+Admin command `Power { kind }` puts one in front of you.
 
 ## RAMPAGE and the rare moments (server/Rampage, server/Legends, server/Golden, numbers in GameConfig)
 The server decides all of it. One object of each per run, on the run clock (stands still during cards), gone with the run.
@@ -155,3 +192,10 @@ RunEvent payloads. Every `Vector3` is a position in the WORLD (the arena's origi
 
 Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i of n flies at angle `clock * GameConfig.Legendary.GhostSpin + i / n * 2 pi`,
 `(cos, sin) * GhostRing` studs from the hero in X and Z, 3 studs up (`clock` = run clock). Each strike is also a `Chain` "bolt" from the ghost.
+
+## Power, gun cards and planets 26 to 30
+- `shared/Power`: one number for how strong a player is (new player = 100) and what a planet asks for. It only informs (planet card, countdown, loss screen), it never locks. The curve lives in `Worlds`, `tools/gen_worlds.py` and `tools/balance.py`: change all three.
+- Gun cards (`Weapons.gunCards`, at most `GameConfig.Run.MaxGunCards`) change the shots of the gun in hand. One at level 5 plus a second one offers the gun's own evolution (`Weapons.gunEvolutions`). `Stats.gun` works the numbers out for client and server.
+- The level up screen is calm on purpose: no rings, stars, toasts or stamps over the cards. The cards picked so far are shown there (YOUR CARDS), not during the fight.
+- Planets 26 to 30 have their own kits, centrepieces and layouts: wheels (Carnival), tea geysers (Teapot), tubes (Lab), portals (Topsy), metronome arms (Music). Their monsters are mixes of existing ones.
+- Admin: TEST POWER makes your runs as strong as each planet asks for.

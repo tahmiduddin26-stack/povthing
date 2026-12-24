@@ -1,5 +1,6 @@
 --!strict
 -- The STORE page: one part at a time, every card shows what it is, what you get and the price.
+-- The colour of a thing is on the plate behind its picture, always another hue than the picture itself.
 -- Nothing random is sold, and nothing pretends to run out.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,23 +15,25 @@ type Spec = { key: string, x: number, width: number, parent: Instance, order: nu
 local C = UI.Colors
 local hex = Color3.fromHex
 local HEIGHT = 400
+local SKY, BLUE, VIOLET = hex("3FB8FF"), hex("5C7CFF"), hex("B56BFF") -- behind gold
+local AMBER, CORAL, ROSE = hex("FF9A3C"), hex("FF7A6B"), hex("FF6FB0") -- behind blue gems
 local ART: { [string]: Art } = {
-	STARTER_PACK = { model = "GunScatter", color = C.Orange },
-	VIP = { icon = "crown", color = hex("E0A21E") },
-	DOUBLE_COINS = { icon = "coin", color = hex("E0A21E") },
-	FOURTH_CARD = { icon = "ticket", color = hex("8A5CFF") },
-	EXTRA_REVIVE = { icon = "heart", color = C.Pink },
-	HERO_NOVA = { model = "HeroNova", color = hex("3F6BFF") },
-	GUN_STAR = { model = "GunStarcannon", color = hex("8A5CFF") },
-	PREMIUM_PASS = { icon = "trophy", color = C.Orange },
-	COINS_1 = { model = "LootCoin", color = hex("E0A21E") },
-	COINS_2 = { model = "LootCoinPile", color = hex("E07B1E") },
-	COINS_3 = { model = "LootChestGold", color = hex("E0472E") },
-	GEMS_1 = { model = "LootGemSmall", color = hex("1FA8B8") },
-	GEMS_2 = { model = "LootGemMedium", color = hex("2E7BE0") },
-	GEMS_3 = { model = "LootGemLarge", color = hex("6B4FE0") },
-	GEMS_4 = { model = "LootChestCosmic", color = hex("B03FE0") },
-	SERVER_BOOST = { icon = "coin", color = hex("1FA88F") },
+	STARTER_PACK = { model = "GunScatter", color = SKY },
+	VIP = { icon = "crown", color = VIOLET },
+	DOUBLE_COINS = { icon = "coin", color = SKY },
+	FOURTH_CARD = { icon = "ticket", color = C.Teal },
+	EXTRA_REVIVE = { icon = "heart", color = C.Yellow },
+	HERO_NOVA = { model = "HeroNova", color = AMBER },
+	GUN_STAR = { model = "GunStarcannon", color = ROSE },
+	PREMIUM_PASS = { icon = "trophy", color = BLUE },
+	COINS_1 = { model = "LootCoin", color = SKY },
+	COINS_2 = { model = "LootCoinPile", color = BLUE },
+	COINS_3 = { model = "LootChestGold", color = VIOLET },
+	GEMS_1 = { model = "LootGemSmall", color = C.Yellow },
+	GEMS_2 = { model = "LootGemMedium", color = AMBER },
+	GEMS_3 = { model = "LootGemLarge", color = CORAL },
+	GEMS_4 = { model = "LootChestCosmic", color = ROSE },
+	SERVER_BOOST = { icon = "coin", color = VIOLET },
 }
 local SECTIONS: { [string]: { string } } = {
 	deals = { "STARTER_PACK", "VIP" },
@@ -82,12 +85,12 @@ local function buildCard(menu: any, spec: Spec): Card
 		Name = spec.key,
 		Position = UDim2.fromOffset(spec.x, 6),
 		Size = UDim2.fromOffset(width, HEIGHT),
-		Color = UI.tint(art.color),
 		LayoutOrder = spec.order or 0,
 		Parent = spec.parent,
 	})
 	UI.label({ Text = entry.title, TextSize = 38, Role = "title", Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(width - 20, 44), Parent = panel })
-	UI.rays(panel, art.color, 230, { Position = UDim2.fromOffset(width / 2, 148), ImageTransparency = 0.6 })
+	local plate = UI.plate({ Color = art.color, Position = UDim2.fromOffset(14, 58), Size = UDim2.fromOffset(width - 28, 182), Parent = panel })
+	UI.rays(plate, C.White, 174, { ImageTransparency = 0.5 })
 	if art.model then
 		local _, set = menu.model({ Position = UDim2.fromOffset(width / 2 - 92, 56), Size = UDim2.fromOffset(184, 184), Parent = panel })
 		set(art.model)
@@ -143,7 +146,7 @@ local function paint(menu: any, card: Card, profile: any)
 	card.words.Visible = reward == nil
 	if reward then
 		local width = card.words.Size.X.Offset
-		card.rewards = menu.rewardRow(card.words.Parent, reward, if #menu.rewardParts(reward) > 1 then 26 else 40, {
+		card.rewards = menu.rewardRow(card.words.Parent, reward, 46, {
 			Position = UDim2.fromOffset(12, 262),
 			Size = UDim2.fromOffset(width, 58),
 		})

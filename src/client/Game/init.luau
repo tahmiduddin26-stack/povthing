@@ -18,17 +18,22 @@ local Weapons = require(Shared.Weapons)
 local Worlds = require(Shared.Worlds)
 
 local Bus = require(script.Parent.Bus)
+local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
+local SectorTrip = require(script.Parent.SectorTrip)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
 local Vfx = require(script.Parent.Vfx)
+local Anchors = require(script.Anchors)
 local ArenaView = require(script.ArenaView)
 local Arsenal = require(script.Arsenal)
 local CameraRig = require(script.CameraRig)
+local Gates = require(script.Gates)
 local Lairs = require(script.Lairs)
 local MonsterView = require(script.MonsterView)
 local Movement = require(script.Movement)
 local Pickups = require(script.Pickups)
+local Powerups = require(script.Powerups)
 local Skills = require(script.Skills)
 local Threats = require(script.Threats)
 
@@ -47,6 +52,7 @@ local building = false
 local waiting: { () -> () } = {} -- messages that arrive while the arena is still being built
 local missed: { [number]: boolean } = {} -- monsters that died before we landed
 local token = 0 -- goes up with every start and every end, so an old start notices that it is over
+local place = { origin = Vector3.zero, spot = Vector3.zero } -- of this run
 local MILESTONES = { 10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000 }
 
 local function hear(time: number)
@@ -79,14 +85,16 @@ end
 
 -- LIGHT ------------------------------------------------------------------------------------------------------------
 
-local function light(world: Worlds.World?)
+local HOURS = { 13.2, 14.8, 11.4, 15.6, 13.2 } -- other parts of a planet have another time of day
+
+local function light(world: Worlds.World?, sector: number?)
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
 	atmosphere.Parent = Lighting
 	Lighting.Ambient = if world then world.sky.ambient else Color3.fromHex("A8A29C")
 	Lighting.OutdoorAmbient = if world then world.sky.outdoor else Color3.fromHex("CCC6BE")
 	Lighting.GeographicLatitude = 58 -- the sun stands behind the camera, so floors never glare
 	Lighting.EnvironmentSpecularScale = 0.2
-	Lighting.ClockTime = 13.2 -- dark worlds keep a readable light, their colour does the mood
+	Lighting.ClockTime = HOURS[sector or 1] or 13.2 -- dark worlds keep a readable light, their colour does the mood
 	Lighting.Brightness = 1.9
 	atmosphere.Density = 0.08 -- more washes the colours out from this far up
 	atmosphere.Color = if world then world.color:Lerp(Color3.new(1, 1, 1), 0.45) else Color3.fromHex("9FC4FF")
@@ -106,14 +114,20 @@ end
 -- START AND END ------------------------------------------------------------------------------------------------------
 
 -- takes everything of a run away, whatever state it is in
+local closeUp = 0 -- seconds the camera stays with the cheering hero
+
 local function clear()
+	Cheer.stop()
+	closeUp = 0
 	Movement.stop()
 	Arsenal.clear()
 	Pickups.clear()
+	Powerups.clear()
 	Threats.clear()
 	Skills.clear()
 	MonsterView.clear()
 	Lairs.clear()
+	Gates.clear()
 	ArenaView.clear()
 	me = nil
 	State.run = nil
@@ -125,14 +139,14 @@ end
 local function newRun(data: any, level: Worlds.Level, owner: Arsenal.Owner, skills: any): State.Run
 	return {
 		level = level,
-		time = 0,
+		time = data.clock,
 		length = data.length,
 		kills = 0,
 		combo = 0,
 		coins = 0,
 		xp = 0,
-		xpNeed = GameConfig.xpFor(1),
-		playerLevel = 1,
+		xpNeed = GameConfig.xpFor(data.playerLevel),
+		playerLevel = data.playerLevel,
 		hp = owner.stats.maxHp,
 		maxHp = owner.stats.maxHp,
 		ult = 0,
@@ -140,7 +154,8 @@ local function newRun(data: any, level: Worlds.Level, owner: Arsenal.Owner, skil
 		airborne = false,
 		surge = nil,
 		surgeEnds = 0,
-		nextSurge = data.surgeIn,
+		sector = data.sector,
+		gate = nil,
 		boss = nil,
 		cards = owner.cards,
 		down = false,
@@ -213,7 +228,7 @@ local function build(data: any, current: () -> boolean): boolean
 				left = true
 			end,
 			arrive = function()
-				light(world)
+				light(world, data.sector)
 			end,
 			failed = function()
 				Bus.fire("Loading", level) -- the curtain instead
@@ -230,21 +245,26 @@ local function build(data: any, current: () -> boolean): boolean
 	else
 		Bus.fire("Loading", level)
 		clear()
-		light(world)
+		light(world, data.sector)
 	end
+	place.origin, place.spot = data.origin, spot
 	stand(spot, true) -- nothing to stand on yet
 
 	Models.waitReady()
 	if not current() then
 		return false
 	end
-	ArenaView.build(level.world, data.seed, data.origin)
+	ArenaView.build(level.world, data.seed, data.origin, data.sector)
 	if not current() then
 		return false
 	end
 	MonsterView.start(data.origin, level)
+	if not current() then
+		return false
+	end
 	Lairs.start(data.origin, level.color)
 	Pickups.start(data.origin)
+	Powerups.start(data.origin)
 	Threats.start(data.origin)
 	Arsenal.start(data.origin, combo)
 	Skills.start()
@@ -260,6 +280,7 @@ local function build(data: any, current: () -> boolean): boolean
 		end
 	end
 	preload()
+	SectorTrip.fetch(level.world) -- the first gate must not come up grey
 	Flight.ready()
 	while current() and Flight.active do
 		task.wait()
@@ -267,7 +288,7 @@ local function build(data: any, current: () -> boolean): boolean
 	if not current() then
 		return false
 	end
-	light(world)
+	light(world, data.sector)
 	stand(spot, false)
 	State.run = newRun(data, level, me :: Arsenal.Owner, skills)
 	return true
@@ -280,6 +301,7 @@ local function abort()
 	building = false
 	table.clear(waiting)
 	Flight.stop()
+	SectorTrip.stop()
 	clear()
 	if wasBuilding then -- we held the character ourselves, so the server could not move it
 		stand(Vector3.new(HubLayout.spawn.x, HubLayout.FLOOR + 3.5, HubLayout.spawn.z), false)
@@ -294,9 +316,10 @@ local function begin(data: any)
 	table.clear(waiting)
 	table.clear(missed)
 	Flight.stop()
+	SectorTrip.stop()
 	Movement.stop()
 	State.run = nil -- the HUD goes away, the old world stays until the flight or the curtain hides it
-	clock, serverClock, heardAt, lastMilestone, ahead = 0, 0, os.clock(), 0, nil
+	clock, serverClock, heardAt, lastMilestone, ahead = data.clock, data.clock, os.clock(), 0, nil
 	local ok, result = pcall(build, data, function()
 		return token == mine
 	end)
@@ -319,7 +342,135 @@ local function begin(data: any)
 	Bus.fire("RunStart", State.run)
 end
 
+-- the arena of the next sector, while the crew rides through the gate. True when it stands
+local function rebuild(data: any, run: State.Run, current: () -> boolean): boolean
+	local level, origin = run.level, place.origin
+	local world = Worlds.list[level.world]
+	local left = false
+	local crew: { Player } = {}
+	for _, o in Arsenal.owners do
+		if o.player ~= player and o.player.Parent then
+			table.insert(crew, o.player)
+		end
+	end
+	SectorTrip.begin({
+		world = level.world,
+		origin = origin,
+		spot = place.spot,
+		crew = crew,
+		leave = function()
+			left = true
+		end,
+		arrive = function()
+			light(world, data.sector)
+		end,
+	})
+	while current() and not left do
+		task.wait()
+	end
+	if not current() then
+		return false
+	end
+	local owners = table.clone(Arsenal.owners)
+	Threats.clear()
+	Lairs.clear()
+	Pickups.clear()
+	Powerups.clear()
+	MonsterView.clear()
+	ArenaView.build(level.world, data.seed, origin, data.sector)
+	if not current() then
+		return false
+	end
+	MonsterView.start(origin, level)
+	if not current() then
+		return false
+	end
+	Lairs.start(origin, level.color)
+	Pickups.start(origin)
+	Powerups.start(origin)
+	Threats.start(origin)
+	Arsenal.start(origin, combo)
+	Skills.start()
+	for _, o in owners do
+		if o.player.Parent and not o.preview then
+			local owner = Arsenal.addOwner(o.player, o.loadout, o.cards)
+			if owner.mine then
+				me = owner
+			end
+		end
+	end
+	preload()
+	SectorTrip.ready()
+	while current() and SectorTrip.active do
+		task.wait()
+	end
+	return current()
+end
+
+local function travel(data: any)
+	local run = State.run
+	if not run then
+		return
+	end
+	token += 1
+	local mine = token
+	building = true
+	table.clear(missed)
+	Cheer.stop()
+	closeUp = 0
+	Movement.stop()
+	State.run = nil -- the HUD goes away
+	local ok, result = pcall(rebuild, data, run, function()
+		return token == mine
+	end)
+	if token ~= mine then
+		return
+	elseif not ok or not result then
+		warn(`[Run] could not travel: {result}`)
+		abort()
+		Remotes.event("RunAction"):FireServer("Leave")
+		return
+	end
+	run.gate, run.camp, run.boss, run.surge = nil, nil, nil, nil
+	run.sector = data.sector
+	clock = serverClock
+	run.time = clock
+	run.paused = false
+	light(Worlds.list[run.level.world], data.sector)
+	stand(place.spot, false)
+	State.run = run
+	CameraRig.setZoom(1)
+	CameraRig.jump()
+	Movement.start()
+	building = false
+	for _, message in waiting do
+		message()
+	end
+	table.clear(waiting)
+	Remotes.event("RunAction"):FireServer("Loaded")
+end
+
 -- SERVER MESSAGES -----------------------------------------------------------------------------------------------------
+
+-- the sector is won: everybody throws the gun up and catches it, and my hero looks into the camera
+local function cheer()
+	local players = {}
+	for _, o in Arsenal.owners do
+		if not o.preview then
+			table.insert(players, if o.mine then 1 else #players + 1, o.player)
+		end
+	end
+	Cheer.start(players)
+	if me then
+		me.aim = Vector3.zAxis
+	end
+	closeUp = Cheer.length()
+	CameraRig.setZoom(1)
+	CameraRig.hero(closeUp, Cheer.CATCH)
+	if ArenaView.anchors then
+		Anchors.hide(ArenaView.anchors, true)
+	end
+end
 
 local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Go = function(d)
@@ -331,9 +482,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		if d.level > run.playerLevel then
 			run.playerLevel = d.level
 		end
-		if not run.surge then
-			run.nextSurge = d.surgeIn
-		end
+		run.sector = d.sector
 		if run.boss and d.boss then
 			run.boss.hp = d.boss
 		end
@@ -370,6 +519,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Lair = function(d)
 		Lairs.heard(d)
 	end,
+	-- health packs and power-ups on the floor
+	Power = function(d)
+		Powerups.heard(d, clock)
+	end,
 	-- stayed on one spot for too long: monsters climb faster and leap up
 	Camp = function(d, run)
 		local before = run.camp or 0
@@ -385,7 +538,6 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Surge = function(d, run)
 		if d.phase == "off" then
 			run.surge = nil
-			run.nextSurge = d.seconds
 			Bus.fire("SurgeEnd")
 		else
 			run.surge = d.phase
@@ -398,14 +550,57 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	Boss = function(d, run)
 		local m = Monsters.list[d.kind]
-		run.boss = { title = m.title, hp = 1, elite = m.tier ~= "boss" }
+		run.boss = { title = m.title, hp = 1, elite = m.tier ~= "boss", phase = 1 }
 		if m.tier == "boss" then
 			CameraRig.setZoom(1.16)
 		end
 		Bus.fire("Boss", { title = m.title })
 	end,
+	-- a sector is done: everything that lies about comes along, and the way out opens
+	Gate = function(d, run)
+		run.surge, run.camp = nil, nil
+		run.sector = d.n -- the finished one is full
+		run.gate = { ends = os.clock() + d.seconds, through = false }
+		Pickups.pullAll()
+		Threats.calm()
+		cheer()
+		SectorTrip.fetch(run.level.world)
+		Gates.open(Worlds.list[run.level.world].id, ArenaView.origin + Vector3.new(d.x, 0, d.z), d.opens)
+		Bus.fire("Gate", d)
+	end,
+	Through = function(d, run)
+		local gate = run.gate
+		if gate then
+			gate.ends = os.clock() + d.seconds
+			gate.through = gate.through or d.userId == player.UserId
+			Bus.fire("GateThrough", Players:GetPlayerByUserId(d.userId))
+		end
+	end,
+	Sector = function(d, run)
+		run.sector = d.n
+		Bus.fire("Sector", d)
+	end,
+	-- a wounded boss roars and fights on with more moves
+	BossPhase = function(d, run)
+		if run.boss then
+			run.boss.phase = d.phase
+			Bus.fire("BossPhase", { title = run.boss.title, phase = d.phase, position = ArenaView.origin + Vector3.new(d.x, 0, d.z) })
+		end
+	end,
+	Wave = function(d)
+		Threats.wave(d)
+		Bus.fire("BossMove", { move = "wave", position = ArenaView.origin + Vector3.new(d.x, 0, d.z) })
+	end,
+	Beam = function(d)
+		Threats.beam(d, clock)
+		Bus.fire("BossMove", { move = "beam", position = ArenaView.origin + Vector3.new(d.x, 0, d.z) })
+	end,
+	BossMove = function(d)
+		Bus.fire("BossMove", { move = d.move, position = ArenaView.origin + Vector3.new(d.x, 0, d.z) })
+	end,
 	BossDown = function(_, run)
 		run.boss = nil
+		Threats.calm()
 		Pickups.pullAll()
 		Bus.fire("BossDown")
 	end,
@@ -457,11 +652,24 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		end
 		Bus.fire("Down", Players:GetPlayerByUserId(d.userId))
 	end,
+	-- nobody stands any more
+	Fallen = function(d, run)
+		run.fallen = { ends = os.clock() + d.seconds, seconds = d.seconds, hope = d.hope }
+	end,
 	Revived = function(d, run)
+		run.fallen = nil
 		if d.userId == player.UserId then
 			run.down = false
 		end
-		Bus.fire("Revived", Players:GetPlayerByUserId(d.userId))
+		local who = Players:GetPlayerByUserId(d.userId)
+		local root = who and who.Character and who.Character.PrimaryPart
+		if root then -- the little bomb of getting back up, as far as it reaches
+			local color = Color3.fromHex("FFB02E")
+			Vfx.explosion(root.Position, 7, color)
+			Vfx.ring(root.Position - Vector3.new(0, 2.5, 0), GameConfig.Player.ReviveBlast, color, 0.4)
+			UI.sound("PowerBomb")
+		end
+		Bus.fire("Revived", who)
 	end,
 	End = function(d, run)
 		run.paused = true
@@ -484,6 +692,9 @@ end
 local function onRunEvent(name: string, data: any)
 	if name == "Start" then
 		begin(data)
+		return
+	elseif name == "Travel" and not building then
+		travel(data)
 		return
 	end
 	local function handle()
@@ -512,7 +723,9 @@ local function step(dt: number)
 	end
 	-- the clock runs on its own and is pulled gently towards the server. It waits when the server is silent.
 	local silent = os.clock() - heardAt
-	if not run.paused and silent < 0.7 then
+	if run.gate and not run.paused then
+		clock += dt -- the server's clock stands still, but heroes still run about
+	elseif not run.paused and silent < 0.7 then
 		clock += dt
 		local want = (ahead or serverClock - heardAt) + os.clock()
 		clock += math.clamp((want - clock) * 1.5, -0.08, 0.08) * dt
@@ -522,8 +735,9 @@ local function step(dt: number)
 	else
 		dt = 0
 	end
-	run.time = clock
-	run.nextSurge = math.max(run.nextSurge - dt, 0)
+	if not run.gate then
+		run.time = clock
+	end
 	run.hp = player:GetAttribute("Hp") or run.hp
 	run.maxHp = player:GetAttribute("MaxHp") or run.maxHp
 	if run.combo > 0 and os.clock() - comboAt > 2.5 and not run.paused then
@@ -532,12 +746,23 @@ local function step(dt: number)
 	end
 
 	ArenaView.step(clock, dt)
+	Gates.step(dt)
+	Cheer.step(dt)
+	if closeUp > 0 then
+		closeUp -= dt
+		if closeUp <= 0 then
+			if ArenaView.anchors then
+				Anchors.hide(ArenaView.anchors, false)
+			end
+		end
+	end
 	local owner = me
 	if owner then
 		Movement.facing = owner.aim
 		Movement.step(clock, math.max(dt, 0.001), owner.stats.speed * (if clock < owner.boost then 1.5 else 1))
 		MonsterView.step(clock, math.max(dt, 0.001), Movement.position)
 		Lairs.step(clock, dt, Movement.position)
+		Powerups.step(clock)
 		if dt > 0 then
 			if Movement.dashing then
 				Arsenal.moveHit(owner, Weapons.moves.Dash.source, Movement.position, Weapons.moves.Dash.radius)
@@ -565,6 +790,7 @@ function Game.init()
 	end
 
 	Remotes.event("RunEvent").OnClientEvent:Connect(onRunEvent)
+	Remotes.event("RunFx").OnClientEvent:Connect(onRunEvent)
 	Remotes.event("Snapshot").OnClientEvent:Connect(function(data: buffer)
 		if State.run and not building then
 			hear(MonsterView.snapshot(data, clock))
@@ -616,6 +842,9 @@ function Game.init()
 	end)
 	Bus.on("RevivePressed", function()
 		action:FireServer("Revive")
+	end)
+	Bus.on("GiveUpPressed", function()
+		action:FireServer("GiveUp")
 	end)
 	local function leave()
 		action:FireServer("Leave")

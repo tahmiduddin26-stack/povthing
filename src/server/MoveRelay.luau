@@ -25,7 +25,8 @@ end
 
 local function onMove(player: Player, id: any, heading: any)
 	local run = player:GetAttribute("RunId")
-	if run == nil or type(id) ~= "number" or type(heading) ~= "number" then
+	-- no run = in the hub, where everybody sees everybody
+	if type(id) ~= "number" or type(heading) ~= "number" then
 		return
 	end
 	-- whole numbers only. NaN and infinity fail these comparisons too

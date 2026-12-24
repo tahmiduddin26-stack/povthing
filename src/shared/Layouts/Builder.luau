@@ -5,9 +5,10 @@
 -- Client and server must agree exactly: all numbers are rounded, all chance comes from one Random.
 
 local GameConfig = require(script.Parent.Parent.GameConfig)
+local Curve = require(script.Parent.Curve)
 local P = GameConfig.Platform
 
-export type Kind = "Pillar" | "Tower" | "Crumble" | "Mover" | "Bouncer" | "Cannon" | "Slab" | "Lift" | "Orbit" | "Solid"
+export type Kind = "Pillar" | "Tower" | "Crumble" | "Mover" | "Bouncer" | "Cannon" | "Slab" | "Lift" | "Orbit" | "Wheel" | "Metronome" | "Solid"
 export type Platform = {
 	id: number,
 	kind: Kind,
@@ -17,17 +18,21 @@ export type Platform = {
 	half: number, -- half width of the standing area on X
 	halfZ: number,
 	hold: number, -- seconds until it sinks, 0 = never
-	travel: number, -- movers: studs to each side. Lift: studs up from top. Orbit: radius of the circle round x, z
-	alongX: boolean, -- movers: moves on X. Orbit: which way round
+	travel: number, -- movers: studs to each side. Lift: studs up from top. Orbit: radius of the circle round x, z.
+	-- Wheel: radius of the upright circle, `top` is its lowest point. Metronome: studs to each side, its arm turns at the floor and is `top` long
+	alongX: boolean, -- movers, wheels, metronomes: moves on X. Orbit: which way round
 	phase: number,
 	angle: number, -- cannons: launch direction, degrees
 	bottom: number?, -- Solid: where its box begins, nil = the floor
 }
 export type Scenery = { x: number, z: number, bottom: number, top: number, half: number, halfZ: number } -- solid, nobody stands on it
-export type FeatureKind = "Zip" | "Rail" | "Bar" | "Wall" | "Net" | "Fan" | "Ring" | "Ramp"
+export type FeatureKind = "Zip" | "Rail" | "Bar" | "Wall" | "Net" | "Fan" | "Ring" | "Ramp" | "Tube" | "Portal" | "Geyser" | "WheelFrame" | "Arm"
 -- Zip: a and b are the cable ends, 7.5 and 7 above the platforms they belong to. Rail: top of the rail.
 -- Bar: 9 above the higher neighbour. Wall, Net: a and b on the floor. Ramp: a = foot, b = upper edge.
-export type Feature = { id: number, kind: FeatureKind, a: Vector3, b: Vector3, half: number, height: number, bare: boolean? }
+-- Tube: a and b = the middles of its mouths, see Curve. Portal: a and b = the sills of two doors, half and height = the way they face, in degrees.
+-- Geyser: vent at a, throws you onto b, height = its place in the beat (0 to 1).
+-- WheelFrame, Arm: only something to look at, `platform` = the wheel or metronome it belongs to.
+export type Feature = { id: number, kind: FeatureKind, a: Vector3, b: Vector3, half: number, height: number, bare: boolean?, platform: number? }
 -- bare: part of the centrepiece, needs no model
 
 -- something that stands in the way: a turned rectangle from the floor (or y0) up to y1
@@ -37,6 +42,7 @@ type Sweep = { x: number, z: number, near: number, far: number, top: number }
 local LIMIT = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2 - 8 -- the same as Arena.PLAY_HALF
 local MARK = 22 -- half of a landmark
 local GAP = 4 -- a player always fits between two platforms
+local CRACK = 3.5 -- closer together than this, two parts of a centrepiece are one
 local START, LANDMARK = -1, -2 -- owners of the two blocks that are no platform
 
 local Builder = {}
@@ -166,6 +172,8 @@ local HOLD: { [Kind]: number } = {
 	Slab = P.SlabHoldTime,
 	Lift = P.SlabHoldTime,
 	Orbit = P.HoldTime,
+	Wheel = P.TowerHoldTime,
+	Metronome = P.SlabHoldTime,
 	Solid = 0,
 }
 
@@ -189,6 +197,42 @@ local function place(self: Builder, kind: Kind, x: number, z: number, top: numbe
 end
 
 -- LANDMARK ------------------------------------------------------------------------------------------------------------
+
+-- cracks between the parts of a centrepiece that a hero falls into and gets stuck in are closed with more boxes, up to the lower of the two tops
+local function fillCracks(self: Builder)
+	local solids: { Scenery } = table.clone(self.scenery)
+	for _, p in self.platforms do
+		table.insert(solids, { x = p.x, z = p.z, bottom = p.bottom or 0, top = p.top, half = p.half, halfZ = p.halfZ })
+	end
+	for _, f in self.features do -- the upper end of a ramp is a part as well
+		if f.kind == "Ramp" then
+			local alongX = math.abs(f.b.X - f.a.X) > math.abs(f.b.Z - f.a.Z)
+			local x = if alongX then f.b.X - math.sign(f.b.X - f.a.X) * 0.5 else f.b.X
+			local z = if alongX then f.b.Z else f.b.Z - math.sign(f.b.Z - f.a.Z) * 0.5
+			table.insert(solids, { x = x, z = z, bottom = f.a.Y, top = f.b.Y, half = if alongX then 0.5 else f.half, halfZ = if alongX then f.half else 0.5 })
+		end
+	end
+	for i, a in solids do
+		for k = i + 1, #solids do
+			local b = solids[k]
+			local bottom, top = math.max(a.bottom, b.bottom), math.min(a.top, b.top)
+			-- the ground both have in common, seen along x and along z. Less than nothing = the crack between them
+			local left, right = math.max(a.x - a.half, b.x - b.half), math.min(a.x + a.half, b.x + b.half)
+			local north, south = math.max(a.z - a.halfZ, b.z - b.halfZ), math.min(a.z + a.halfZ, b.z + b.halfZ)
+			local wide, deep = right - left, south - north
+			if top - bottom > 1 and math.max(wide, deep) > 0.5 and math.min(wide, deep) < 0 and math.min(wide, deep) > -CRACK then
+				table.insert(self.scenery, {
+					x = (left + right) / 2,
+					z = (north + south) / 2,
+					bottom = bottom,
+					top = top,
+					half = math.abs(wide) / 2,
+					halfZ = math.abs(deep) / 2,
+				})
+			end
+		end
+	end
+end
 
 -- the centrepiece: 44 x 44 studs with its steps, or four towers and a bouncer when it has not been built yet. Call it first
 function Builder.landmark(self: Builder, x: number, z: number, turn: number?)
@@ -220,6 +264,7 @@ function Builder.landmark(self: Builder, x: number, z: number, turn: number?)
 			local a, b = Vector3.new(ax, r.a.Y, az), Vector3.new(bx, r.b.Y, bz)
 			table.insert(self.features, { id = #self.features + 1, kind = "Ramp", a = a, b = b, half = r.half, height = r.b.Y - r.a.Y, bare = true })
 		end
+		fillCracks(self)
 	else
 		place(self, "Bouncer", x, z, 2.6, 3.6, 3.6)
 		for i = 0, 3 do
@@ -539,6 +584,116 @@ function Builder.fan(self: Builder, x: number, z: number, height: number, quiet:
 	return feature(self, "Fan", a, a, 4.5, height)
 end
 
+-- a ferris wheel: `count` cabins on an upright circle, the lowest place is `low` high
+function Builder.wheel(self: Builder, x: number, z: number, radius: number, count: number, low: number, alongX: boolean, half: number?): boolean
+	local h = half or 4.6
+	x, z = round(x * self.flip), round(z)
+	local long, deep = radius + h, h + 3.8 -- the legs stand before and behind the cabins
+	local sweep = box(x, z, if alongX then long else deep, if alongX then deep else long, low + radius * 2, 0)
+	if not free(self, sweep, 3) then
+		refuse("Wheel", x, z)
+		return false
+	end
+	table.insert(self.blocks, sweep)
+	local phase = self.rng:NextNumber()
+	local first = 0
+	for i = 1, count do
+		local p = place(self, "Wheel", x, z, low, h, h)
+		p.travel, p.phase, p.alongX = radius, phase + i / count, alongX
+		first = if first == 0 then p.id else first
+	end
+	local axle = vec(x, low + radius - 1.5, z)
+	feature(self, "WheelFrame", axle, axle, h, radius).platform = first
+	return true
+end
+
+-- an arm that ticks from side to side with a platform on its tip
+function Builder.metronome(self: Builder, x: number, z: number, top: number, travel: number, alongX: boolean, phase: number?, half: number?): Platform?
+	local h = half or 5.2
+	x, z = round(x * self.flip), round(z)
+	local sweep = box(x, z, h + (if alongX then travel else 0), h + (if alongX then 0 else travel), top, 0)
+	if not free(self, sweep, 3) then
+		refuse("Metronome", x, z)
+		return nil
+	end
+	local p = place(self, "Metronome", x, z, top, h, h)
+	p.travel, p.alongX, p.phase = travel, alongX, phase or self.rng:NextNumber()
+	sweep.owner = p.id
+	table.insert(self.blocks, sweep)
+	local foot = vec(x, 0, z)
+	feature(self, "Arm", foot, foot, h, p.top).platform = p.id
+	return p
+end
+
+-- a vent on the floor that throws everybody onto platform q each time it bursts
+function Builder.geyser(self: Builder, x: number, z: number, q: Platform?, quiet: boolean?): Feature?
+	if not q then
+		return nil
+	end
+	x, z = round(x * self.flip), round(z)
+	local spot = box(x, z, 4.5, 4.5, 2, 0)
+	local a, b = vec(x, 0, z), vec(q.x, q.top, q.z)
+	local up = Vector3.new(0, math.max(q.top, 12), 0)
+	if not free(self, spot, 3) or not clear(self, a + up, b + Vector3.new(0, 3, 0), 1, 2, owner(q)) then
+		if not quiet then
+			refuse("Geyser", x, z)
+		end
+		return nil
+	end
+	table.insert(self.blocks, spot)
+	return feature(self, "Geyser", a, b, 3.4, round(self.rng:NextNumber()))
+end
+
+-- a glass tube through the air from one platform to another, both ways
+function Builder.tube(self: Builder, p: Platform?, q: Platform?): Feature?
+	if not p or not q then
+		return nil
+	end
+	local dx, dz, d = between(p, q)
+	local from, to = edge(p, dx, dz) + 0.8, edge(q, dx, dz) + 0.8
+	local line = {
+		a = vec(p.x + dx * from, p.top + 3.4, p.z + dz * from),
+		b = vec(q.x - dx * to, q.top + 3.4, q.z - dz * to),
+		height = round(math.clamp((d - from - to) * 0.22, 6, 17)),
+	}
+	for i = 0, 9 do
+		if not clear(self, Curve.at(line, i / 10), Curve.at(line, (i + 1) / 10), 3.4, 3.4, owner(p), owner(q)) then
+			return nil
+		end
+	end
+	return feature(self, "Tube", line.a, line.b, 3, line.height)
+end
+
+local DOORS = { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } } -- north first: there the camera looks right through it
+
+-- room for a door behind the edge of a platform: its sill, the way it faces and the ground it takes
+local function doorway(self: Builder, p: Platform): (Vector3?, number, Block?)
+	for _, side in DOORS do
+		local dx, dz = side[1], side[2]
+		local x, z = p.x + dx * (p.half + 1.5), p.z + dz * (p.halfZ + 1.5)
+		local block = strip(x - dz * 5.2, z - dx * 5.2, x + dz * 5.2, z + dx * 5.2, 1.4, p.top + 12)
+		if free(self, block, 2, p.id) then
+			return vec(x, p.top, z), math.round(math.deg(math.atan2(dx, dz))), block
+		end
+	end
+	return nil, 0, nil
+end
+
+-- two doors that are the same door: in here, out there
+function Builder.portal(self: Builder, p: Platform?, q: Platform?): Feature?
+	if not p or not q then
+		return nil
+	end
+	local a, faceA, blockA = doorway(self, p)
+	local b, faceB, blockB = doorway(self, q)
+	if not a or not b then
+		return nil
+	end
+	table.insert(self.blocks, blockA :: Block)
+	table.insert(self.blocks, blockB :: Block)
+	return feature(self, "Portal", a, b, faceA, faceB)
+end
+
 -- FEATURES THAT FIND THEIR OWN PLACE -----------------------------------------------------------------------------------
 
 export type Wishes = {
@@ -550,6 +705,9 @@ export type Wishes = {
 	ramps: number?,
 	fans: number?,
 	walls: number?,
+	tubes: number?,
+	portals: number?,
+	geysers: number?,
 }
 
 local function still(self: Builder, p: Platform): boolean
@@ -557,6 +715,8 @@ local function still(self: Builder, p: Platform): boolean
 		and p.kind ~= "Mover"
 		and p.kind ~= "Orbit"
 		and p.kind ~= "Lift"
+		and p.kind ~= "Wheel"
+		and p.kind ~= "Metronome"
 		and p.kind ~= "Bouncer"
 		and p.kind ~= "Cannon"
 end
@@ -630,7 +790,41 @@ local function onSides(self: Builder, count: number, name: string, fits: (p: Pla
 	end
 end
 
+-- vents wherever there is room, each aimed at a high platform not far away
+local function vents(self: Builder, count: number)
+	for _ = 1, 300 do
+		if count == 0 then
+			return
+		end
+		local x, z = self:random(-LIMIT + 8, LIMIT - 8), self:random(-LIMIT + 8, LIMIT - 8)
+		local best, bestTop = nil :: Platform?, 8
+		for _, p in self.platforms do
+			local d = math.sqrt((p.x - x * self.flip) ^ 2 + (p.z - z) ^ 2)
+			if still(self, p) and p.top > bestTop and p.half >= 4.4 and d > 20 and d < 50 then
+				best, bestTop = p, p.top
+			end
+		end
+		if best and self:geyser(x, z, best, true) then
+			count -= 1
+		end
+	end
+	if count > 0 then
+		refuse(`{count} geysers too few`, 0, 0)
+	end
+end
+
 function Builder.spread(self: Builder, wish: Wishes)
+	pairUp(self, wish.portals or 0, 60, 230, function(p, q)
+		return self:portal(p, q)
+	end, function(p, q)
+		return p.kind ~= "Solid" and q.kind ~= "Solid" and math.min(p.half, p.halfZ, q.half, q.halfZ) >= 5
+	end)
+	pairUp(self, wish.tubes or 0, 30, 90, function(p, q)
+		return self:tube(p, q)
+	end, function(p, q)
+		return math.min(p.half, p.halfZ, q.half, q.halfZ) >= 4.4
+	end)
+	vents(self, wish.geysers or 0)
 	onSides(self, wish.ramps or 0, "ramps", function(p)
 		return p.top <= 12 and p.half >= 5
 	end, function(p, dx, dz)

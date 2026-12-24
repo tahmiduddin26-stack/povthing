@@ -1,10 +1,13 @@
 --!strict
+--!native
 -- Packs enemies, kills, hits and pickups into small buffers, so hundreds of monsters fit on a phone connection.
--- Positions are relative to the arena centre, in 1/64 stud steps.
+-- Positions are relative to the arena centre, in 1/64 stud steps, heights in 1/32.
 
 local Protocol = {}
 
 local STEP = 64
+local HEIGHT = 32
+local HIGHEST = 2047 -- eleven bits: eight in a byte of their own, three next to the state
 Protocol.SNAPSHOT_MAX = 105 -- enemies per packet: 9 bytes each, unreliable packets must stay under 1000 bytes
 
 export type Moved = { id: number, x: number, y: number, z: number, hp: number, state: number }
@@ -12,7 +15,7 @@ export type Spawned = { id: number, kind: number, hp: number, x: number, z: numb
 export type Killed = { id: number, killer: number, gem: number, coins: number }
 export type Hit = { source: number, seq: number, id: number }
 
--- enemy states, sent with each position
+-- enemy states, sent with each position in three bits: 7 is the last one there is room for
 Protocol.STATE = { Walk = 0, Attack = 1, Frozen = 2, Charge = 3, Climb = 4, Tumble = 5, Leap = 6, Sleep = 7 }
 
 local function clamp16(v: number): number
@@ -26,12 +29,13 @@ function Protocol.packSnapshot(time: number, list: { any }, from: number, to: nu
 	local o = 4
 	for i = from, to do
 		local e = list[i]
+		local y = math.clamp(math.round(e.y * HEIGHT), 0, HIGHEST)
 		buffer.writeu16(b, o, e.id)
 		buffer.writei16(b, o + 2, clamp16(e.x))
 		buffer.writei16(b, o + 4, clamp16(e.z))
-		buffer.writeu8(b, o + 6, math.clamp(math.round(e.y * 4), 0, 255))
+		buffer.writeu8(b, o + 6, y // 8)
 		buffer.writeu8(b, o + 7, math.clamp(math.ceil(e.hp / e.maxHp * 255), 0, 255))
-		buffer.writeu8(b, o + 8, e.state)
+		buffer.writeu8(b, o + 8, y % 8 * 8 + e.state)
 		o += 9
 	end
 	return b
@@ -39,13 +43,14 @@ end
 
 function Protocol.readSnapshot(b: buffer, each: (id: number, x: number, y: number, z: number, hp: number, state: number) -> ()): number
 	for o = 4, buffer.len(b) - 9, 9 do
+		local last = buffer.readu8(b, o + 8)
 		each(
 			buffer.readu16(b, o),
 			buffer.readi16(b, o + 2) / STEP,
-			buffer.readu8(b, o + 6) / 4,
+			(buffer.readu8(b, o + 6) * 8 + last // 8) / HEIGHT,
 			buffer.readi16(b, o + 4) / STEP,
 			buffer.readu8(b, o + 7) / 255,
-			buffer.readu8(b, o + 8)
+			last % 8
 		)
 	end
 	return buffer.readu32(b, 0) / 1000

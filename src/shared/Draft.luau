@@ -4,7 +4,7 @@
 local GameConfig = require(script.Parent.GameConfig)
 local Weapons = require(script.Parent.Weapons)
 
-export type Card = { id: string, kind: string, level: number, title: string, blurb: string, legendary: boolean? }
+export type Card = { id: string, kind: string, level: number, title: string, blurb: string, legendary: boolean?, model: string? }
 
 local Draft = {}
 local R = GameConfig.Run
@@ -43,8 +43,8 @@ function Draft.legendary(cards: { [string]: number }, rng: Random): Card?
 	return { id = l.id, kind = "legendary", level = 1, title = l.title, blurb = l.blurb, legendary = true }
 end
 
--- `rare` = a legendary card that takes one of the places
-function Draft.offer(cards: { [string]: number }, places: number, rng: Random, rare: Card?): { Card }
+-- `rare` = a legendary card that takes one of the places. `gun` = the gun in the player's hands
+function Draft.offer(cards: { [string]: number }, places: number, rng: Random, gun: string, rare: Card?): { Card }
 	local count = if rare then places - 1 else places
 	local evolves: { Card } = {}
 	local pool: { { card: Card, weight: number } } = {}
@@ -72,6 +72,21 @@ function Draft.offer(cards: { [string]: number }, places: number, rng: Random, r
 			end
 			table.insert(pool, { card = { id = p.id, kind = "passive", level = level + 1, title = p.title, blurb = p.blurb }, weight = weight })
 		end
+	end
+	local guns, ripe = owned(cards, Weapons.gunCards), false
+	local kind = Weapons.gunById[gun].kind
+	for _, g in Weapons.gunCards do
+		local level = cards[g.id] or 0
+		ripe = ripe or level >= R.MaxCardLevel
+		if level < R.MaxCardLevel and (level > 0 or guns < R.MaxGunCards) then
+			local weight = if level > 0 then 1.4 elseif guns == 0 then 1.3 else 0.8
+			local blurb = g.blurbs and g.blurbs[kind] or g.blurb
+			table.insert(pool, { card = { id = g.id, kind = "gun", level = level + 1, title = g.title, blurb = blurb }, weight = weight })
+		end
+	end
+	local best = Weapons.gunEvolutions[gun]
+	if best and ripe and guns >= 2 and not cards[Weapons.GUN_EVOLVED] then
+		table.insert(evolves, { id = Weapons.GUN_EVOLVED, kind = "evolve", level = 1, title = best.title, blurb = best.blurb, model = gun })
 	end
 
 	local out: { Card } = {}

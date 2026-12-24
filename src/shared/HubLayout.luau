@@ -5,7 +5,7 @@
 export type Item = { model: string, x: number, z: number, yaw: number, y: number?, scale: number?, length: number? }
 export type Sign = { at: Vector3, size: Vector2, tilt: number }
 export type Shop = { menu: string, model: string, x: number, z: number, yaw: number, sign: Sign }
-export type Npc = { model: string, title: string, shop: string?, x: number?, z: number?, yaw: number?, wave: string, lift: Vector3 }
+export type Npc = { model: string, title: string, shop: string?, talk: string?, x: number?, z: number?, yaw: number?, wave: string, lift: Vector3 }
 export type Box = { size: Vector3, at: Vector3, round: boolean? }
 
 local HubLayout = {}
@@ -65,12 +65,63 @@ HubLayout.npcs = {
 	{ model = "NpcFizz", title = "FIZZ", shop = "Perks", wave = "ArmL", lift = v3(0, 0, -65) },
 	{ model = "NpcVex", title = "VEX", shop = "Store", wave = "ArmR", lift = v3(0, 0, 55) },
 	{ model = "NpcTally", title = "TALLY", shop = "Index", wave = "ArmR", lift = v3(35, 0, 0) },
-	{ model = "NpcPip", title = "PIP", x = -14.5, z = 21, yaw = 25, wave = "ArmR", lift = v3(100, 0, 0) },
+	{ model = "NpcPip", title = "PIP", talk = "Quests", x = -14.5, z = 21, yaw = 25, wave = "ArmR", lift = v3(100, 0, 0) },
 } :: { Npc }
 
 -- the playground on the right, behind the shops
 HubLayout.trampolines = { { x = 67, z = -21 }, { x = 57, z = -34 }, { x = 70, z = -38 } }
 HubLayout.TRAMPOLINE_RADIUS = 4.8
+
+-- hook anchors to play with, free for everybody: from the spawn along the right side to the playground and round the back.
+-- y over the floor, rope = the longest that touches no shop, lamp or wall (measured with HubLayout.colliders)
+HubLayout.swings = {
+	{ id = 1, kind = "Swing", x = 22, y = 19, z = 42, rope = 12 },
+	{ id = 2, kind = "Swing", x = 48, y = 19, z = 43, rope = 13 },
+	{ id = 3, kind = "Launch", x = 66, y = 17, z = 3, rope = 7.5 },
+	{ id = 4, kind = "Swing", x = 63, y = 19, z = -30, rope = 12 },
+	{ id = 5, kind = "Swing", x = 45, y = 19, z = -45, rope = 12 },
+	{ id = 6, kind = "Launch", x = 0, y = 17, z = -33, rope = 8 },
+	{ id = 7, kind = "Swing", x = -42, y = 20, z = -48, rope = 10 },
+} :: { { id: number, kind: "Swing" | "Launch", x: number, y: number, z: number, rope: number } }
+HubLayout.SWING_RANGE = 34
+
+-- the grind rail on top of the railing, all round the roof: a rectangle with round corners. South is low (the camera looks over it), the back has hills
+local TRACK = { x = 78.6, z = 62.6, corner = 13, low = 5.4, hills = 6, south = 1.4, north = 10 }
+local STRAIGHT_X, STRAIGHT_Z = (TRACK.x - TRACK.corner) * 2, (TRACK.z - TRACK.corner) * 2
+local BEND = math.pi / 2 * TRACK.corner
+HubLayout.TRACK_LENGTH = (STRAIGHT_X + STRAIGHT_Z + BEND * 2) * 2
+
+-- the top of the rail `s` studs along it, over the floor. Starts at the south-west corner and goes east first
+function HubLayout.track(s: number): Vector3
+	s %= HubLayout.TRACK_LENGTH
+	local share = s / HubLayout.TRACK_LENGTH
+	local x, z = 0, 0
+	local cx, cz = TRACK.x - TRACK.corner, TRACK.z - TRACK.corner
+	-- four sides, each a straight and the bend after it: where it starts, which way it goes, which way is out
+	for _, side in
+		{
+			{ x = -cx, z = TRACK.z, wx = 1, wz = 0, ox = 0, oz = 1, long = STRAIGHT_X },
+			{ x = TRACK.x, z = cz, wx = 0, wz = -1, ox = 1, oz = 0, long = STRAIGHT_Z },
+			{ x = cx, z = -TRACK.z, wx = -1, wz = 0, ox = 0, oz = -1, long = STRAIGHT_X },
+			{ x = -TRACK.x, z = -cz, wx = 0, wz = 1, ox = -1, oz = 0, long = STRAIGHT_Z },
+		}
+	do
+		if s <= side.long then
+			x, z = side.x + side.wx * s, side.z + side.wz * s
+			break
+		elseif s <= side.long + BEND then
+			local a = (s - side.long) / TRACK.corner
+			local out, on = math.cos(a) * TRACK.corner, math.sin(a) * TRACK.corner
+			x = side.x + side.wx * (side.long + on) + side.ox * (out - TRACK.corner)
+			z = side.z + side.wz * (side.long + on) + side.oz * (out - TRACK.corner)
+			break
+		end
+		s -= side.long + BEND
+	end
+	local back = 0.5 - z / TRACK.z / 2 -- 0 in front, 1 at the back
+	local height = TRACK.south + (TRACK.north - TRACK.south) * back
+	return Vector3.new(x, TRACK.low + height * (0.5 - 0.5 * math.cos(share * TRACK.hills * math.pi * 2)), z)
+end
 
 HubLayout.dummies = {
 	{ model = "HubDummy", x = -70, z = -26, yaw = 30 },

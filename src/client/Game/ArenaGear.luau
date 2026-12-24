@@ -1,27 +1,33 @@
 --!strict
 -- Draws the parkour gear of an arena: zip lines, rails, bars, walls, nets, fans, rings, ramps, slabs, lifts and orbiting platforms.
 -- The meshes of the `parkour` set are almost white and get the planet's colours here.
+-- The newer gear (wheels, metronomes, geysers, glass tubes, doors) comes from the `parkour2` set.
 -- Only walls, nets and ramps are solid. Everything else is air for players and rays.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
+local Curve = require(Shared.Layouts.Curve)
 local GameConfig = require(Shared.GameConfig)
 local Models = require(Shared.Models)
+local Moves = require(Shared.Moves)
 local Rigs = require(Shared.Rigs)
 local Worlds = require(Shared.Worlds)
+local Bus = require(script.Parent.Parent.Bus)
 
 export type Colors = {
 	accent: Color3, -- everything you can use
 	deck: Color3, -- tops of slabs
 	side: Color3, -- their sides, posts
 }
-type Rotor = { part: BasePart, home: CFrame }
+type Rotor = { part: BasePart, at: (clock: number) -> CFrame }
+type Vent = { feature: Arena.Feature, place: Vector3, steam: ParticleEmitter, hiss: ParticleEmitter, last: number }
 
 local ArenaGear = {}
 
 local WHITE = Color3.new(1, 1, 1)
 local rotors: { Rotor } = {}
+local vents: { Vent } = {}
 
 function ArenaGear.colors(world: Worlds.World, planet: number): Colors
 	return {
@@ -97,6 +103,15 @@ function ArenaGear.slab(base: CFrame, p: Arena.Platform, colors: Colors, parent:
 end
 
 function ArenaGear.floater(base: CFrame, p: Arena.Platform, colors: Colors, parent: Instance, parts: { BasePart })
+	if p.kind == "Wheel" then
+		table.insert(parts, piece("ParkGondola", "Body", base * CFrame.new(0, p.top - 3, 0), Vector3.new(p.half / 5, 1, p.halfZ / 5), colors.accent, parent))
+		return
+	elseif p.kind == "Metronome" then
+		local turn = if p.alongX then CFrame.identity else CFrame.Angles(0, math.pi / 2, 0)
+		local size = Vector3.new(p.half / 5.5, 1, p.halfZ / 5.5)
+		table.insert(parts, piece("ParkMetroDeck", "Body", base * CFrame.new(0, p.top - 2.6, 0) * turn, size, colors.accent, parent))
+		return
+	end
 	local name = if p.kind == "Lift" then "ParkLift" else "ParkOrbit"
 	local scale = Vector3.new(p.half / 6, 1, p.halfZ / 6)
 	local spin = if p.kind == "Orbit" and not p.alongX then CFrame.identity else CFrame.Angles(0, math.pi, 0)
@@ -215,7 +230,13 @@ function draw.Fan(f, _, colors, origin, parent)
 	local base = origin * CFrame.new(f.a)
 	piece("ParkFan", "Body", base, ONE, colors.accent, parent)
 	local rotor = piece("ParkFan", "Extra", base, ONE, WHITE, parent)
-	table.insert(rotors, { part = rotor, home = rotor.CFrame })
+	local home = rotor.CFrame
+	table.insert(rotors, {
+		part = rotor,
+		at = function(clock)
+			return home * CFrame.Angles(0, clock * 14 % (math.pi * 2), 0)
+		end,
+	})
 	-- the updraft: a pale column with streaks rushing up through it
 	local column = plain(
 		Vector3.new(f.height, f.half * 1.7, f.half * 1.7),
@@ -242,21 +263,183 @@ function draw.Fan(f, _, colors, origin, parent)
 	wind.Parent = source
 end
 
+-- turns the X axis of a model to the way a wheel or a metronome moves
+local function facing(alongX: boolean): CFrame
+	return if alongX then CFrame.identity else CFrame.Angles(0, -math.pi / 2, 0)
+end
+
+-- two rims with the cabins between them, a pair of legs before and behind
+function draw.WheelFrame(f, layout, colors, origin, parent)
+	local p = layout.platforms[f.platform :: number]
+	local axle = origin * CFrame.new(f.a) * facing(p.alongX)
+	local size = Vector3.new(f.height / 14, f.height / 14, 1.4)
+	for side = -1, 1, 2 do
+		local home = axle * CFrame.new(0, 0, side * (f.half + 1))
+		local rim = piece("ParkWheel", "Body", home, size, colors.accent, parent)
+		local off = home:ToObjectSpace(rim.CFrame)
+		table.insert(rotors, {
+			part = rim,
+			at = function(clock)
+				return home * CFrame.Angles(0, 0, Arena.turn(p, clock)) * off
+			end,
+		})
+		local foot = axle * CFrame.new(0, -f.a.Y, side * (f.half + 2.9))
+		piece("ParkWheelLeg", "Body", foot, Vector3.new(1, f.a.Y / 20, 1), colors.side:Lerp(WHITE, 0.35), parent)
+	end
+	local pin = plain(Vector3.new(f.half * 2 + 7.4, 2, 2), axle * CFrame.Angles(0, math.pi / 2, 0), colors.accent, parent)
+	pin.Shape = Enum.PartType.Cylinder
+end
+
+function draw.Arm(f, layout, colors, origin, parent)
+	local p = layout.platforms[f.platform :: number]
+	local foot = origin * CFrame.new(f.a) * facing(p.alongX)
+	piece("ParkMetroBase", "Body", foot, ONE, colors.side:Lerp(WHITE, 0.35), parent)
+	local joint = 2.4 -- the slot of the base begins here
+	local arm = piece("ParkMetroArm", "Body", foot, Vector3.new(1.9, (f.height - 2.2 - joint) / 16, 1.9), colors.accent, parent)
+	local off = foot:ToObjectSpace(arm.CFrame)
+	table.insert(rotors, {
+		part = arm,
+		at = function(clock)
+			local lean = Arena.lean(p, clock) -- the deck circles round the floor, the arm has to reach it from the joint
+			local x, y = math.sin(lean) * f.height, math.cos(lean) * f.height - 2.2
+			return foot * CFrame.new(0, joint, 0) * CFrame.Angles(0, 0, -math.atan2(x, y - joint)) * off
+		end,
+	})
+end
+
+local function jet(name: string, source: BasePart, speed: number, life: number, rate: number, size: number, color: Color3): ParticleEmitter
+	local e = Instance.new("ParticleEmitter")
+	e.Name = name
+	e.Texture = GameConfig.Assets.Smoke
+	e.Color = ColorSequence.new(WHITE, color)
+	e.LightEmission = 0.35
+	e.EmissionDirection = Enum.NormalId.Top
+	e.SpreadAngle = Vector2.new(9, 9)
+	e.Speed = NumberRange.new(speed * 0.8, speed)
+	e.Drag = 1.5
+	e.Lifetime = NumberRange.new(life * 0.7, life)
+	e.Rate = rate
+	e.Rotation = NumberRange.new(0, 360)
+	e.Size = NumberSequence.new(size * 0.5, size)
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 1) })
+	e.Enabled = false
+	e.Parent = source
+	return e
+end
+
+function draw.Geyser(f, _, colors, origin, parent)
+	local base = origin * CFrame.new(f.a)
+	local way = Vector3.new(f.b.X - f.a.X, 0, f.b.Z - f.a.Z)
+	piece("ParkGeyser", "Body", base * CFrame.lookAlong(Vector3.zero, way), ONE, colors.accent, parent)
+	local lid = piece("ParkGeyser", "Extra", base, ONE, WHITE, parent)
+	local home = lid.CFrame
+	table.insert(rotors, {
+		part = lid,
+		at = function(clock)
+			local t = Moves.geyser(f, clock)
+			local G = Moves.Geyser
+			if t < G.Burst then -- dances on the steam
+				return home * CFrame.new(0, 9 * math.sin(t / G.Burst * math.pi), 0) * CFrame.Angles(math.sin(clock * 23) * 0.3, clock * 9, 0)
+			elseif t > G.Beat - G.Tell then
+				return home * CFrame.new(0, math.abs(math.sin(clock * 34)) * 0.4, 0)
+			end
+			return home
+		end,
+	})
+	local source = plain(Vector3.new(3, 0.2, 3), base * CFrame.new(0, 2, 0), WHITE, parent)
+	source.Transparency = 1
+	table.insert(vents, {
+		feature = f,
+		place = source.Position,
+		steam = jet("Steam", source, 62, 0.8, 70, 7, colors.accent:Lerp(WHITE, 0.6)),
+		hiss = jet("Hiss", source, 14, 0.6, 14, 3, WHITE),
+		last = 0,
+	})
+end
+
+function draw.Tube(f, _, colors, origin, parent)
+	local length, last = 0, f.a
+	for i = 1, 20 do
+		local at = Curve.at(f, i / 20)
+		length += (at - last).Magnitude
+		last = at
+	end
+	for k = 0, 1 do
+		local out = Curve.slope(f, k).Unit * (if k == 0 then -1 else 1)
+		piece("ParkTubeMouth", "Body", origin * CFrame.lookAlong(Curve.at(f, k), out), ONE, colors.accent, parent)
+	end
+	local count = math.clamp(math.round(length / 7), 5, 16)
+	for i = 1, count do
+		local a, b = Curve.at(f, (i - 1) / count), Curve.at(f, i / count)
+		local glass = plain(Vector3.new((b - a).Magnitude + 0.3, 5.8, 5.8), origin * along((a + b) / 2, b - a), colors.accent:Lerp(WHITE, 0.75), parent)
+		glass.Shape = Enum.PartType.Cylinder
+		glass.Transparency = 0.74
+		if i < count then
+			piece("ParkTubeRing", "Body", origin * CFrame.lookAlong(b, Curve.slope(f, i / count)), ONE, colors.accent, parent)
+		end
+	end
+	for _, k in { 0.32, 0.68 } do
+		local at = Curve.at(f, k)
+		plain(Vector3.new(1.2, at.Y - 3, 1.2), origin * CFrame.new(at.X, (at.Y - 3) / 2, at.Z), colors.side, parent)
+	end
+end
+
+function draw.Portal(f, _, colors, origin, parent)
+	for _, door in { { f.a, f.half }, { f.b, f.height } } do
+		local at, turn = door[1] :: Vector3, door[2] :: number
+		local frame = origin * CFrame.new(at) * CFrame.Angles(0, math.rad(turn), 0)
+		piece("ParkPortal", "Body", frame, ONE, colors.accent, parent)
+		pole(origin, at, 3, colors.side, parent)
+		local swirl = piece("ParkPortal", "Extra", frame, ONE, colors.accent:Lerp(WHITE, 0.4), parent)
+		swirl.Material = Enum.Material.Neon
+		local home = swirl.CFrame
+		table.insert(rotors, {
+			part = swirl,
+			at = function(clock)
+				return home * CFrame.new(0, 0, math.sin(clock * 3) * 0.15)
+			end,
+		})
+		local sparkle = Instance.new("ParticleEmitter")
+		sparkle.Texture = GameConfig.Assets.Glow
+		sparkle.Color = ColorSequence.new(WHITE, colors.accent)
+		sparkle.LightEmission = 0.8
+		sparkle.Size = NumberSequence.new(1.1, 0)
+		sparkle.Lifetime = NumberRange.new(0.6, 1)
+		sparkle.Speed = NumberRange.new(3, 6)
+		sparkle.Rate = 7
+		sparkle.Parent = swirl
+	end
+end
+
 function ArenaGear.feature(f: Arena.Feature, layout: Arena.Layout, colors: Colors, origin: CFrame, parent: Instance)
 	draw[f.kind](f, layout, colors, origin, parent)
 end
 
--- adds the spinning fans to the list of parts to move
+-- adds everything that turns to the list of parts to move, and lets the geysers blow
 function ArenaGear.step(clock: number, parts: { BasePart }, frames: { CFrame })
-	local turn = CFrame.Angles(0, clock * 14 % (math.pi * 2), 0)
 	for _, r in rotors do
 		table.insert(parts, r.part)
-		table.insert(frames, r.home * turn)
+		table.insert(frames, r.at(clock))
+	end
+	local G = Moves.Geyser
+	for _, v in vents do
+		local t = Moves.geyser(v.feature, clock)
+		local telling = t > G.Beat - G.Tell
+		v.steam.Enabled, v.hiss.Enabled = t < G.Burst, telling
+		if telling and v.last <= G.Beat - G.Tell then
+			Bus.fire("GeyserHiss", v.place)
+		elseif t < v.last then
+			Bus.fire("GeyserBurst", v.place)
+		end
+		v.last = t
 	end
 end
 
+ArenaGear.piece, ArenaGear.plain, ArenaGear.along = piece, plain, along -- the hub builds its rail with them
+
 function ArenaGear.clear()
 	table.clear(rotors)
+	table.clear(vents)
 end
 
 return ArenaGear
