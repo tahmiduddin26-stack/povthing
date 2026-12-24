@@ -25,18 +25,17 @@ def new_fuel(n):
 
 NEW = dict(planets=50, hp=new_power, dmg_factor=0.18, scale=lambda n: 1.0 + 0.14 * (n - 1), fuel=new_fuel,
            need=lambda l: int(80 + 26 * (l - 1) ** 1.1),
-           prices=dict(guns=[0, 500, 2500, 8000, 20000, 45000, 0], heroes=[0, 800, 4000, 12000, 30000, 60000, 0, 0, 0]))
+           prices=dict(guns=[0, 500, 2500, 8000, 20000, 45000, 90000], heroes=[0, 800, 4000, 12000, 30000, 60000]))
 
 HARD = (0.1, 0.14, 0.17, 0.21, 0.38)  # how much of a planet's danger waits in each sector. Together 1: in one go the chance stays the same
 GATE_TIME = 15  # seconds from the last monster to the first one of the next sector: the way to the gate and the film
 
-GUNS = [  # id, coins, gems, strength next to the Popper in a real fight
-    ("Popper", 0, 0, 1.00), ("Scatter", 900, 0, 1.15), ("Buzz", 2600, 0, 1.28), ("Ranger", 6000, 0, 1.45),
-    ("Frostray", 12000, 0, 1.6), ("Boomtube", 24000, 0, 1.8), ("Zapcoil", 0, 450, 1.9),
+GUNS = [  # id, coins, strength next to the Popper in a real fight
+    ("Popper", 0, 1.00), ("Scatter", 900, 1.15), ("Buzz", 2600, 1.28), ("Ranger", 6000, 1.45),
+    ("Frostray", 12000, 1.6), ("Boomtube", 24000, 1.8), ("Zapcoil", 90000, 1.9),
 ]
-HEROES = [  # coins, gems, strength
-    (0, 0, 1.00), (1500, 0, 1.08), (4500, 0, 1.14), (9000, 0, 1.18), (16000, 0, 1.22), (28000, 0, 1.28),
-    (0, 400, 1.32), (0, 700, 1.36), (0, 1100, 1.45),
+HEROES = [  # coins, strength. The heroes for Robux are left out: the model is a player who buys nothing
+    (0, 1.00), (1500, 1.08), (4500, 1.14), (9000, 1.18), (16000, 1.22), (28000, 1.28),
 ]
 PERKS = {  # per level, max, cost, growth, weight on attack, weight on staying alive
     "Damage": (0.04, 25, 60, 1.28, 1, 0), "MaxHp": (0.05, 25, 60, 1.28, 0, 1), "FireRate": (0.025, 20, 90, 1.32, 1, 0),
@@ -45,8 +44,11 @@ PERKS = {  # per level, max, cost, growth, weight on attack, weight on staying a
 }
 
 
-def gun_cost(level):
-    return math.floor(80 * 1.32 ** (level - 1) / 10) * 10
+UPGRADE = [1, 1, 1.2, 1.5, 1.75, 2.1, 2.5]  # Weapons.guns[].upgrade
+
+
+def gun_cost(gun, level):
+    return math.floor(80 * UPGRADE[gun] * 1.32 ** (level - 1) / 10) * 10
 
 
 def perk_cost(name, level):
@@ -58,7 +60,7 @@ class Player:
     def __init__(self, rng):
         self.rng = rng
         self.skill = rng.gauss(0, 0.15)
-        self.coins, self.gems = 0, 0
+        self.coins = 0
         self.perks = {k: 0 for k in PERKS}
         self.guns = {0: 1}
         self.gun = 0
@@ -82,7 +84,7 @@ class Player:
         perks = perks or self.perks
         gun = self.gun if gun is None else gun
         level = level or self.guns.get(gun, 1)
-        a = GUNS[gun][3] * (1 + 0.14 * (level - 1)) * max(HEROES[h][2] for h in self.heroes)
+        a = GUNS[gun][2] * (1 + 0.14 * (level - 1)) * max(HEROES[h][1] for h in self.heroes)
         a *= (1 + 0.04 * perks["Damage"]) * (1 + 0.025 * perks["FireRate"]) * (1 + 0.015 * perks["Crit"])
         a *= (1 + 0.03 * perks["Xp"]) ** 0.25
         return a
@@ -118,32 +120,22 @@ class Player:
                 options.append((gain / cost, cost, ("perk", name)))
             lv = self.guns[self.gun]
             if lv < 20:
-                cost = gun_cost(lv)
+                cost = gun_cost(self.gun, lv)
                 options.append((0.7 * math.log(self.attack(level=lv + 1) / self.attack()) / cost, cost, ("level", self.gun)))
-            for i, (_, _c, gems, _s) in enumerate(GUNS):
-                coins = self.guncost[i]
+            for i in range(len(GUNS)):
                 if i in self.guns:
                     continue
-                if coins:
-                    # a new gun starts at level 1: players save for it when it is clearly better, the levels follow
-                    gain = 0.7 * math.log(GUNS[i][3] / GUNS[self.gun][3]) + 0.12
-                    options.append((gain / coins, coins, ("gun", i)))
-                elif self.gems >= gems:
-                    self.gems -= gems
-                    self.guns[i] = 1
-                    self.unlocks.append((self.minutes, "gun " + GUNS[i][0]))
-            for i, (_c, gems, strength) in enumerate(HEROES):
-                coins = self.herocost[i]
+                coins = self.guncost[i]
+                # a new gun starts at level 1: players save for it when it is clearly better, the levels follow
+                gain = 0.7 * math.log(GUNS[i][2] / GUNS[self.gun][2]) + 0.12
+                options.append((gain / coins, coins, ("gun", i)))
+            for i, (_c, strength) in enumerate(HEROES):
                 if i in self.heroes:
                     continue
-                best = max(HEROES[h][2] for h in self.heroes)
-                if coins:
-                    gain = 0.7 * max(math.log(strength / best), 0) + 0.06
-                    options.append((gain / coins, coins, ("hero", i)))
-                elif self.gems >= gems:
-                    self.gems -= gems
-                    self.heroes.add(i)
-                    self.unlocks.append((self.minutes, "hero %d" % i))
+                coins = self.herocost[i]
+                best = max(HEROES[h][1] for h in self.heroes)
+                gain = 0.7 * max(math.log(strength / best), 0) + 0.06
+                options.append((gain / coins, coins, ("hero", i)))
             options.sort(reverse=True, key=lambda o: o[0])
             # a new gun or hero is bought the moment it can be: they are what players want most
             options.sort(key=lambda o: not (o[2][0] in ("gun", "hero") and o[1] <= self.coins))
@@ -163,7 +155,7 @@ class Player:
                     self.guns[key] += 1
                 elif kind == "gun":
                     self.guns[key] = self.guns.get(self.gun, 1) // 2 + 1 if False else 1
-                    if GUNS[key][3] > GUNS[self.gun][3] * (1 + 0.14 * (self.guns[self.gun] - 1)) * 0.6:
+                    if GUNS[key][2] > GUNS[self.gun][2] * (1 + 0.14 * (self.guns[self.gun] - 1)) * 0.6:
                         self.gun = key
                     self.unlocks.append((self.minutes, "gun " + GUNS[key][0]))
                 else:
@@ -225,16 +217,16 @@ class Player:
         while self.acc < 100 and self.xp >= cfg["need"](self.acc):
             self.xp -= cfg["need"](self.acc)
             self.acc += 1
-            self.gems += 50 if self.acc % 10 == 0 else 25 if self.acc % 5 == 0 else 5
-        self.gems += 6  # index, golden monster, gifts and quests, spread over runs
-        self.coins += int(45 * coins_scale)  # gifts, quests, daily and season pass, spread over runs
+            self.coins += int((150 if self.acc % 10 == 0 else 50 if self.acc % 5 == 0 else 10) * cfg["scale"](self.open))
+        # gifts, quests, daily, season pass, index and golden monster, spread over runs
+        self.coins += int(69 * coins_scale)
         if win:
             if target > self.cleared:
                 self.cleared = target
-                self.gems += 30 if target % 2 == 0 else 10
+                self.coins += int((100 if target % 2 == 0 else 20) * coins_scale)
                 self.log[target] = self.minutes
             if stars == 3 and self.stars.get(target, 0) < 3:
-                self.gems += 12
+                self.coins += int(20 * coins_scale)
             self.stars[target] = max(stars, self.stars.get(target, 0))
         if time >= 45 and self.open < cfg["planets"]:
             self.fuel = min(self.fuel + min(time, 330) / 60, cfg["fuel"](self.open + 1))
@@ -276,7 +268,7 @@ def report(cfg, people=24):
     print("everything bought after %.1f h" % (med([p.maxed or 9999*60 for p in done]) / 60))
     print("finished all: %d of %d, runs %d, account level %d" % (sum(p.cleared == cfg["planets"] for p in done), people,
                                                               med([p.runs for p in done]), med([p.acc for p in done])))
-    print("owned at the end: guns %.1f/7, heroes %.1f/9, perk levels %d/160, gun level %d/20, coins unspent %d"
+    print("owned at the end: guns %.1f/7, heroes %.1f/6, perk levels %d/160, gun level %d/20, coins unspent %d"
           % (statistics.mean(len(p.guns) for p in done), statistics.mean(len(p.heroes) for p in done),
              med([sum(p.perks.values()) for p in done]), med([p.guns[p.gun] for p in done]), med([p.coins for p in done])))
 

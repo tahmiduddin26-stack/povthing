@@ -286,37 +286,14 @@ local function onStamp(s: Stamp)
 end
 
 ---------------------------------------------------------------------------
--- the jackpot: coins and gems fly from the monster into the counters
+-- the jackpot: coins fly from the monster into the counter
 ---------------------------------------------------------------------------
 
-local gemPill: Frame
-local gemLabel: TextLabel
-local gemTurn = 0
-
-local function buildGems()
-	gemPill, gemLabel = UI.pill({
-		Icon = "gem",
-		Text = "+0",
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -234, 0, 32),
-		Size = UDim2.fromOffset(100, 34),
-		Visible = false,
-		Parent = UI.root("FrenzyGems", 11, Enum.ScreenInsets.DeviceSafeInsets), -- in one row with the coins of client/Hud,
-	})
-end
-
 local function onJackpot(data: any)
-	local coins, gems = data.coins, data.gems
-	local words = {}
-	if coins > 0 then
-		table.insert(words, `+{UI.number(coins)} COINS`)
-	end
-	if gems > 0 then
-		table.insert(words, `+{gems} GEMS`)
-	end
+	local coins = data.coins
 	onStamp({
 		text = "JACKPOT!",
-		sub = table.concat(words, "   "),
+		sub = `+{UI.number(coins)} COINS`,
 		color = Color3.fromHex("FFC21F"),
 		deep = Color3.fromHex("A34100"),
 		size = 100,
@@ -324,40 +301,20 @@ local function onJackpot(data: any)
 		rank = 6,
 		wait = playing ~= nil and playing.rank > 6,
 	})
-	gemTurn += 1
-	local turn = gemTurn
-	gemPill.Visible = gems > 0
-	gemLabel.Text = "+0"
 	Timeline.play({
 		{
 			at = 0.12,
 			run = function(handle)
 				local layer = ScreenFx.layer(handle, root, 12)
 				local from = ScreenFx.atWorld(layer, data.at) or UDim2.fromOffset(root.AbsoluteSize.X / UI.scale() / 2, 330)
-				if coins > 0 then
-					local counter = Hud.coinCounter()
-					ScreenFx.fly(handle, layer, from, ScreenFx.at(layer, counter), "coin", math.clamp(coins // 6, 8, 16), 0.6, function(i)
-						UI.pop(counter, 1.18)
-						Bus.fire("Beat", { what = "Golden", beat = "coin", mine = true, k = i })
-					end)
-				end
-				if gems > 0 then
-					local count = math.min(gems, 8)
-					ScreenFx.fly(handle, layer, from, ScreenFx.at(layer, gemPill), "gem", count, 0.85, function(i)
-						gemLabel.Text = `+{math.round(gems * i / count)}`
-						UI.pop(gemPill, 1.25)
-					end)
-				end
+				local counter = Hud.coinCounter()
+				ScreenFx.fly(handle, layer, from, ScreenFx.at(layer, counter), "coin", math.clamp(coins // 6, 8, 16), 0.6, function(i)
+					UI.pop(counter, 1.18)
+					Bus.fire("Beat", { what = "Golden", beat = "coin", mine = true, k = i })
+				end)
 			end,
 		},
-	}, {
-		length = 3,
-		onDone = function()
-			if turn == gemTurn then
-				gemPill.Visible = false
-			end
-		end,
-	})
+	}, { length = 3 })
 end
 
 ---------------------------------------------------------------------------
@@ -442,7 +399,6 @@ local function reset()
 		now.handle:cancel()
 	end
 	hideStamp()
-	gemPill.Visible = false
 end
 
 function FrenzyHud.init()
@@ -450,7 +406,6 @@ function FrenzyHud.init()
 	buildEdges()
 	buildMeter()
 	buildStamp()
-	buildGems()
 	buildPointer()
 	Bus.on("Stamp", onStamp)
 	Bus.on("Jackpot", onJackpot)

@@ -533,12 +533,15 @@ function Movement.step(clock: number, dt: number, speed: number)
 	local now = os.clock()
 	local held = run.paused or run.down
 	r.Anchored = run.paused
-	h.PlatformStand = run.down
+	h.PlatformStand = run.down and not Animator.knows(character) -- client/Rescue sits them down, an old avatar falls over
+	h.JumpHeight = if run.down then 0 else P.JumpHeight
 	h.WalkSpeed = if held then 0 else P.WalkSpeed * speed * Parkour.speed()
 	h.AutoRotate = false
 	if align then
-		align.Enabled = not run.down
-		align.CFrame = posture()
+		align.Enabled = not h.PlatformStand
+		if not run.down then
+			align.CFrame = posture()
+		end
 	end
 	if thrust and thrust.Enabled and now > thrustEnds then
 		thrust.Enabled = false
@@ -554,6 +557,7 @@ function Movement.step(clock: number, dt: number, speed: number)
 		slamming = false
 		if run.down then
 			Parkour.cancel()
+			Animator.setGrounded(character, true)
 		end
 		return
 	end
@@ -563,7 +567,7 @@ function Movement.step(clock: number, dt: number, speed: number)
 	local floor = feet - ArenaView.origin.Y
 	body.above, body.steer, body.velocity = above, h.MoveDirection, r.AssemblyLinearVelocity
 	run.dash = math.clamp((now - dashAt) / dashCooldown(), 0, 1)
-	run.airborne = above > P.SlamMinHeight and not slamming
+	run.airborne = above > (if run.airborne then P.SlamKeepHeight else P.SlamMinHeight) and not slamming
 	if Parkour.locked then
 		grounded, leftGround, peak = false, now, feet
 		body.grounded = false

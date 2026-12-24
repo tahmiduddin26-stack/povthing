@@ -5,23 +5,21 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Style = require(script.Parent.Style)
 local UI = require(script.Parent.Parent.UI)
+local Economy = require(ReplicatedStorage.Shared.Economy)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
-
-local ROBUX_KEY = "HERO_NOVA"
 
 local Page = { title = "HEROES", parts = { { section = "heroes", text = "HEROES" }, { section = "style", text = "STYLE" } } }
 
 type Info = { title: TextLabel, words: TextLabel }
 
-local function statusOf(hero: Weapons.Hero, profile: any): string
+-- `robuxPrice` = what a Robux hero costs, as the store words it
+local function statusOf(hero: Weapons.Hero, profile: any, robuxPrice: string?): string
 	if profile.hero == hero.id then
 		return "EQUIPPED"
 	elseif profile.heroes[hero.id] then
 		return "YOURS"
 	elseif hero.robux then
-		return "SPECIAL"
-	elseif hero.gems > 0 then
-		return `{UI.number(hero.gems)} GEMS`
+		return robuxPrice or ""
 	end
 	return `{UI.number(hero.coins)} COINS`
 end
@@ -65,7 +63,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 	end
 	local profile: any = nil
 	local chosen: Weapons.Hero = Weapons.heroes[1]
-	local robuxPrice = ""
+	local robuxPrices: { [string]: string } = {}
 	local paint: () -> ()
 
 	local show = menu.showcase(area, Weapons.heroes, function(id: string)
@@ -98,7 +96,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			if profile.heroes[chosen.id] then
 				menu.act({ button = main.button, label = main.label, name = "EquipHero", data = { id = chosen.id }, sound = "CardPick" })
 			elseif chosen.robux then
-				menu.buy(main.button, main.label, ROBUX_KEY)
+				menu.buy(main.button, main.label, Economy.HERO_PASSES[chosen.id])
 			else
 				menu.act({ button = main.button, label = main.label, name = "BuyHero", data = { id = chosen.id }, sound = "Purchase", quiet = true })
 			end
@@ -119,22 +117,25 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		elseif profile.heroes[chosen.id] then
 			main.set("EQUIP", nil, true, "teal")
 		elseif chosen.robux then
-			main.set(`GET IT {robuxPrice}`, nil, menu.onSale(ROBUX_KEY), "teal")
+			main.set(`GET IT {robuxPrices[chosen.id] or ""}`, nil, menu.onSale(Economy.HERO_PASSES[chosen.id]), "teal")
 		else
-			local currency = if chosen.gems > 0 then "gems" else "coins"
-			local cost = (chosen :: any)[currency]
-			local short = cost - profile[currency]
-			main.set(`BUY {UI.number(cost)}`, if currency == "gems" then "gem" else "coin", short <= 0, "yellow")
-			missing.Text = if short > 0 then `NEED {UI.number(short)} MORE {string.upper(currency)}` else ""
+			local short = chosen.coins - profile.coins
+			main.set(`BUY {UI.number(chosen.coins)}`, "coin", short <= 0, "yellow")
+			missing.Text = if short > 0 then `NEED {UI.number(short)} MORE COINS` else ""
 		end
 	end
 
-	menu.price(ROBUX_KEY, function(text: string)
-		robuxPrice = text
-		if profile and chosen.robux then
-			paint()
-		end
-	end)
+	for id, key in Economy.HERO_PASSES do
+		menu.price(key, function(text: string)
+			robuxPrices[id] = text
+			if profile then
+				show.status(id, statusOf(Weapons.heroById[id], profile, text), profile.hero == id)
+				if chosen.id == id then
+					paint()
+				end
+			end
+		end)
+	end
 
 	return {
 		first = main.button,
@@ -142,7 +143,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			local opening = profile == nil
 			profile = new
 			for _, hero in Weapons.heroes do
-				show.status(hero.id, statusOf(hero, new), new.hero == hero.id)
+				show.status(hero.id, statusOf(hero, new, robuxPrices[hero.id]), new.hero == hero.id)
 			end
 			if opening then
 				show.pick(new.hero)

@@ -1,5 +1,5 @@
 --!strict
--- The INDEX page: all 110 monsters by family. Black shapes until you met them, gems for defeating many of the same kind.
+-- The INDEX page: all 110 monsters by family. Black shapes until you met them, coins for defeating many of the same kind.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -34,8 +34,8 @@ for _, monster in Monsters.list do
 	table.insert(bySet[monster.set], monster)
 end
 
--- the next step: kills needed and gems for it, nil when all are claimed
-local function nextStep(model: string, profile: any): { kills: number, gems: number }?
+-- the next step: kills needed and level 1 coins for it, nil when all are claimed
+local function nextStep(model: string, profile: any): { kills: number, coins: number }?
 	return Economy.INDEX[Monsters.byName[model].tier][(profile.indexClaimed[model] or 0) + 1]
 end
 
@@ -166,7 +166,8 @@ function Page.build(menu: any, area: Frame): any
 		if step then
 			bar.set((kills or 0) / step.kills, 0.2)
 			bar.label.Text = `{UI.number(math.min(kills or 0, step.kills))} / {step.kills} DEFEATED`
-			claim.set(if claimable(chosen, profile) then `CLAIM {step.gems}` else tostring(step.gems), "gem", claimable(chosen, profile), "yellow")
+			local coins = UI.number(Economy.scaledCoins(step.coins, profile.unlocked))
+			claim.set(if claimable(chosen, profile) then `CLAIM {coins}` else coins, "coin", claimable(chosen, profile), "yellow")
 		else
 			bar.set(1, 0.2)
 			bar.label.Text = `{UI.number(kills or 0)} DEFEATED`

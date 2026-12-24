@@ -19,7 +19,7 @@ Everything lives in `src/` and syncs with Rojo. Numbers live in `src/shared`, ne
 
 ## Profile (saved by `server/DataService`, sent to the client on every change)
 ```
-coins, gems: number                      account: { level, xp }          -- account level, from runs
+coins: number                            account: { level, xp }          -- account level, from runs
 gun: string (equipped)                   guns: { [gunId]: level }        -- owned
 hero: string (equipped)                  heroes: { [heroId]: true }      -- owned
 gadget: string (equipped)                gadgets: { [gadgetId]: true }   -- bought early, the others come with `unlocked` (Skills.owns)
@@ -37,7 +37,7 @@ settings: { music, sfx, shake, flash: boolean } tutorial: number
 ## Server modules
 - `DataService`: `init()`, `get(player): Profile?`, `changed(player)`, `onLoaded(fn(player, profile))`. Failed load = never save that session.
 - `Progress`: `loadout(player): Stats.Loadout`, `finishRun(player, result): rewards` (`result = { level = index, win, time, kills, bosses, byMonster = { [model]: n }, coins, stars }`;
-  returns `{ coins, gems, accountXp, levelUps, stars, firstClear, unlocked = index?, newMonsters = { model } }`, already saved), `grant(player, { coins?, gems?, gun?, hero? }, why)`.
+  returns `{ coins, accountXp, levelUps, stars, firstClear, unlocked = index?, newMonsters = { model } }`, already saved), `grant(player, { coins?, gun?, hero? }, why)`, `spend(player, price, why)`.
 - `HubService`: builds the hub, spawns players there, pads. `RunService.start(players, levelIndex)` begins a run, `RunService.isPlaying(player)`; when a run ends the run code calls `HubService.returnPlayer(player)`.
 - `ShopService`, `RewardService`, `MonetizationService`, `LeaderboardService`: answer `HubAction` through `HubActions.handle(name, fn(player, data) -> (boolean, any))`.
 
@@ -90,6 +90,7 @@ Fired by the run code, for HUD, sound and effects:
 | `Grind`, `Skid` | `{ kind = clip, position }` about 11 times a second during long moves, position |
 | `SwingStarted`, `SwingLow`, `SwingLaunch`, `SwingChain` | nothing, position of the lowest point, position, count of anchors in a row |
 | `ComboMilestone` | count (10, 25, 50, 100, 150, 200, ...) |
+| `TeachSlam` | true while the tutorial explains the slam: the SLAM button beats |
 | `PowerSpawn`, `PowerTaken`, `PowerEnd` | something on the floor: `{ kind, position }`, `{ kind, position, mine }`, `{ kind }` (my own effect ran out). Kinds: `GameConfig.Powerups.Kinds` |
 | `Toast` | text, kind |
 Fired by the UI, for the run code: `PickCard` (i), `Reroll`, `Smart` (dash or slam), `UltPressed`, `HookPressed`, `GadgetPressed`, `RevivePressed`, `LeavePressed`, `ResultsClosed`.
@@ -105,8 +106,8 @@ To test the look without a pad set the attribute `TestPad` on the player in Stud
 A run is 5 sectors (`shared/Sectors`): four fights with a twist each, picked per planet, and the boss. `RunService.stepWaves` runs them, each ends in a surge and pays coins and health.
 Bosses (`shared/Bosses` numbers and sets, `server/BossMoves` behaviour) get more moves at 66% and 33% health. The client draws them in `Game/Threats`. Admin command `NextSector` jumps ahead, and ends the wait at an open gate.
 **Between two sectors:** the last monster of a sector is swept away, everybody down gets up, and `Progress.saveSector` writes `profile.saves[level]` (sector, level, cards) for each player.
-Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 7 s after the first one went in) and the whole crew leaves together. `run.gate` stands still for the fight; run messages: `Gate`, `Through`, `Travel`, `Go`, `Sector`.
-- **The ground:** `client/Game/GroundTones` lays three see-through shapes (`assets/blender/ground.py`) over the tiles, in tones of the floor's own colour from `shared/GroundColors`, turned and mixed differently in every sector.
+Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 10 s after the first one went in) and the whole crew leaves together. CONTINUE (`Onward`) counts as gone in from wherever the player stands, HUB leaves with the sector saved. `run.gate` stands still for the fight; run messages: `Gate`, `Through`, `Travel`, `Go`, `Sector`.
+- **The ground:** `client/Game/GroundTones` lays three see-through shapes (`assets/blender/ground.py`) over the tiles, in six tones of the floor's own colour from `shared/GroundColors`, turned and mixed differently in every sector. Platforms stand in five shades of the planet's colour (`GroundColors.shade`, `GroundColors.tint`), except the ones that crumble. The little planets get their shades from `assets/blender/tones.py` when they are baked.
 - **The cheer:** while the gate rises (`GameConfig.Gate.Opens`) `client/Cheer` lets every hero throw the gun up, catch it and jump, through `Outfit.overlays`. Running on is allowed, then only the arms join in. `CameraRig.hero` flies down in front of the hero for it and back up, and the HUD is hidden meanwhile (`Hud.hushed`).
 - **Looks:** `shared/Gates` = what is different on each of the 30 worlds (way in, pose, tunnel, way out, colours, the call). `shared/GateFacts` = where the mouth and the moving part are, written by `tools/gen_gates.py` from `assets/blender/gates/*.json`.
   Models `Gate<Id>` (Body, Extra) and `Ride<Id>`: `assets/blender/gates_a.py`, `gates_b.py`, `gates_c.py`.
@@ -136,10 +137,35 @@ Monsters belong to 10 `Worlds.families`; `finalIsBoss` is true on the ten planet
   `Helper.raise` lifts their gun and perks for that run. A win opens one planet at most, the crew flies on together to `run.next`.
 - Results fires `FlyPressed` (Game sends `FlyNext`); after a loss the same action restarts the planet without a trip. `RunEnd` also carries `next` and `seconds`. `FlightEnd` always follows `Flight`; its position is nil when the trip was called off.
 
+## Joining a running game (server/Joins, client/Joining, GameConfig.Join)
+
+**Switched off** (`GameConfig.Join.Open = false`): PLAY, the portal and the picker are always solo, a crew only starts from the friend pads.
+
+- Every player in a run carries `RunPlanet` next to `RunId`. `client/Joining` reads them: `playing(planet)` for the map ("2 PLAYING"), `pick(planet)` = the game JOIN would take me to.
+- Whenever the planet has a game with room, the planet picker and the countdown show SOLO and JOIN side by side. Nothing joins by itself: an untouched countdown starts solo. Party pads always start a new run.
+- `HubAction`: `Join { level }`, `JoinCancel`, `PlayNow` (SOLO on the countdown). `PlaySolo { level?, solo? }`: `solo` = picked in the picker, the countdown does not ask again (`FlySolo`). A refused `Join` holds a running countdown (`FlyAt` = huge).
+- Friends and party mates first (they may take you to a planet you cannot go to yourself, with helper power), else the fullest game; strangers need the planet open and the power cap met.
+- Crew loading or fighting: `RunService.board` at once: `Start` (from = 0, they fly from the hub), then what is already there (`Spawns`, `Platform`, `Boss`, `BossPhase`, `Lair`, `Power`, `Golden`, `Surge`), then everything that follows; the client queues it all until its arena stands. Elites and bosses get tougher with the crew.
+- Crew picking cards, at a gate or on the results: the player is held (`JoinRun`, `JoinName`, `JoinWhen`), 20 s at most, then flies on their own (`HubService.flyAlone`); the same when the game ends or fills up.
+- Until their arena stands the newcomer is not a target, gets automatic cards and nobody waits for them (except at a run's first start). Then they drop in front of the crew, safe for `Join.Safe` s, knocking monsters back.
+- Pay, time and kills count from arrival (`Fighter.joinedAt`, `RunResult.share`); a late arrival's win needs `Join.StarShare` of the run for stars and the clear.
+- `RunEvent` to the crew: `Incoming { userId, name }`, `Joined` (crew entry), `Arrived { userId, name, at, fall }`, `Left { userId, name }`, `Waiting { name, more }`.
+
 ## When everybody is down
 `RunService.stepFallen`: once nobody stands, the run message `Fallen` { seconds, hope } goes out. With a revive left (free or bought) the crew has `Run.FallTime` seconds,
 GET UP (`Revive`) or GIVE UP (`GiveUp`) end it earlier. With none left the results come after `Run.WipeTime`, nobody waits for nothing.
 **Toasts:** `UI.toastLane(above)`: at the bottom of the screen in a fight, never over the hero; under the top row in the hub.
+
+## Picking up a team mate (client/Rescue, the look only)
+
+The server counts (`Down`, `Reviving`, `Player.ReviveRange`, `ReviveTime`). A hero who is down sits on the floor with stars around the head, inside a circle of exactly `ReviveRange` that fills up while somebody helps. The helper's left hand reaches out on a line of light, the gun goes on shooting. `Revived` calls `Rescue.up`: pull, spin, fists up. Poses go through `Outfit.overlays`, client/Cheer goes first. R15 heroes stay upright while down (no PlatformStand), old R6 avatars still fall over. client/PowerHud points an arrow at whoever is down out of sight.
+
+## Who the monsters go for (server/Horde `choose`, `hunt`, `idlest`, GameConfig.Crowd)
+
+Guns shoot the closest monster, but a boss in range comes first unless something is within `GameConfig.Aim.Beside` of the hero (`Arsenal.pickTarget`). A shot meant for the boss keeps its last hit for it, so small ones in the way do not use it up.
+
+Alone: always you. With more players standing, regular monsters take the closest one, but a player with a crowd behind them already seems further away, and the one they chase seems a little closer, so a horde shares itself out without flickering. Elites and bosses walk over to one player, stay after them for 7 s, then it is the next one's turn. New groups are meant for whoever has the fewest behind them and never appear within 46 studs of anybody. Players on the floor are left alone.
+Per extra player: 55% more monsters appear, 13 more fit on the field, elites and bosses have 50% more health.
 
 ## Camping (src/server/Camp.luau, GameConfig.Camp)
 Staying within 13 studs on a high spot for more than 3.5 s builds heat (full at 9 s). Heat removes the high ground bonus,
@@ -147,9 +173,14 @@ makes climbing and leaping monsters tougher against that player, speeds up piles
 (from the crowd, or out of the ground at the foot of the tower). Moving on keeps 35 percent of it, the floor cools it down.
 The client gets RunEvent "Camp" { heat } and uses the same `GameConfig.toughness`, so its damage numbers match.
 
-## What gems buy besides guns, heroes and gadgets (shared/Extras)
+## Coins and Robux
+There is one currency, coins. HeroShade, HeroDisco, HeroFang and HeroNova are sold for Robux (`Economy.HERO_PASSES`), STAR CANNON too.
+Level 1 amounts (`Economy.scaledCoins`, `Economy.scaled`) grow with the planet: rewards, duplicates and boost prices. Saves from the time of gems are converted once on load (`DataService`, `Economy.COINS_PER_OLD_GEM`).
+The XP crystals monsters drop are called `gem` in the code, but never on screen.
+
+## What coins buy besides guns, heroes and gadgets (shared/Extras)
 Styles are only for looks: trails (`client/Trails`, player attribute `Trail`) and kill effects (`client/KillFx`, own kills only, called through `Vfx.killStyle`). Sold in `Menus/Style`.
-Boosts are used up in a run by `Progress.useBoost`: Revive and Reroll after the free ones, Coins by a run that counts. Sold in `Menus/Boosts`.
+Boosts are used up in a run by `Progress.useBoost`: Revive and Reroll after the free ones, Coins by a run that counts (adds the run's coins once more, without pass and server multipliers). Sold in `Menus/Boosts`.
 The run message `Cards` carries `packed` = bought rerolls left.
 
 ## Smooth monsters (client/Game/Track.luau)
@@ -176,7 +207,7 @@ The server decides all of it. One object of each per run, on the run clock (stan
   in the usual `Build` message, and `Stats.compute` applies them, so client and server count the same. Lists of cards on screen must skip ids that are in no `Weapons` list.
 - **Dash in overdrive:** the client's Movement must use `GameConfig.Rampage.DashCooldown` instead of `Player.DashCooldown` between `Overdrive` on and off.
 - **Chains** (`GameConfig.Chain`): kills in overdrive and some legendary cards queue booms and bolts. They go off every 0.1 s, with a limit per player and a limit on how far a chain goes.
-- **Golden monster** (`GameConfig.Golden`): an ordinary monster of the planet, one a run, runs in bursts. Everybody gets the coins at once and the gems with the run's rewards.
+- **Golden monster** (`GameConfig.Golden`): an ordinary monster of the planet, one a run, runs in bursts. Everybody gets the coins at once.
 - **Massacre** (`GameConfig.Massacre`): many own kills in a short window. Coins for everybody, experience, and points for the meter.
 - **Legendary cards** (`Weapons.legendaries`, chance and pity in `GameConfig.Legendary`): `kind = "legendary"`, `legendary = true`, `level = 1`. Title, blurb, color and icon are in the list. A reroll keeps one that is on offer.
 
@@ -185,7 +216,7 @@ RunEvent payloads. Every `Vector3` is a position in the WORLD (the arena's origi
 |---|---|---|
 | `Rampage` | `{ tier = 0..5, fill = 0..1 }`: fill = way from this tier to the next. In overdrive tier = 5 and fill = time that is left. At most 5 a second | its player |
 | `Overdrive` | `{ on, seconds }`: seconds = how long it lasts (0 with `on = false`). It stands still during cards, so the end is always its own message | its player |
-| `Golden` | `{ state = "spawn", id, at, coins = 0, gems = 0 }` after its `Spawns` packet; `{ state = "dead", id, at, coins, gems }` before its `Kills` packet. coins = 0 and gems = 0: it got away | everybody |
+| `Golden` | `{ state = "spawn", id, at, coins = 0 }` after its `Spawns` packet; `{ state = "dead", id, at, coins }` before its `Kills` packet. coins = 0: it got away | everybody |
 | `Massacre` | `{ count, at }`: at = middle of the last kills | everybody |
 | `Legendary` | `{ id, title, blurb }` | who took it |
 | `Chain` | `{ from, to = { Vector3 }, kind }`: "boom" = an explosion at `from` and at every point of `to` (`GameConfig.Chain.BoomRadius`); "bolt" = lightning from `from` to every point of `to` | everybody |
@@ -194,7 +225,8 @@ Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i 
 `(cos, sin) * GhostRing` studs from the hero in X and Z, 3 studs up (`clock` = run clock). Each strike is also a `Chain` "bolt" from the ghost.
 
 ## Power, gun cards and planets 26 to 30
-- `shared/Power`: one number for how strong a player is (new player = 100) and what a planet asks for. It only informs (planet card, countdown, loss screen), it never locks. The curve lives in `Worlds`, `tools/gen_worlds.py` and `tools/balance.py`: change all three.
+- `shared/Power`: one number for how strong a player is (new player = 100) and what a planet asks for. Bands needed / yours (`GameConfig.Danger`): up to 1 ready, up to 2 tough, up to 3 not safe, above 3 too dangerous = cannot be started. `client/Verdict` draws them (picker, countdown, results; the portal sign and party pad lines use `Power.looks`).
+  The server enforces it: `RunService.canStart / pick / strongest` (a crew counts its strongest; a saved run and TEST POWER are always allowed), used by every start in `HubService.launch` and `flyOn`. Pads carry the attribute `Power`, the run's `End` message `power` and `locked`. The curve lives in `Worlds`, `tools/gen_worlds.py` and `tools/balance.py`: change all three.
 - Gun cards (`Weapons.gunCards`, at most `GameConfig.Run.MaxGunCards`) change the shots of the gun in hand. One at level 5 plus a second one offers the gun's own evolution (`Weapons.gunEvolutions`). `Stats.gun` works the numbers out for client and server.
 - The level up screen is calm on purpose: no rings, stars, toasts or stamps over the cards. The cards picked so far are shown there (YOUR CARDS), not during the fight.
 - Planets 26 to 30 have their own kits, centrepieces and layouts: wheels (Carnival), tea geysers (Teapot), tubes (Lab), portals (Topsy), metronome arms (Music). Their monsters are mixes of existing ones.

@@ -60,13 +60,6 @@ local COMMANDS = {
 		end
 		return true, Progress.describe(Progress.grant(player, { coins = amount }, "Admin"))
 	end,
-	Gems = function(player, _, args)
-		local amount = HubActions.int(args.amount, 1, MAX_AMOUNT)
-		if not amount then
-			return false, "AMOUNT?"
-		end
-		return true, Progress.describe(Progress.grant(player, { gems = amount }, "Admin"))
-	end,
 	UnlockAll = function(player, profile)
 		unlockAll(player, profile)
 		return true, "EVERYTHING UNLOCKED"

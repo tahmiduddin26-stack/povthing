@@ -19,7 +19,7 @@ type Look = { hero: string?, gun: string? }
 export type Worn = {
 	character: Model,
 	look: Look,
-	holder: Folder,
+	holder: Model, -- a model, so client/Rescue can draw a line around it
 	hidden: { [BasePart | Decal]: number }, -- what we made invisible, and how it was before
 	joints: Joints,
 	animator: Animator?,
@@ -36,7 +36,7 @@ export type Worn = {
 type Wearer = { worn: Worn?, dirty: boolean, building: boolean, conns: { RBXScriptConnection }, bodyConns: { RBXScriptConnection }, character: Model? }
 
 local Outfit = {}
--- poses on top of everything else, by player (client/Cheer)
+-- poses on top of everything else, by player (client/Cheer, client/Rescue)
 Outfit.overlays = {} :: { [Player]: (Worn) -> () }
 
 local GUN_SCALE = 1.5 -- a big toy: it has to read from a camera 74 studs up
@@ -175,7 +175,7 @@ end
 
 -- PUTTING IT ON AND TAKING IT OFF
 
-local function attach(part: BasePart, to: BasePart, offset: CFrame, holder: Folder)
+local function attach(part: BasePart, to: BasePart, offset: CFrame, holder: Instance)
 	part.Anchored = false
 	part.CanCollide = false
 	part.CanTouch = false
@@ -275,7 +275,7 @@ function Outfit.dress(character: Model, look: Look): Worn?
 	if not torso or not head then
 		return nil
 	end
-	local holder = Instance.new("Folder")
+	local holder = Instance.new("Model")
 	holder.Name = character.Name
 	local worn: Worn = {
 		character = character,
@@ -397,18 +397,16 @@ local function preSimulation(dt: number)
 		local worn = wearer.worn
 		if worn and worn.gun then
 			worn.kick *= math.exp(-dt * 15)
-			if player:GetAttribute("Down") ~= true then
-				local rig = worn.rig
-				if rig then
-					Animator.step(rig, dt)
-					holdMoving(worn, rig)
-					local overlay = Outfit.overlays[player]
-					if overlay then
-						overlay(worn)
-					end
-				else
-					hold(worn)
+			local rig = worn.rig
+			if rig then
+				Animator.step(rig, dt)
+				holdMoving(worn, rig)
+				local overlay = Outfit.overlays[player]
+				if overlay then
+					overlay(worn)
 				end
+			elseif player:GetAttribute("Down") ~= true then
+				hold(worn)
 			end
 		end
 	end

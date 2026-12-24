@@ -26,11 +26,11 @@ export type Run = {
 	surge: string?, -- "warning", "on" or nil
 	surgeEnds: number, -- os.clock() when the warning or the surge ends
 	sector: number, -- 1 to 5, see shared/Sectors
-	gate: { ends: number, through: boolean }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
+	gate: { ends: number, through: boolean, pressed: boolean? }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
 	boss: Boss?,
 	cards: { [string]: number }, -- card id -> level
 	down: boolean,
-	fallen: { ends: number, seconds: number, hope: boolean }?, -- the whole crew is down until then (os.clock()). hope = somebody can still get up
+	fallen: { ends: number, seconds: number, hope: boolean, help: string? }?, -- the whole crew is down until then (os.clock()). hope = somebody can still get up
 	paused: boolean, -- cards are on screen
 	revives: number, -- free revives left
 	skills: { hook: Skill?, gadget: Skill? }, -- nil = not unlocked yet, no button

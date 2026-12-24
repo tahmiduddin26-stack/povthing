@@ -20,6 +20,7 @@ local Worlds = require(Shared.Worlds)
 local Bus = require(script.Parent.Bus)
 local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
+local Rescue = require(script.Parent.Rescue)
 local SectorTrip = require(script.Parent.SectorTrip)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
@@ -116,8 +117,28 @@ end
 -- takes everything of a run away, whatever state it is in
 local closeUp = 0 -- seconds the camera stays with the cheering hero
 
+-- somebody joining the running game: their hero stays unseen until they drop in
+local coming: { [number]: any } = {}
+
+local function veil(userId: number, on: boolean)
+	local who = Players:GetPlayerByUserId(userId)
+	local character = who and who.Character
+	if character then
+		for _, part in character:GetDescendants() do
+			if part:IsA("BasePart") then
+				part.LocalTransparencyModifier = if on then 1 else 0
+			end
+		end
+	end
+end
+
 local function clear()
+	for userId in coming do
+		veil(userId, false)
+	end
+	table.clear(coming)
 	Cheer.stop()
+	Rescue.stop()
 	closeUp = 0
 	Movement.stop()
 	Arsenal.clear()
@@ -309,6 +330,14 @@ local function abort()
 	Bus.fire("RunClosed")
 end
 
+-- what came in while an arena was being built, in the order it came. A step may itself build (a gate passed
+-- meanwhile): the rest then waits until that stands
+local function catchUp()
+	while not building and #waiting > 0 do
+		(table.remove(waiting, 1) :: () -> ())()
+	end
+end
+
 local function begin(data: any)
 	token += 1
 	local mine = token
@@ -334,12 +363,16 @@ local function begin(data: any)
 	CameraRig.jump()
 	Movement.start()
 	building = false
-	for _, message in waiting do
-		message()
-	end
-	table.clear(waiting)
+	catchUp()
 	Remotes.event("RunAction"):FireServer("Loaded")
-	Bus.fire("RunStart", State.run)
+	if State.run then
+		Bus.fire("RunStart", State.run)
+	end
+end
+
+-- a team mate who left the run is still on the server, back in the hub
+local function stillHere(who: Player): boolean
+	return who.Parent ~= nil and (who == player or who:GetAttribute("RunId") == player:GetAttribute("RunId"))
 end
 
 -- the arena of the next sector, while the crew rides through the gate. True when it stands
@@ -349,7 +382,7 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 	local left = false
 	local crew: { Player } = {}
 	for _, o in Arsenal.owners do
-		if o.player ~= player and o.player.Parent then
+		if o.player ~= player and stillHere(o.player) then
 			table.insert(crew, o.player)
 		end
 	end
@@ -392,7 +425,7 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 	Arsenal.start(origin, combo)
 	Skills.start()
 	for _, o in owners do
-		if o.player.Parent and not o.preview then
+		if stillHere(o.player) and not o.preview then
 			local owner = Arsenal.addOwner(o.player, o.loadout, o.cards)
 			if owner.mine then
 				me = owner
@@ -407,7 +440,7 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 	return current()
 end
 
-local function travel(data: any)
+local function travel(data: any, late: boolean?)
 	local run = State.run
 	if not run then
 		return
@@ -415,8 +448,11 @@ local function travel(data: any)
 	token += 1
 	local mine = token
 	building = true
-	table.clear(missed)
+	if not late then
+		table.clear(missed) -- after a late one, what already died in the new arena stays dead
+	end
 	Cheer.stop()
+	Rescue.stop()
 	closeUp = 0
 	Movement.stop()
 	State.run = nil -- the HUD goes away
@@ -443,10 +479,7 @@ local function travel(data: any)
 	CameraRig.jump()
 	Movement.start()
 	building = false
-	for _, message in waiting do
-		message()
-	end
-	table.clear(waiting)
+	catchUp()
 	Remotes.event("RunAction"):FireServer("Loaded")
 end
 
@@ -456,7 +489,7 @@ end
 local function cheer()
 	local players = {}
 	for _, o in Arsenal.owners do
-		if not o.preview then
+		if not o.preview and stillHere(o.player) then
 			table.insert(players, if o.mine then 1 else #players + 1, o.player)
 		end
 	end
@@ -473,6 +506,42 @@ local function cheer()
 end
 
 local HANDLERS: { [string]: (any, State.Run) -> () } = {
+	Joined = function(d)
+		coming[d.userId] = d
+		veil(d.userId, true)
+	end,
+	Left = function(d)
+		coming[d.userId] = nil
+		veil(d.userId, false)
+		for _, o in table.clone(Arsenal.owners) do -- their saws and drones go with them
+			if o.player.UserId == d.userId and not o.preview then
+				Arsenal.dropOwner(o)
+			end
+		end
+	end,
+	-- a small ring where they land, and their gun
+	Arrived = function(d)
+		if State.run then
+			State.run.fallen = nil -- help is here
+		end
+		local entry, who = coming[d.userId], Players:GetPlayerByUserId(d.userId)
+		coming[d.userId] = nil
+		veil(d.userId, false)
+		if entry and who then
+			for _, o in table.clone(Arsenal.owners) do
+				if o.player == who and not o.preview then
+					Arsenal.dropOwner(o)
+				end
+			end
+			Arsenal.addOwner(who, entry.loadout, entry.cards)
+		end
+		task.delay(d.fall, function()
+			if State.run then
+				Vfx.ring(d.at + Vector3.new(0, 0.5, 0), GameConfig.Join.Radius, Color3.fromHex("FFB02E"), 0.4)
+				UI.sound("Cheer")
+			end
+		end)
+	end,
 	Go = function(d)
 		hear(d.clock)
 	end,
@@ -616,6 +685,9 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		Bus.fire("CardPicked", d.i)
 	end,
 	Build = function(d, run)
+		if coming[d.userId] then
+			coming[d.userId].cards = d.cards
+		end
 		Arsenal.setCards(d.userId, d.cards)
 		if d.userId == player.UserId then
 			run.cards = d.cards
@@ -654,7 +726,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	-- nobody stands any more
 	Fallen = function(d, run)
-		run.fallen = { ends = os.clock() + d.seconds, seconds = d.seconds, hope = d.hope }
+		run.fallen = { ends = os.clock() + d.seconds, seconds = d.seconds, hope = d.hope, help = d.help }
 	end,
 	Revived = function(d, run)
 		run.fallen = nil
@@ -662,10 +734,12 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 			run.down = false
 		end
 		local who = Players:GetPlayerByUserId(d.userId)
+		if who then
+			Rescue.up(who)
+		end
 		local root = who and who.Character and who.Character.PrimaryPart
 		if root then -- the little bomb of getting back up, as far as it reaches
 			local color = Color3.fromHex("FFB02E")
-			Vfx.explosion(root.Position, 7, color)
 			Vfx.ring(root.Position - Vector3.new(0, 2.5, 0), GameConfig.Player.ReviveBlast, color, 0.4)
 			UI.sound("PowerBomb")
 		end
@@ -693,8 +767,14 @@ local function onRunEvent(name: string, data: any)
 	if name == "Start" then
 		begin(data)
 		return
-	elseif name == "Travel" and not building then
-		travel(data)
+	elseif name == "Travel" then
+		if building then
+			table.insert(waiting, function()
+				travel(data, true)
+			end)
+		else
+			travel(data)
+		end
 		return
 	end
 	local function handle()
@@ -748,6 +828,7 @@ local function step(dt: number)
 	ArenaView.step(clock, dt)
 	Gates.step(dt)
 	Cheer.step(dt)
+	Rescue.step(dt)
 	if closeUp > 0 then
 		closeUp -= dt
 		if closeUp <= 0 then
@@ -842,6 +923,9 @@ function Game.init()
 	end)
 	Bus.on("RevivePressed", function()
 		action:FireServer("Revive")
+	end)
+	Bus.on("OnwardPressed", function()
+		action:FireServer("Onward")
 	end)
 	Bus.on("GiveUpPressed", function()
 		action:FireServer("GiveUp")

@@ -85,17 +85,17 @@ end
 
 function SHOWS.Golden()
 	local at = around(14, 18)
-	Bus.fire("Golden", { state = "spawn", at = at, coins = 0, gems = 0 })
+	Bus.fire("Golden", { state = "spawn", at = at, coins = 0 })
 	task.wait(5)
-	Bus.fire("Golden", { state = "dead", at = at, coins = 120, gems = 5 })
+	Bus.fire("Golden", { state = "dead", at = at, coins = 120 })
 end
 
 function SHOWS.Jackpot()
-	Bus.fire("Golden", { state = "dead", at = around(8, 12), coins = 120, gems = 5 })
+	Bus.fire("Golden", { state = "dead", at = around(8, 12), coins = 120 })
 end
 
 function SHOWS.Away()
-	Bus.fire("Golden", { state = "dead", at = around(8, 12), coins = 0, gems = 0 })
+	Bus.fire("Golden", { state = "dead", at = around(8, 12), coins = 0 })
 end
 
 function SHOWS.Massacre()

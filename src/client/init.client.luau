@@ -40,6 +40,7 @@ for _, name in
 		"Flight",
 		"SectorTrip",
 		"Game",
+		"Joining",
 		"Frenzy",
 		"Rare",
 		"Hud",

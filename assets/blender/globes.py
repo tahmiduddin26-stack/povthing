@@ -25,6 +25,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 import kit
+import tones
 from kit import shade
 
 DRAFT = "--draft" in sys.argv
@@ -246,6 +247,7 @@ def _fuse(parts, tris, painter, radius):
     d /= np.linalg.norm(d, axis=1)[:, None]
     p = Paint(d)
     g.paint(p)
+    tones.widen(p, g.m.name)
     co = d * (g.shape(d) + p.h)[:, None] + np.array(C)
     me.vertices.foreach_set("co", co.astype(np.float32).ravel())
     a = kit._attrs(me, n)

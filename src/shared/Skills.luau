@@ -12,7 +12,7 @@ export type Gadget = {
 	blurb: string,
 	color: Color3,
 	planet: number, -- free from the moment this planet is unlocked
-	gems: number, -- the price before that
+	coins: number, -- the price before that
 	cooldown: number,
 	radius: number,
 	time: number, -- seconds it works after landing
@@ -67,7 +67,7 @@ Skills.gadgets = {
 		blurb = "SUCKS THEM IN AND BURSTS",
 		color = rgb("7CF23F"),
 		planet = 1,
-		gems = 0,
+		coins = 0,
 		cooldown = 10,
 		radius = 12,
 		time = 0.8,
@@ -81,7 +81,7 @@ Skills.gadgets = {
 		blurb = "THEY CHASE IT, NOT YOU",
 		color = rgb("FF9A3C"),
 		planet = 4,
-		gems = 120,
+		coins = 2500,
 		cooldown = 14,
 		radius = 10,
 		time = 4,
@@ -95,7 +95,7 @@ Skills.gadgets = {
 		blurb = "LIFTS A WHOLE CROWD",
 		color = rgb("6FD8FF"),
 		planet = 8,
-		gems = 200,
+		coins = 5000,
 		cooldown = 13,
 		radius = 13,
 		time = 3,
@@ -109,7 +109,7 @@ Skills.gadgets = {
 		blurb = "BOING! MONSTERS FLY OFF",
 		color = rgb("B06BFF"),
 		planet = 13,
-		gems = 300,
+		coins = 8000,
 		cooldown = 12,
 		radius = 8,
 		time = 6,
@@ -123,7 +123,7 @@ Skills.gadgets = {
 		blurb = "EVERYBODY HAS TO DANCE",
 		color = rgb("FF6FD0"),
 		planet = 18,
-		gems = 400,
+		coins = 12000,
 		cooldown = 14,
 		radius = 15,
 		time = 3,

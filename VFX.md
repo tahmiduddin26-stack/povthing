@@ -16,7 +16,7 @@ At most one accent colour, late.
 | Level up, on the hero | 0 | 0.05-0.2 | 0.05 | 0.25 | cards open | to 0.8 |
 | Victory window | 0 dim | 0.05-0.3 goo fills the window's place | 0.08 | 0.4 goo splits, window is there | stars 0.6 / 0.85 / 1.05, third one biggest | rewards count, ribbon |
 | Menu window | 0 click | first time per session 0.25 goo opener, later 0.12 | - | body | cards in reading order, 0.04 apart | trim |
-| Bought pack (`PackShow`) | 0 sky, glint, whistle; 0.5-1.15 crate falls and lands | 1.75 / 2.15 / 2.4 three thumps, picture one colour on each; 2.45 stars pulled in | 2.95, 0.25 | 3.2 crate bursts, the one flash | 3.27 cyan ring; 3.35 gun rises; 4.15 colour + name; 4.5 volley, goo fireworks | 5-6.5 coins and gems into the counters, 6.45 hero catches the gun, 6.9 end card |
+| Bought pack (`PackShow`) | 0 sky, glint, whistle; 0.5-1.15 crate falls and lands | 1.75 / 2.15 / 2.4 three thumps, picture one colour on each; 2.45 stars pulled in | 2.95, 0.25 | 3.2 crate bursts, the one flash | 3.27 cyan ring; 3.35 gun rises; 4.15 colour + name; 4.5 volley, goo fireworks | 5-6.5 coins into the counter, 6.45 hero catches the gun, 6.9 end card |
 | New planet, hero, weapon | 0 dim | dark shape shakes, 2-3 beats, gaps get shorter | 0.15 | white, model is there | ribbon, name | rays |
 
 ## Rules

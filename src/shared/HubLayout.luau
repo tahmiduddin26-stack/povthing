@@ -56,6 +56,7 @@ HubLayout.shops = {
 HubLayout.STAND = v3(0, 0, -8.5) -- where customers stand, seen from the shop
 HubLayout.STAND_RADIUS = 8
 HubLayout.STAND_LEAVE = 10.5
+HubLayout.TALK_RADIUS = 6 -- the painted circle round somebody without a shop: step in and their menu opens. Beside the path, not on it
 HubLayout.KEEPER = v3(0, 0.4, -1.6) -- where the shopkeeper stands
 
 -- `wave` is the free arm, `lift` the angles that raise it
@@ -65,7 +66,7 @@ HubLayout.npcs = {
 	{ model = "NpcFizz", title = "FIZZ", shop = "Perks", wave = "ArmL", lift = v3(0, 0, -65) },
 	{ model = "NpcVex", title = "VEX", shop = "Store", wave = "ArmR", lift = v3(0, 0, 55) },
 	{ model = "NpcTally", title = "TALLY", shop = "Index", wave = "ArmR", lift = v3(35, 0, 0) },
-	{ model = "NpcPip", title = "PIP", talk = "Quests", x = -14.5, z = 21, yaw = 25, wave = "ArmR", lift = v3(100, 0, 0) },
+	{ model = "NpcPip", title = "PIP", talk = "Quests", x = -17, z = 50.5, yaw = 25, wave = "ArmR", lift = v3(100, 0, 0) },
 } :: { Npc }
 
 -- the playground on the right, behind the shops

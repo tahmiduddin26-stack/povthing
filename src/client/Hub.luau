@@ -16,6 +16,7 @@ local HubLayout = require(Shared:WaitForChild("HubLayout"))
 local Models = require(Shared:WaitForChild("Models"))
 local Monsters = require(Shared:WaitForChild("Monsters"))
 local Planets = require(Shared:WaitForChild("Planets"))
+local Power = require(Shared:WaitForChild("Power"))
 local Rigs = require(Shared:WaitForChild("Rigs"))
 local Worlds = require(Shared:WaitForChild("Worlds"))
 
@@ -42,6 +43,7 @@ local PIXELS = 40 -- per stud, on every panel
 local NPC_RANGE = 95
 local TALK_RANGE = 26
 local WAVE_RANGE = 17
+local QUESTS = Color3.fromHex("2F8FE8") -- the circle round Pip, the blue of the quest window
 local WAVE_TIME = 2.6
 local BOARD_ROWS = 10
 local ZERO, UP = Vector3.zero, Vector3.new(0, 1, 0)
@@ -156,6 +158,19 @@ local function floorText(at: CFrame, text: string, size: Vector2)
 	label(gui, text, CREAM, { 0.02, 0.06, 0.96, 0.88 }, 0.16)
 end
 
+-- the plain round base every shop has painted under it, with a bright rim
+local function floorCircle(at: Vector3, radius: number)
+	for i, look in { { radius, CREAM }, { radius - 0.5, QUESTS } } do
+		local disc =
+			ghostPart(Vector3.new(0.06, look[1] * 2, look[1] * 2), CFrame.new(at + Vector3.yAxis * (0.02 + i * 0.03)) * CFrame.Angles(0, 0, math.rad(90)))
+		disc.Shape = Enum.PartType.Cylinder
+		disc.Material = Enum.Material.SmoothPlastic
+		disc.Color = look[2]
+		disc.Transparency = 0
+		disc.Parent = folder
+	end
+end
+
 ---------------------------------------------------------------- models
 
 -- welds a model to its anchored root, so one CFrame moves all of it
@@ -222,9 +237,10 @@ local function buildNpc(spec: HubLayout.Npc, seed: number)
 		local flat = HubLayout.cframe(cframe.X, cframe.Z, 0) -- the guide looks at the spawn, the words at the camera
 		tag = flat * CFrame.new(0, 0.7, -2.2)
 		local _, speech = panel(flat * CFrame.new(0, 7, 0) * CFrame.Angles(math.rad(25), 0, 0), Vector2.new(9, 2.4))
-		label(box(speech, CREAM, INK, 0.7, 0.14), "WALK IN TO PLAY!", ORANGE, { 0.05, 0.1, 0.9, 0.8 }, 0.1)
+		label(box(speech, CREAM, INK, 0.7, 0.14), "STEP IN FOR QUESTS!", ORANGE, { 0.05, 0.1, 0.9, 0.8 }, 0.1)
 		if spec.talk then -- walking up to them opens it, as at a shop
-			floorText(flat * CFrame.new(0, 0, -5), string.upper(spec.talk), Vector2.new(9, 3))
+			floorCircle(cframe.Position, HubLayout.TALK_RADIUS)
+			floorText(flat * CFrame.new(0, 0, -4), string.upper(spec.talk), Vector2.new(8, 2.6))
 		end
 	end
 	local _, gui = panel(tag * CFrame.Angles(math.rad(25), 0, 0), Vector2.new(4.6, 1.3))
@@ -342,8 +358,16 @@ local function refreshPlanet()
 		return
 	end
 	local level = player:GetAttribute("FlyLevel")
-	local planet = if type(level) == "number" then level else Planets.next(profile)
-	planetLabel.Text = levelTitle(planet)
+	local have = Power.ofProfile(profile)
+	local testing = player:GetAttribute("TestPower") == true -- admin: fits every planet
+	local planet = if type(level) == "number"
+		then level
+		elseif testing then Planets.next(profile)
+		else Power.pick(have, Planets.next(profile), function(i)
+			return Power.saved(profile, i)
+		end)
+	local band = if testing then "ready" else Power.band(have, Power.need(planet))
+	planetLabel.Text = `{levelTitle(planet)}  -  {Power.looks[if band == "danger" then "unsafe" else band].title}`
 	if not Models.ready() or planet == globeFor then
 		return
 	end
@@ -741,7 +765,7 @@ local function standAt(position: Vector3): string?
 	end
 	for _, npc in HubLayout.npcs do
 		if npc.talk then
-			try(npc.talk, HubLayout.npcCFrame(npc).Position, HubLayout.STAND_RADIUS)
+			try(npc.talk, HubLayout.npcCFrame(npc).Position, HubLayout.TALK_RADIUS)
 		end
 	end
 	return best

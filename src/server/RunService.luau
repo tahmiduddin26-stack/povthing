@@ -12,6 +12,7 @@ local Draft = require(Shared.Draft)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Planets = require(Shared.Planets)
+local Power = require(Shared.Power)
 local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
 local Sectors = require(Shared.Sectors)
@@ -21,6 +22,7 @@ local Worlds = require(Shared.Worlds)
 local DataService = require(script.Parent.DataService)
 local Golden = require(script.Parent.Golden)
 local Horde = require(script.Parent.Horde)
+local Joins = require(script.Parent.Joins)
 local Lairs = require(script.Parent.Lairs)
 local Legends = require(script.Parent.Legends)
 local MonetizationService = require(script.Parent.MonetizationService)
@@ -56,6 +58,7 @@ type Fighter = {
 	out: boolean, -- left the run
 	loaded: boolean,
 	through: boolean, -- went into the gate
+	onward: boolean, -- pressed CONTINUE: goes in from wherever they stand
 	revives: number,
 	startRevives: number,
 	reviveAt: number, -- progress of a teammate's revive
@@ -65,8 +68,7 @@ type Fighter = {
 	ultAt: number?, -- the ultimate was pressed and lands at this run clock
 	kills: number,
 	coins: number,
-	jackpot: number, -- from the golden monster: coins and gems
-	gems: number,
+	jackpot: number, -- coins from the golden monster
 	bosses: number,
 	byMonster: { [string]: number },
 	budget: { [number]: { left: number, at: number } },
@@ -77,6 +79,8 @@ type Fighter = {
 	pending: number,
 	slamAt: number,
 	skills: { hook: boolean, gadget: string? }, -- which skill buttons this player has
+	joinedAt: number?, -- run clock, only for who came later (server/Joins)
+	arriving: number?, -- still on the way in: os.clock() by which they are put down anyway
 }
 type Run = {
 	id: number,
@@ -122,17 +126,22 @@ type Run = {
 	cardsEnd: number,
 	cardsAt: number, -- clock of the last card break
 	loadBy: number,
+	helpComing: boolean?, -- all are down, but somebody is flying in
 	downSince: number?,
 	won: boolean?, -- nil until the results are up
 	next: number?, -- where a winning crew goes
 	leaving: boolean, -- the crew is on its way to the next planet
 	hurtScale: number,
 	rng: Random,
+	seed: number, -- of the arena that stands
+	waitSince: number?, -- loading: somebody is missing since then, and whether the crew was told
+	waitTold: boolean?,
 }
 
 local RunService = {}
 local runs: { [number]: Run } = {}
 local runOf: { [Player]: Run } = {}
+local tagAlong: { [Player]: number } = {} -- joined this planet late: without a save of their own they hold nobody back
 local nextRun = 0
 local TICK = 1 / R.TickRate
 local beat = 0 -- seconds of all frames so far
@@ -218,9 +227,10 @@ local function hurt(run: Run, target: Horde.Target, amount: number)
 	local f: Fighter = target.key
 	if
 		run.state ~= "playing"
-		or not f.loaded
+		or (not f.loaded and os.clock() < run.loadBy + 15) -- who never says so is no longer spared
 		or f.down
 		or f.out
+		or f.arriving
 		or run.clock < f.safeUntil
 		or run.powerups:shielded(f)
 		or run.clock - f.hurtAt < P.HurtCooldown
@@ -285,6 +295,12 @@ local function kill(run: Run, e: Horde.Enemy, f: Fighter?)
 		end
 	end
 	if e.final then
+		for _, other in run.fighters do -- a boss is beaten by the whole crew, whoever hit last
+			if other ~= f and not other.out then
+				other.byMonster[e.monster.model] = (other.byMonster[e.monster.model] or 0) + 1
+				other.bosses += if tier == "boss" then 1 else 0
+			end
+		end
 		run.bossId = nil
 		run.state = "ending"
 		send(run, "BossDown", { x = e.x, z = e.z })
@@ -410,7 +426,11 @@ local function openCards(run: Run)
 	run.cardsAt = run.clock
 	send(run, "Pause", { level = run.playerLevel })
 	for _, f in run.fighters do
-		if not f.out then
+		if f.arriving and not f.out then -- they can not see cards yet
+			Joins.catchUp(f.cards, 1, R.CardCount, f.loadout.gun, run.rng)
+			refreshStats(f)
+			send(run, "Build", { userId = f.player.UserId, cards = f.cards })
+		elseif not f.out then
 			deal(run, f, false)
 		end
 	end
@@ -462,7 +482,7 @@ local function stepCards(run: Run)
 	end
 	if waiting and os.clock() > run.cardsEnd then
 		for _, f in run.fighters do
-			if f.offer then
+			if f.offer and not f.out then
 				pickFor(run, f)
 			end
 		end
@@ -491,7 +511,13 @@ local function onPickups(player: Player, data: any)
 	if not run or not f or typeof(data) ~= "buffer" then
 		return
 	end
-	local n = present(run)
+	local n = 0 -- a team mate on the floor collects nothing, so they take no share either
+	for _, other in run.fighters do
+		if not other.out and not other.down and not other.arriving then
+			n += 1
+		end
+	end
+	n = math.max(n, 1)
 	for _, id in Protocol.readIds(data) do
 		local gem = run.gems[id]
 		if not gem or f.claimed[id] then
@@ -510,26 +536,43 @@ end
 
 -- WAVES -----------------------------------------------------------------------------------------------------------
 
-local function spawnSpot(run: Run): (number, number)
-	local alive = {}
+-- the players monsters can go for, or everybody while the whole crew is down
+local function upright(run: Run): { Horde.Target }
+	local up, all = {}, {}
 	for _, f in run.fighters do
 		if not f.out then
-			table.insert(alive, f.target)
+			table.insert(all, f.target)
+			if not f.down and not f.arriving then
+				table.insert(up, f.target)
+			end
 		end
 	end
-	local t = alive[run.rng:NextInteger(1, math.max(#alive, 1))] or { x = 0, z = 0 }
+	return if #up > 0 then up else all
+end
+
+-- just off the screen of whoever has the least to do, and never on top of somebody else. Also says who that is
+local function spawnSpot(run: Run): (number, number, Horde.Target?)
+	local crew = upright(run)
+	local meant = run.horde:idlest(crew)
+	local t = meant or { x = 0, z = 0 }
 	local limit = Arena.PLAY_HALF
-	for _ = 1, 8 do
+	for _ = 1, 8 * math.max(#crew, 1) do
 		local a = run.rng:NextNumber() * math.pi * 2
 		local d = run.rng:NextNumber(R.SpawnRing[1], R.SpawnRing[2])
 		local x, z = t.x + math.cos(a) * d, t.z + math.sin(a) * d
 		local mark = run.host.layout.landmark -- not inside the centrepiece
 		local inside = mark and math.abs(x - mark.x) < 24 and math.abs(z - mark.z) < 24
 		if not inside and math.abs(x) < limit and math.abs(z) < limit then
-			return x, z
+			local clear = true
+			for _, other in crew do
+				clear = clear and (other.x - x) ^ 2 + (other.z - z) ^ 2 > GameConfig.Crowd.Clear ^ 2
+			end
+			if clear then
+				return x, z, meant
+			end
 		end
 	end
-	return if t.x > 0 then t.x - 65 else t.x + 65, math.clamp(t.z, -limit, limit)
+	return if t.x > 0 then t.x - 65 else t.x + 65, math.clamp(t.z, -limit, limit), meant
 end
 
 local function pickModel(run: Run, twist: Sectors.Twist): string
@@ -560,11 +603,18 @@ end
 local function group(run: Run, count: number, near: number?)
 	local twist = run.twists[run.sector] or Sectors.plain
 	local model = pickModel(run, twist)
-	local x, z = spawnSpot(run)
-	if near then
-		local t = run.fighters[1].target
+	local x, z, t = spawnSpot(run)
+	if near and t then
 		local d = math.sqrt((x - t.x) ^ 2 + (z - t.z) ^ 2)
-		x, z = t.x + (x - t.x) / d * near, t.z + (z - t.z) / d * near
+		local nx, nz = t.x + (x - t.x) / d * near, t.z + (z - t.z) / d * near
+		-- pulled in only where that does not set it down on a teammate
+		local clear = true
+		for _, other in upright(run) do
+			clear = clear and (other == t or (other.x - nx) ^ 2 + (other.z - nz) ^ 2 >= near ^ 2)
+		end
+		if clear then
+			x, z = nx, nz
+		end
 	end
 	for _ = 1, count do
 		spawnFor(run, twist, model, x + run.rng:NextNumber(-7, 7), z + run.rng:NextNumber(-7, 7))
@@ -573,13 +623,7 @@ end
 
 -- closes in on somebody from all sides
 local function closeRing(run: Run, twist: Sectors.Twist)
-	local alive = {}
-	for _, f in run.fighters do
-		if not f.out and not f.down then
-			table.insert(alive, f.target)
-		end
-	end
-	local t = alive[run.rng:NextInteger(1, math.max(#alive, 1))]
+	local t = run.horde:idlest(upright(run))
 	if t then
 		local model = pickModel(run, twist)
 		for i = 1, Sectors.RingSize do
@@ -629,7 +673,7 @@ local function gateSpot(run: Run): (number, number)
 	local layout = run.host.layout
 	local cx, cz, n = 0, 0, 0
 	for _, f in run.fighters do
-		if not f.out then
+		if not f.out and not f.arriving then
 			cx, cz, n = cx + f.target.x, cz + f.target.z, n + 1
 		end
 	end
@@ -694,6 +738,8 @@ local function sweep(run: Run)
 	run.spawnDebt = 0
 end
 
+local board: (Run, { Player }) -> () -- puts players who waited into the run, further down
+
 -- everybody who is still here goes to another part of the planet
 local function travel(run: Run)
 	local seed = math.random(1, 1000000)
@@ -701,7 +747,9 @@ local function travel(run: Run)
 	sweep(run)
 	table.clear(run.gems)
 	table.clear(run.kills)
+	run.seed = seed
 	run.host.layout = Arena.make(seed, run.level.world, run.sector)
+	run.horde:reset() -- once more: monsters survey the ground they climb on, and `sweep` did that on the old arena
 	run.gate = nil
 	run.state = "loading"
 	run.loadBy = os.clock() + GameConfig.Gate.TripTime
@@ -710,6 +758,8 @@ local function travel(run: Run)
 		f.target.x, f.target.y, f.target.z = (f.index - 1) * 5, 0, 26
 	end
 	send(run, "Travel", { seed = seed, sector = run.sector })
+	board(run, Joins.take(run.id)) -- who was held at the gate
+	Joins.refresh(run.id)
 end
 
 -- the clock of the run stands still, so nothing gets harder while somebody looks for the gate
@@ -720,10 +770,11 @@ local function stepGate(run: Run)
 	end
 	local now, missing = os.clock(), false
 	for _, f in run.fighters do
-		if f.out or f.through then
+		if f.out or f.through or f.arriving then
 			continue
 		end
-		if now >= gate.opens and (f.target.x - gate.x) ^ 2 + (f.target.z - gate.z) ^ 2 < G.Reach ^ 2 then
+		local inside = (f.target.x - gate.x) ^ 2 + (f.target.z - gate.z) ^ 2 < G.Reach ^ 2
+		if now >= gate.opens and (f.onward or inside) then
 			f.through = true
 			gate.ends = math.min(gate.ends, now + G.Rest)
 			send(run, "Through", { userId = f.player.UserId, seconds = gate.ends - now })
@@ -745,7 +796,7 @@ local function nextSector(run: Run)
 		elseif not f.out then
 			setHp(f, f.hp + f.stats.maxHp * Sectors.Heal)
 		end
-		f.through = false
+		f.through, f.onward = false, false
 	end
 	if run.surge then
 		run.surge = nil
@@ -759,11 +810,13 @@ local function nextSector(run: Run)
 	run.gate = { x = x, z = z, opens = now + G.Opens, ends = now + G.Opens + G.Time }
 	run.state = "gate"
 	send(run, "Gate", { n = run.sector, x = x, z = z, coins = Sectors.Coins, opens = G.Opens, seconds = G.Opens + G.Time })
+	Joins.refresh(run.id)
 end
 
 -- the crew stands in the arena of its sector
 local function beginSector(run: Run)
 	run.state = "playing"
+	run.waitSince, run.waitTold = nil, nil
 	send(run, "Go", { clock = run.clock })
 	local twist = run.twists[run.sector]
 	if run.sector > 1 then
@@ -783,7 +836,9 @@ end
 local function stepWaves(run: Run, dt: number)
 	local minutes = run.clock / 60
 	-- sleepers do not count, but there are never more than in a surge
-	local cap = if run.surge == "on" then R.MaxEnemiesSurge else math.min(R.MaxEnemies + run.lairs.asleep, R.MaxEnemiesSurge)
+	local cap = if run.surge == "on"
+		then R.MaxEnemiesSurge
+		else math.min(R.MaxEnemies + (present(run) - 1) * R.EnemiesPerExtraPlayer + run.lairs.asleep, R.MaxEnemiesSurge)
 
 	if not run.bossCalled then
 		-- the surge: a warning, then the floor fills up from every side
@@ -989,13 +1044,15 @@ end
 
 local function close(run: Run)
 	runs[run.id] = nil
+	Joins.closed(run.id)
 	if run.floor then -- a run that failed to start has none
 		run.floor:Destroy()
 	end
 end
 
 local function goHome(player: Player)
-	for _, name in { "Hp", "MaxHp", "Down", "Armed", "RunId", "Ghosts" } do
+	tagAlong[player] = nil
+	for _, name in { "Hp", "MaxHp", "Down", "Armed", "RunId", "RunPlanet", "Ghosts" } do
 		player:SetAttribute(name, nil)
 	end
 	if player.Parent then
@@ -1010,7 +1067,7 @@ local function detach(f: Fighter)
 	f.out = true
 	f.target.alive = false
 	runOf[f.player] = nil
-	goHome(f.player)
+	task.spawn(goHome, f.player) -- it waits for the hub to stream in: nobody else has to wait along
 end
 
 local function resultFor(run: Run, f: Fighter, win: boolean): any
@@ -1018,16 +1075,17 @@ local function resultFor(run: Run, f: Fighter, win: boolean): any
 	if win then
 		stars = 1 + (if f.revives == f.startRevives and run.startedAt == 0 then 1 else 0) + (if f.hp >= f.stats.maxHp * 0.5 then 1 else 0)
 	end
+	local joined = f.joinedAt -- who came later is paid from then on
 	return {
 		level = run.level.index,
 		win = win,
-		time = math.floor(run.clock - run.startedAt),
+		share = if joined then math.clamp((run.clock - joined) / math.max(run.clock, 1), 0, 1) else nil,
+		time = math.floor(run.clock - (joined or run.startedAt)),
 		kills = f.kills,
 		bosses = f.bosses,
 		byMonster = f.byMonster,
 		coins = math.floor(f.coins * f.stats.coins),
 		jackpot = f.jackpot,
-		gems = f.gems,
 		stars = stars,
 	}
 end
@@ -1047,15 +1105,39 @@ local function planetAfter(run: Run): number?
 	return if run.level.index < Worlds.COUNT then math.min(run.level.index + 1, newestOpen(run)) else nil
 end
 
--- Everybody still here goes on: to the next planet after a win, once more to this one after a loss.
--- The first call decides, all later ones find the run closed.
-local function flyOn(run: Run)
+local function stillHere(run: Run): { Player }
+	local players = {}
+	for _, f in run.fighters do
+		if not f.out and f.player.Parent == Players then
+			table.insert(players, f.player)
+		end
+	end
+	return players
+end
+
+-- the planet the crew goes on to: the next one after a win, once more this one after a loss
+local function onwardPlanet(run: Run): number?
+	local newest = newestOpen(run) -- the leader who had it open may be gone
+	return if run.won then run.next and math.min(run.next, newest) else math.min(run.level.index, newest)
+end
+
+-- Everybody still here goes on. The first call that may start decides, all later ones find the run closed.
+-- False = the planet is too dangerous for the crew, they were told and stay where they are
+local function flyOn(run: Run): boolean
 	local won, from = run.won, run.level.index
-	local to = if won then run.next else math.min(from, newestOpen(run)) -- the leader who had it open may be gone
+	local to = onwardPlanet(run)
 	if not to or won == nil or run.leaving or not runs[run.id] then
-		return
+		return false
+	end
+	local here = stillHere(run)
+	if #here > 0 and not RunService.canStart(here, to) then
+		for _, player in here do
+			Remotes.event("Toast"):FireClient(player, Power.refusal(RunService.strongest(here), to), "bad")
+		end
+		return false
 	end
 	run.leaving = true
+	local late = Joins.take(run.id) -- they come along to the next planet
 	local crew: { Player } = {}
 	for _, f in run.fighters do
 		if not f.out then
@@ -1069,7 +1151,8 @@ local function flyOn(run: Run)
 	end
 	close(run)
 	if #crew == 0 then
-		return
+		Joins.drop(late, "THAT GAME ENDED. FLYING ON YOUR OWN!")
+		return true
 	end
 	local ok, problem = pcall(RunService.start, crew, to, if won then from else nil)
 	if not ok then
@@ -1086,19 +1169,61 @@ local function flyOn(run: Run)
 				goHome(player)
 			end
 		end
+		Joins.drop(late, "THAT GAME ENDED. FLYING ON YOUR OWN!")
+		return true
 	end
+	local onward = runOf[crew[1]]
+	if onward then
+		board(onward, late)
+	end
+	return true
 end
 
 -- a crew goes on where the one who got least far has to
 local function savedSector(crew: { { player: Player } }, planet: number): number
-	local first = Sectors.COUNT
+	local first, counted = Sectors.COUNT, false
 	for _, f in crew do
 		if not (f :: any).out then
 			local save = Progress.saved(f.player, planet)
-			first = math.min(first, if save then save.sector else 1)
+			if save or tagAlong[f.player] ~= planet then
+				first, counted = math.min(first, if save then save.sector else 1), true
+			end
 		end
 	end
-	return first
+	return if counted or #crew == 0 then first else 1
+end
+
+-- THE DANGER CAP (shared/Power). A crew counts its strongest member, so a strong friend takes a weak one along.
+-- The admin's TEST POWER fits every planet
+function RunService.strongest(players: { Player }): number
+	local best = 0
+	for _, player in players do
+		if player:GetAttribute("TestPower") == true then
+			return math.huge
+		end
+		best = math.max(best, Power.of(Progress.loadout(player)))
+	end
+	return best
+end
+
+local function resumes(players: { Player }, planet: number): boolean
+	local crew = {}
+	for _, player in players do
+		table.insert(crew, { player = player })
+	end
+	return savedSector(crew, planet) > 1
+end
+
+-- may this crew start the planet? Going on with a saved one always may
+function RunService.canStart(players: { Player }, planet: number): boolean
+	return Power.allowed(RunService.strongest(players), planet) or resumes(players, planet)
+end
+
+-- the newest planet up to `wanted` that this crew may start
+function RunService.pick(players: { Player }, wanted: number): number
+	return Power.pick(RunService.strongest(players), wanted, function(planet)
+		return resumes(players, planet)
+	end)
 end
 
 function RunService.finish(run: Run, win: boolean)
@@ -1119,7 +1244,15 @@ function RunService.finish(run: Run, win: boolean)
 		end
 	end
 	run.next = if win then planetAfter(run) else nil
-	local onward = run.next ~= nil
+	if win and not run.next then
+		Joins.drop(Joins.take(run.id), "THEY FINISHED THE LAST PLANET. FLYING ON YOUR OWN!")
+	end
+	Joins.refresh(run.id)
+	local here = stillHere(run)
+	local power = RunService.strongest(here)
+	local to = onwardPlanet(run)
+	local locked = to ~= nil and #here > 0 and not RunService.canStart(here, to)
+	local onward = run.next ~= nil and not locked
 	local team = {}
 	for _, f in run.fighters do
 		table.insert(team, { name = f.player.DisplayName, userId = f.player.UserId, kills = f.kills })
@@ -1134,6 +1267,8 @@ function RunService.finish(run: Run, win: boolean)
 				level = run.level.index,
 				rewards = results[f],
 				next = run.next,
+				locked = locked, -- the planet FLY or TRY AGAIN goes to is too dangerous for this crew
+				power = power,
 				sector = if win then nil else savedSector(run.fighters, run.level.index), -- where TRY AGAIN goes on
 				seconds = if onward then FLY_AFTER else HOME_AFTER,
 			})
@@ -1141,9 +1276,10 @@ function RunService.finish(run: Run, win: boolean)
 	end
 	-- whoever does not press anything flies on after a win and goes home otherwise
 	task.delay(if onward then FLY_AFTER else HOME_AFTER, function()
-		if onward then
-			flyOn(run)
-		elseif runs[run.id] then
+		if onward and flyOn(run) then
+			return
+		end
+		if runs[run.id] then
 			for _, f in run.fighters do
 				detach(f)
 			end
@@ -1152,44 +1288,76 @@ function RunService.finish(run: Run, win: boolean)
 	end)
 end
 
-local function leave(run: Run, f: Fighter, _: any?)
-	if run.state ~= "ending" and (run.state ~= "loading" or run.clock > run.startedAt) then
-		-- leaving early still pays for what was done
-		pcall(Progress.finishRun, f.player, resultFor(run, f, false))
+-- the big ones are as tough as the crew is large
+local function rescale(run: Run, before: number, after: number)
+	local share = (1 + (after - 1) * R.HpPerExtraPlayer) / (1 + (before - 1) * R.HpPerExtraPlayer)
+	for _, e in run.horde.list do
+		if e.monster.tier ~= "regular" then
+			e.hp *= share
+			e.maxHp *= share
+		end
 	end
+end
+
+local function leave(run: Run, f: Fighter, _: any?)
+	if run.won == nil and (run.state ~= "loading" or run.clock > run.startedAt) then
+		-- leaving early still pays for what was done, and a beaten boss stays beaten
+		pcall(Progress.finishRun, f.player, resultFor(run, f, run.state == "ending"))
+	end
+	local before = present(run)
 	run.skills:leave(f)
 	run.swings:leave(f)
 	run.powerups:leave(f)
 	detach(f)
-	if present(run) == 0 then
+	local left = present(run)
+	send(run, "Left", { userId = f.player.UserId, name = f.player.DisplayName })
+	if left == 0 then
 		close(run)
+	elseif left < before then
+		rescale(run, before, left)
 	end
 end
 
 -- could anybody of a crew that is down still use a revive?
 local function hope(run: Run): boolean
 	for _, f in run.fighters do
-		if not f.out and not f.gaveUp and (f.revives > 0 or Progress.hasBoost(f.player, "Revive")) then
+		if not f.out and not f.arriving and not f.gaveUp and (f.revives > 0 or Progress.hasBoost(f.player, "Revive")) then
 			return true
 		end
 	end
 	return false
 end
 
+-- somebody is flying in to help. Nobody waits for them once the whole crew gave up
+local function rescuer(run: Run): Fighter?
+	local wanted, others, coming = false, false, nil
+	for _, f in run.fighters do
+		if not f.out then
+			if f.arriving then
+				coming = f
+			else
+				others = true
+				wanted = wanted or not f.gaveUp
+			end
+		end
+	end
+	return if wanted or not others then coming else nil -- the crew may have left meanwhile: then the run is theirs
+end
+
 local function stepFallen(run: Run, dt: number)
 	local standing = false
 	for _, f in run.fighters do
-		if not f.out and not f.down then
+		if not f.out and not f.down and not f.arriving then
 			standing = true
 		end
 	end
 	if standing then
-		run.downSince = nil
+		run.downSince, run.helpComing = nil, nil
 		for _, f in run.fighters do
 			if f.down and not f.out then
 				local helped = false
 				for _, other in run.fighters do
-					if other ~= f and not other.out and not other.down then
+					if other ~= f and not other.out and not other.down and not other.arriving then
 						if (other.target.x - f.target.x) ^ 2 + (other.target.z - f.target.z) ^ 2 < P.ReviveRange ^ 2 then
 							helped = true
 						end
@@ -1203,7 +1371,17 @@ local function stepFallen(run: Run, dt: number)
 			end
 		end
 	else
-		local now, chance = os.clock(), hope(run)
+		local now, helper = os.clock(), rescuer(run)
+		if helper then -- the count begins when nobody is on the way any more
+			if not run.helpComing then
+				run.helpComing, run.downSince = true, now
+				send(run, "Fallen", { seconds = math.max((helper.arriving :: number) - now, 1), hope = true, help = helper.player.DisplayName })
+			end
+			return false
+		elseif run.helpComing then
+			run.helpComing, run.downSince = nil, nil
+		end
+		local chance = hope(run)
 		if not run.downSince then
 			run.downSince = now
 			send(run, "Fallen", { seconds = if chance then R.FallTime else R.WipeTime, hope = chance })
@@ -1272,23 +1450,31 @@ local function step(run: Run, dt: number)
 	if run.state == "loading" then
 		local all = true
 		for _, f in run.fighters do
-			all = all and (f.loaded or f.out)
+			all = all and (f.loaded or f.out or (f.arriving ~= nil and run.clock > run.startedAt))
 		end
 		if all or os.clock() > run.loadBy then
 			beginSector(run)
+		else
+			Joins.note(run)
 		end
 		return
 	elseif run.state == "gate" then
 		flush(run)
+		Joins.land(run)
 		stepGate(run)
 		return
 	elseif run.state == "cards" then
+		Joins.land(run)
 		stepCards(run)
 		return
 	end
 
 	local fighting = run.state == "playing"
 	if fighting then
+		if Joins.count(run.id) > 0 then -- held while the crew picked cards
+			board(run, Joins.take(run.id))
+		end
+		Joins.land(run)
 		if not stepFallen(run, dt) then
 			flush(run)
 			return -- everyone is down: the world waits for a revive
@@ -1366,6 +1552,212 @@ local function buildFloor(run: Run): Folder
 	return folder
 end
 
+-- a player becomes a hero of this run: loadout (with helper power on a planet they have not reached), health, revives
+local function enlist(run: Run, player: Player, index: number): Fighter
+	Joins.forget(player)
+	local level = run.level
+	local profile = DataService.get(player)
+	local loadout: Stats.Loadout = Progress.loadout(player)
+	if profile and Planets.open(profile) < level.index then
+		loadout = Helper.raise(loadout, level.index)
+	elseif player:GetAttribute("TestPower") == true then -- admin menu
+		loadout = Helper.raise(loadout, level.index, 1)
+	end
+	local revives = R.FreeRevives + (if MonetizationService.has(player, "EXTRA_REVIVE") then 1 else 0)
+	local cards = {}
+	local hero = Weapons.heroById[loadout.hero]
+	if hero and hero.ability then
+		cards[hero.ability] = 1
+	end
+	local target = { x = (index - 1) * 5, y = 0, z = 26, alive = true, key = nil :: any }
+	local f = {
+		player = player,
+		index = index,
+		target = target,
+		loadout = loadout,
+		cards = cards,
+		stats = Stats.compute(loadout, cards),
+		calm = Stats.compute(loadout, cards),
+		hp = 0,
+		hurtAt = -10,
+		safeUntil = 2,
+		down = false,
+		out = false,
+		loaded = false,
+		through = false,
+		onward = false,
+		revives = revives,
+		startRevives = revives,
+		reviveAt = 0,
+		gaveUp = false,
+		ult = 0,
+		ultTold = 0,
+		kills = 0,
+		coins = 0,
+		jackpot = 0,
+		bosses = 0,
+		byMonster = {},
+		budget = {},
+		claimed = {},
+		rerolls = R.Rerolls,
+		dry = 0,
+		pending = 0,
+		slamAt = -10,
+	} :: any
+	target.key = f
+	f.skills = run.skills:join(f, profile)
+	table.insert(run.fighters, f)
+	table.insert(run.host.targets, target)
+	runOf[player] = run
+	player:SetAttribute("RunId", run.id)
+	player:SetAttribute("RunPlanet", level.index)
+	player:SetAttribute("Down", false)
+	player:SetAttribute("Ghosts", nil)
+	player:SetAttribute("Armed", true)
+	setHp(f, f.stats.maxHp)
+	return f
+end
+
+local function crewEntry(f: Fighter): { [string]: any }
+	return { userId = f.player.UserId, name = f.player.DisplayName, index = f.index, loadout = f.loadout, cards = f.cards, skills = f.skills }
+end
+
+local function startData(run: Run, from: number?): { [string]: any }
+	local team = {}
+	for _, f in run.fighters do
+		if not f.out then
+			table.insert(team, crewEntry(f))
+		end
+	end
+	return {
+		id = run.id,
+		level = run.level.index,
+		seed = run.seed,
+		origin = run.origin,
+		length = run.length,
+		team = team,
+		from = from,
+		sector = run.sector,
+		clock = run.clock,
+		playerLevel = run.playerLevel,
+	}
+end
+
+local function place(run: Run, f: Fighter)
+	task.spawn(function()
+		local spot = run.origin + Vector3.new(f.target.x, 3.5, f.target.z)
+		pcall(f.player.RequestStreamAroundAsync, f.player, spot, 4)
+		local character = f.player.Character
+		if character and runOf[f.player] == run then
+			character:PivotTo(CFrame.new(spot))
+		end
+	end)
+end
+
+-- the lowest place of 1 to 4 that nobody has. Whoever left is cleared away when the list is full
+local function freeIndex(run: Run, player: Player): number?
+	for i = #run.fighters, 1, -1 do
+		local f = run.fighters[i]
+		if f.out and (f.player == player or #run.fighters >= GameConfig.MaxParty) then
+			table.remove(run.fighters, i)
+			local at = table.find(run.host.targets, f.target)
+			if at then
+				table.remove(run.host.targets, at)
+			end
+		end
+	end
+	for index = 1, GameConfig.MaxParty do
+		local taken = false
+		for _, f in run.fighters do
+			taken = taken or (not f.out and f.index == index)
+		end
+		if not taken then
+			return index
+		end
+	end
+	return nil
+end
+
+-- everything that happened before a newcomer came: what lies and walks about right now. Their client keeps these until
+-- its arena stands, and everything that follows after them
+local function replay(run: Run, player: Player)
+	local function tell(name: string, data: any)
+		RunEvent:FireClient(player, name, data)
+	end
+	local monsters = {}
+	for _, e in run.horde.list do
+		table.insert(monsters, { id = e.id, kind = e.kind, hp = e.maxHp, x = e.x, z = e.z, scale = e.scale })
+	end
+	if #monsters > 0 then
+		SpawnEvent:FireClient(player, Protocol.packSpawns(monsters))
+	end
+	for id, p in run.platforms do
+		tell("Platform", { id = id, at = p.at, hold = p.hold })
+	end
+	local boss = run.bossId and run.horde.byId[run.bossId]
+	if boss then
+		tell("Boss", { id = boss.id, kind = boss.kind, final = true })
+		local phase = if boss.hp > boss.maxHp * 0.66 then 1 elseif boss.hp > boss.maxHp * 0.33 then 2 else 3
+		if phase > 1 and boss.monster.tier == "boss" then
+			tell("BossPhase", { phase = phase, x = boss.x, z = boss.z })
+		end
+	end
+	for _, lair in run.lairs.list do
+		local member = next(lair.members)
+		if lair.kind == "den" then
+			tell("Lair", { what = "open", id = lair.id, kind = lair.kind, x = lair.x, z = lair.z, radius = GameConfig.Lairs.DenRadius })
+			if lair.awake then
+				tell("Lair", { what = "wake", id = lair.id, kind = lair.kind, x = lair.x, z = lair.z })
+			end
+		elseif lair.kind == "thief" and member then
+			tell("Lair", { what = "open", id = lair.id, kind = lair.kind, enemy = member.id })
+		end
+	end
+	for _, item in run.powerups.items do
+		tell("Power", { what = "spawn", id = item.id, kind = item.kind, x = item.x, z = item.z, seconds = math.max(item.ends - run.clock, 0) })
+	end
+	local golden = run.golden.enemy
+	if golden and not run.golden.fresh then
+		tell("Golden", { state = "spawn", id = golden.id, at = run.origin + Vector3.new(golden.x, golden.y, golden.z), coins = 0 })
+	end
+	if run.surge then
+		tell("Surge", { phase = run.surge, seconds = math.max(run.surgeAt - run.clock, 0) })
+	end
+end
+
+function board(run: Run, players: { Player })
+	for _, player in players do
+		local index = freeIndex(run, player)
+		if not index or runOf[player] then
+			Joins.drop({ player }, "THAT GAME FILLED UP. FLYING ON YOUR OWN!")
+			continue
+		end
+		if run.state == "playing" then
+			flush(run) -- what is new goes out first, so the newcomer does not get it twice
+		end
+		local before = present(run)
+		local f = enlist(run, player, index)
+		rescale(run, before, present(run))
+		tagAlong[player] = run.level.index
+		f.joinedAt = run.clock
+		f.arriving = os.clock() + TRIP_TIME + 15
+		f.target.alive = false
+		f.safeUntil = run.clock + 2
+		Joins.catchUp(f.cards, run.playerLevel - 1, cardCount(player), f.loadout.gun, run.rng)
+		refreshStats(f)
+		run.loadBy = math.max(run.loadBy, os.clock() + TRIP_TIME)
+		RunEvent:FireClient(player, "Start", startData(run, 0)) -- they fly there from the hub
+		replay(run, player)
+		for _, other in run.fighters do
+			if other ~= f and not other.out then
+				RunEvent:FireClient(other.player, "Incoming", { userId = player.UserId, name = player.DisplayName })
+				RunEvent:FireClient(other.player, "Joined", crewEntry(f))
+			end
+		end
+		place(run, f)
+	end
+end
+
 function RunService.isPlaying(player: Player): boolean
 	return runOf[player] ~= nil
 end
@@ -1421,6 +1813,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		loadBy = os.clock() + (if from then TRIP_TIME else LOAD_TIME),
 		leaving = false,
 		rng = Random.new(),
+		seed = seed,
 	} :: any
 	local host = {
 		layout = Arena.make(seed, level.world, sector),
@@ -1538,11 +1931,10 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		crew = function()
 			return present(run)
 		end,
-		pay = function(coins, gems)
+		pay = function(coins)
 			for _, f in run.fighters do
 				if not f.out then
 					f.jackpot += coins
-					f.gems += gems
 				end
 			end
 		end,
@@ -1591,80 +1983,33 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 	})
 
 	local firstTime = #players == 1
+	local guests: { Fighter } = {} -- joined this planet late and have no cards of their own for this sector
 	for i, player in players do
 		if runOf[player] then
 			continue
 		end
 		local profile = DataService.get(player)
-		local loadout: Stats.Loadout = Progress.loadout(player)
-		if profile and Planets.open(profile) < level.index then
-			loadout = Helper.raise(loadout, level.index)
-		elseif player:GetAttribute("TestPower") == true then -- admin menu
-			loadout = Helper.raise(loadout, level.index, 1)
-		end
-		local revives = R.FreeRevives + (if MonetizationService.has(player, "EXTRA_REVIVE") then 1 else 0)
-		local cards = {}
-		local hero = Weapons.heroById[loadout.hero]
-		if hero and hero.ability then
-			cards[hero.ability] = 1
-		end
+		local f = enlist(run, player, i)
 		local save = if sector > 1 then Progress.saved(player, level.index) else nil
 		if save then
 			for id, count in save.cards do
-				cards[id] = count
+				f.cards[id] = count
 			end
+			refreshStats(f)
 			if run.playerLevel == 1 or save.level < run.playerLevel then
 				run.playerLevel, run.xp = save.level, save.xp
 			end
+		elseif sector > 1 and tagAlong[player] == level.index then
+			table.insert(guests, f)
 		end
-		local target = { x = (i - 1) * 5, y = 0, z = 26, alive = true, key = nil :: any }
-		local f = {
-			player = player,
-			index = i,
-			target = target,
-			loadout = loadout,
-			cards = cards,
-			stats = Stats.compute(loadout, cards),
-			calm = Stats.compute(loadout, cards),
-			hp = 0,
-			hurtAt = -10,
-			safeUntil = 2,
-			down = false,
-			out = false,
-			loaded = false,
-			through = false,
-			revives = revives,
-			startRevives = revives,
-			reviveAt = 0,
-			gaveUp = false,
-			ult = 0,
-			ultTold = 0,
-			kills = 0,
-			coins = 0,
-			jackpot = 0,
-			gems = 0,
-			bosses = 0,
-			byMonster = {},
-			budget = {},
-			claimed = {},
-			rerolls = R.Rerolls,
-			dry = 0,
-			pending = 0,
-			slamAt = -10,
-		} :: any
-		target.key = f
 		if not profile or profile.stats.runs > 0 then
 			firstTime = false
 		end
-		f.skills = run.skills:join(f, profile)
-		table.insert(run.fighters, f)
-		table.insert(host.targets, target)
-		runOf[player] = run
-		player:SetAttribute("RunId", run.id)
-		player:SetAttribute("Down", false)
-		player:SetAttribute("Ghosts", nil)
-		player:SetAttribute("Armed", true)
-		setHp(f, f.stats.maxHp)
+	end
+	for _, f in guests do
+		f.joinedAt = sectorEnd(run, sector - 1)
+		Joins.catchUp(f.cards, run.playerLevel - 1, cardCount(f.player), f.loadout.gun, run.rng)
+		refreshStats(f)
 	end
 	if #run.fighters == 0 then
 		return -- everybody was busy already
@@ -1687,31 +2032,9 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		end
 	end
 
-	local team = {}
+	send(run, "Start", startData(run, from))
 	for _, f in run.fighters do
-		table.insert(team, { userId = f.player.UserId, name = f.player.DisplayName, index = f.index, loadout = f.loadout, cards = f.cards, skills = f.skills })
-	end
-	send(run, "Start", {
-		id = run.id,
-		level = level.index,
-		seed = seed,
-		origin = run.origin,
-		length = run.length,
-		team = team,
-		from = from,
-		sector = sector,
-		clock = run.clock,
-		playerLevel = run.playerLevel,
-	})
-	for _, f in run.fighters do
-		task.spawn(function()
-			local spot = run.origin + Vector3.new(f.target.x, 3.5, f.target.z)
-			pcall(f.player.RequestStreamAroundAsync, f.player, spot, 4)
-			local character = f.player.Character
-			if character and runOf[f.player] == run then
-				character:PivotTo(CFrame.new(spot))
-			end
-		end)
+		place(run, f)
 	end
 end
 
@@ -1765,6 +2088,11 @@ local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 		if f.down and run.state == "playing" and (f.revives > 0 or Progress.useBoost(f.player, "Revive")) then
 			f.revives = math.max(f.revives - 1, 0)
 			revive(run, f, 0.7)
+		end
+	end,
+	Onward = function(run, f)
+		if run.gate then
+			f.onward = true
 		end
 	end,
 	GiveUp = function(run, f)
@@ -1859,8 +2187,61 @@ function RunService.leave(player: Player)
 	end
 end
 
+-- the runs as server/Joins sees them
+local function rooms(): { Joins.Room }
+	local list = {}
+	for _, run in runs do
+		local members: { Player } = {}
+		for _, f in run.fighters do
+			if not f.out then
+				table.insert(members, f.player)
+			end
+		end
+		table.insert(list, {
+			id = run.id,
+			planet = run.level.index,
+			sector = run.sector,
+			state = run.state,
+			won = run.won,
+			next = run.next,
+			members = members,
+		})
+	end
+	return list
+end
+
 function RunService.init()
 	MonetizationService.onRevive(RunService.paidRevive)
+	local function hub(): any
+		return require(script.Parent.HubService)
+	end
+	Joins.init({
+		rooms = rooms,
+		enter = function(id)
+			local run = runs[id]
+			if run then
+				board(run, Joins.take(id))
+			end
+		end,
+		refusal = function(player, planet)
+			local profile = DataService.get(player)
+			if not profile or planet > Planets.open(profile) then
+				return "YOU CANNOT GO THERE YET"
+			elseif not RunService.canStart({ player }, planet) then
+				return Power.refusal(RunService.strongest({ player }), planet)
+			end
+			return nil
+		end,
+		claim = function(player)
+			hub().claim(player)
+		end,
+		hold = function(player)
+			hub().holdTrip(player)
+		end,
+		alone = function(player, planet)
+			hub().flyAlone(player, planet)
+		end,
+	})
 	SnapshotEvent = Remotes.event("Snapshot")
 	SpawnEvent = Remotes.event("Spawns")
 	KillEvent = Remotes.event("Kills")

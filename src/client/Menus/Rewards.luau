@@ -1,6 +1,6 @@
 --!strict
--- The REWARDS page: seven days of daily rewards on top, day 7 twice as wide, and six gifts for playing today along a line below.
--- Days and gifts are two kinds of card, and the plate behind a picture says what is inside: coins, gems or both.
+-- The REWARDS page, one page to scroll: the seven days of daily rewards, four in a row and day 7 twice as wide, then the six gifts
+-- for playing today, three in a row. All cards are built alike, nothing lies over anything else: name, picture, coins, state.
 -- A whole card is the button. What it says at the bottom is its state: CLAIM, the time that is left, CLAIMED or how many days to go.
 -- A claim pays with a burst and coins that fly into the wallet, day 7 gets the big reveal.
 
@@ -21,10 +21,6 @@ type Card = {
 	tick: Frame,
 	strip: Frame, -- the word at the bottom lies on it
 	word: TextLabel,
-	row: Vector2, -- middle of the amounts
-	rowSize: Vector2,
-	number: number, -- text size of the amounts
-	stacked: boolean, -- coins above gems
 	reward: Frame?,
 	state: State?,
 }
@@ -32,32 +28,37 @@ type Look = { model: string, fill: number } -- fill: how much of the picture's p
 
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
-local WIDTH, GAP = 1060, 10
-local DAY, LAST = Vector2.new(123, 200), Vector2.new(262, 200)
-local DAYS_TOP = 30
-local LINE_TOP, LINE_HEIGHT, KNOB = 268, 12, 24
-local GIFT, GIFTS_TOP = Vector2.new(168, 124), 292
-local STRIP = 34
+local VIEW = Vector2.new(1072, 436) -- the window that scrolls
+local WIDTH, GAP = 1040, 12
+local HEAD = 46 -- a line of words over each part
+local HIGH = 236
+local DAY, LAST = Vector2.new(251, HIGH), Vector2.new(514, HIGH)
+local DAY_COLUMNS, GIFT_COLUMNS = 4, 3
+local GIFT = Vector2.new(338, HIGH)
+local GIFTS_TOP = HEAD + (HIGH + GAP) * 2 + 8
+local HEIGHT = GIFTS_TOP + HEAD + (HIGH + GAP) * 2
+-- inside a card, from the top
+local PLATE_TOP, PLATE_HIGH, COINS_AT = 42, 90, 159
+local STRIP = 42
 local PULSE = 1 -- seconds between two beats of a card that is ready
--- of the plates: gold stands out on blue, blue gems on pink
-local COLORS = { coins = Color3.fromHex("3F9BFF"), gems = Color3.fromHex("FF6FB0"), both = Color3.fromHex("FFB52E") }
+local PLATE = Color3.fromHex("3F9BFF") -- gold stands out on blue
 
 local DAY_LOOKS: { Look } = {
-	{ model = "LootCoin", fill = 0.8 },
-	{ model = "LootGemSmall", fill = 0.85 },
-	{ model = "LootCoinPile", fill = 1 },
-	{ model = "LootGemMedium", fill = 1 },
-	{ model = "LootChestWood", fill = 1.1 },
-	{ model = "LootGemLarge", fill = 1.15 },
-	{ model = "LootChestCosmic", fill = 1.15 },
+	{ model = "LootCoin", fill = 1.05 },
+	{ model = "LootCoin", fill = 1.35 },
+	{ model = "LootCoinPile", fill = 1.35 },
+	{ model = "LootCoinPile", fill = 1.35 },
+	{ model = "LootChestWood", fill = 1.35 },
+	{ model = "LootChestGold", fill = 1.35 },
+	{ model = "LootChestCosmic", fill = 1.35 },
 }
 local GIFT_LOOKS: { Look } = {
-	{ model = "LootGift", fill = 0.9 },
-	{ model = "LootGemSmall", fill = 0.9 },
-	{ model = "LootCoinPile", fill = 1 },
-	{ model = "LootGemMedium", fill = 1 },
-	{ model = "LootChestWood", fill = 1.1 },
-	{ model = "LootChestGold", fill = 1.15 },
+	{ model = "LootGift", fill = 1.35 },
+	{ model = "LootCoin", fill = 1.35 },
+	{ model = "LootCoinPile", fill = 1.35 },
+	{ model = "LootCoinPile", fill = 1.35 },
+	{ model = "LootChestWood", fill = 1.35 },
+	{ model = "LootChestGold", fill = 1.35 },
 }
 
 local Page = { title = "REWARDS" }
@@ -81,10 +82,6 @@ function Page.ready(menu: any, profile: any): number
 		end
 	end
 	return count
-end
-
-local function colorOf(reward: any): Color3
-	return if reward.coins and reward.gems then COLORS.both elseif reward.gems then COLORS.gems else COLORS.coins
 end
 
 -- PARTS -------------------------------------------------------------------------------------------------------------
@@ -115,25 +112,11 @@ local function buildTick(parent: Instance, at: Vector2, size: number): Frame
 	return tick
 end
 
-type Place = {
-	name: string,
-	at: Vector2,
-	size: Vector2,
-	base: string,
-	art: Vector2, -- middle of the picture and its plate
-	artSize: number,
-	plate: Vector2,
-	tick: Vector2,
-	row: Vector2,
-	rowSize: Vector2,
-	number: number,
-	stacked: boolean,
-	spin: boolean,
-}
+type Place = { name: string, at: Vector2, size: Vector2, base: string, spin: boolean }
 
-local function buildCard(menu: any, area: Frame, place: Place, look: Look, color: Color3, onClick: (Card) -> ()): Card
+local function buildCard(menu: any, area: Frame, place: Place, look: Look, onClick: (Card) -> ()): Card
 	local card: Card
-	local size = place.size
+	local size, middle = place.size, place.size.X / 2
 	local button = UI.button({
 		Name = place.name,
 		Variant = place.base,
@@ -147,16 +130,16 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 	local holder =
 		UI.new("Frame", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2, Parent = button })
 	local plate = UI.plate({
-		Color = color,
+		Color = PLATE,
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(place.art.X, place.art.Y),
-		Size = UDim2.fromOffset(place.plate.X, place.plate.Y),
+		Position = UDim2.fromOffset(middle, PLATE_TOP + PLATE_HIGH / 2),
+		Size = UDim2.fromOffset(size.X - 24, PLATE_HIGH),
 		Parent = holder,
 	})
-	local big = place.artSize * look.fill
+	local big = PLATE_HIGH * look.fill
 	local art, set = menu.model({
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(place.art.X, place.art.Y),
+		Position = UDim2.fromOffset(middle, PLATE_TOP + PLATE_HIGH / 2),
 		Size = UDim2.fromOffset(big, big),
 		Spin = place.spin,
 		ZIndex = 2,
@@ -165,17 +148,17 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 	set(look.model)
 	UI.label({
 		Text = place.name,
-		TextSize = 24,
+		TextSize = 30,
 		Role = "title",
-		Position = UDim2.fromOffset(6, 5),
-		Size = UDim2.fromOffset(size.X - 12, 26),
+		Position = UDim2.fromOffset(10, 7),
+		Size = UDim2.fromOffset(size.X - 20, 32),
 		ZIndex = 4,
 		Parent = button,
 	})
 	local strip = UI.new("Frame", {
 		Name = "Strip",
-		Position = UDim2.fromOffset(7, size.Y - STRIP - 7),
-		Size = UDim2.fromOffset(size.X - 14, STRIP),
+		Position = UDim2.fromOffset(12, size.Y - STRIP - 10),
+		Size = UDim2.fromOffset(size.X - 24, STRIP),
 		BackgroundTransparency = 1,
 		ZIndex = 4,
 		Parent = button,
@@ -203,14 +186,10 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, color
 		base = place.base,
 		art = art,
 		plate = plate,
-		color = color,
-		tick = buildTick(button, place.tick, 38),
+		color = PLATE,
+		tick = buildTick(button, Vector2.new(size.X - 38, PLATE_TOP + 25), 40),
 		strip = strip,
-		word = UI.label({ TextSize = 25, Role = "title", Position = UDim2.fromOffset(5, 0), Size = UDim2.new(1, -10, 1, 0), ZIndex = 2, Parent = strip }),
-		row = place.row,
-		rowSize = place.rowSize,
-		number = place.number,
-		stacked = place.stacked,
+		word = UI.label({ TextSize = 30, Role = "title", Position = UDim2.fromOffset(5, 0), Size = UDim2.new(1, -10, 1, 0), ZIndex = 2, Parent = strip }),
 	}
 	return card
 end
@@ -219,11 +198,10 @@ local function setReward(menu: any, card: Card, reward: any)
 	if card.reward then
 		card.reward:Destroy()
 	end
-	card.reward = menu.rewardRow(card.button, reward, card.number, {
-		Vertical = card.stacked,
+	card.reward = menu.rewardRow(card.button, reward, 44, {
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(card.row.X, card.row.Y),
-		Size = UDim2.fromOffset(card.rowSize.X, card.rowSize.Y),
+		Position = UDim2.fromOffset(card.size.X / 2, COINS_AT),
+		Size = UDim2.fromOffset(card.size.X - 24, 44),
 	})
 end
 
@@ -255,26 +233,29 @@ end
 
 local function line(area: Frame, y: number, align: string): TextLabel
 	return UI.label({
-		TextSize = 25,
+		TextSize = 32,
 		Role = "title",
 		Align = align,
 		Position = UDim2.fromOffset(if align == "Left" then 4 else WIDTH / 2, y),
-		Size = UDim2.fromOffset(WIDTH / 2 - 4, 26),
+		Size = UDim2.fromOffset(WIDTH / 2 - 4, 34),
 		Parent = area,
 	})
 end
 
 -- PAGE --------------------------------------------------------------------------------------------------------------
 
-function Page.build(menu: any, area: Frame): any
+function Page.build(menu: any, window: Frame): any
+	local list = UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(VIEW.X, VIEW.Y), Parent = window })
+	list.ScrollBarThickness = 12
+	local area = UI.new("Frame", { Name = "Cards", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, Parent = list })
 	local profile: any = nil
-	local days: { Card }, gifts: { Card }, knobs: { Frame } = {}, {}, {}
+	local days: { Card }, gifts: { Card } = {}, {}
 	local scaledFor = 0
 	local streakWords, tomorrow = line(area, 0, "Left"), line(area, 0, "Right")
-	local giftWords, nextGift = line(area, 236, "Left"), line(area, 236, "Right")
+	local giftWords, nextGift = line(area, GIFTS_TOP, "Left"), line(area, GIFTS_TOP, "Right")
 	giftWords.Text = "GIFTS FOR PLAYING TODAY"
 
-	for i, reward in Economy.DAILY do
+	for i = 1, #Economy.DAILY do
 		local last = i == #Economy.DAILY
 		local size = if last then LAST else DAY
 		days[i] = buildCard(
@@ -282,21 +263,12 @@ function Page.build(menu: any, area: Frame): any
 			area,
 			{
 				name = if last then `DAY {i}: THE BIG ONE!` else `DAY {i}`,
-				at = Vector2.new((i - 1) * (DAY.X + GAP), DAYS_TOP),
+				at = Vector2.new((i - 1) % DAY_COLUMNS * (DAY.X + GAP), HEAD + (i - 1) // DAY_COLUMNS * (HIGH + GAP)),
 				size = size,
 				base = "card",
-				art = Vector2.new(size.X / 2, 71),
-				artSize = if last then 128 else 112,
-				plate = Vector2.new(size.X - 18, 78),
-				tick = Vector2.new(size.X - 26, 48),
-				row = Vector2.new(size.X / 2, 135),
-				rowSize = Vector2.new(size.X - 6, 50),
-				number = 38,
-				stacked = false,
 				spin = last,
 			},
 			DAY_LOOKS[i],
-			colorOf(reward),
 			function(card)
 				if card.state == "done" then
 					UI.toast("YOU HAVE THIS ONE!", "info")
@@ -321,39 +293,18 @@ function Page.build(menu: any, area: Frame): any
 		)
 	end
 
-	local bar = UI.bar({ Position = UDim2.fromOffset(0, LINE_TOP), Size = UDim2.fromOffset(WIDTH, LINE_HEIGHT), Color = C.Green, Value = 0, Parent = area })
-	local step = (WIDTH - GIFT.X) / (#Economy.GIFTS - 1)
 	for i, gift in Economy.GIFTS do
-		local x = (i - 1) * step
-		knobs[i] = UI.new("Frame", {
-			Name = "Knob",
-			AnchorPoint = CENTER,
-			Position = UDim2.fromOffset(x + GIFT.X / 2, LINE_TOP + LINE_HEIGHT / 2),
-			Size = UDim2.fromOffset(KNOB, KNOB),
-			BorderSizePixel = 0,
-			ZIndex = 3,
-			Parent = area,
-		}, { UI.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }), UI.stroke(4, UI.edge(area)) })
 		gifts[i] = buildCard(
 			menu,
 			area,
 			{
 				name = `{gift.minutes} MINUTES`,
-				at = Vector2.new(x, GIFTS_TOP),
+				at = Vector2.new((i - 1) % GIFT_COLUMNS * (GIFT.X + GAP), GIFTS_TOP + HEAD + (i - 1) // GIFT_COLUMNS * (HIGH + GAP)),
 				size = GIFT,
 				base = "card2",
-				art = Vector2.new(39, 55),
-				artSize = 84,
-				plate = Vector2.new(64, 48),
-				tick = Vector2.new(62, 58),
-				row = Vector2.new(120, 55),
-				rowSize = Vector2.new(94, 52),
-				number = 36,
-				stacked = true,
 				spin = false,
 			},
 			GIFT_LOOKS[i],
-			colorOf(gift.reward),
 			function(card)
 				if card.state == "done" then
 					UI.toast("YOU HAVE THIS ONE!", "info")
@@ -390,22 +341,6 @@ function Page.build(menu: any, area: Frame): any
 		end
 	end
 
-	-- the line goes from gift to gift, each stretch at its own speed
-	local function paintLine(played: number)
-		local at, before = 0, 0
-		local from = 0
-		for i, gift in Economy.GIFTS do
-			local goal, middle = gift.minutes * 60, (GIFT.X / 2 + (i - 1) * step) / WIDTH
-			if played < goal then
-				at = from + (middle - from) * (played - before) / (goal - before)
-				break
-			end
-			before, from = goal, middle
-			at = if i == #Economy.GIFTS then 1 else middle
-		end
-		bar.set(at)
-	end
-
 	local function paintGifts()
 		local played = menu.played()
 		local coming = true
@@ -413,8 +348,6 @@ function Page.build(menu: any, area: Frame): any
 		for i, card in gifts do
 			local goal = Economy.GIFTS[i].minutes * 60
 			local left = goal - played
-			local theme = UI.themeOf(area) :: UI.Theme
-			knobs[i].BackgroundColor3 = if left <= 0 then C.Green else theme.card
 			if left > 0 and coming then
 				coming = false
 				nextGift.Text = `NEXT GIFT IN {UI.time(math.ceil(left))}`
@@ -429,17 +362,16 @@ function Page.build(menu: any, area: Frame): any
 				paint(card, "soon", UI.time(math.ceil(left)), played / goal)
 			end
 		end
-		paintLine(played)
 	end
 
 	menu.every(PULSE, function()
 		if profile then
 			paintDays()
 			paintGifts()
-			for _, list in { days, gifts } do
-				for _, card in list do
+			for _, cards in { days, gifts } do
+				for _, card in cards do
 					if card.state == "ready" then
-						UI.pop(card.strip, 1.08)
+						UI.pop(card.strip, 1.05)
 					end
 				end
 			end

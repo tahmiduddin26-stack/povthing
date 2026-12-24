@@ -42,6 +42,12 @@ local CONTEXTS: { [string]: { priority: number, sink: boolean, actions: { [strin
 			Jump = { keys = { K.Space }, pad = { K.ButtonA } }, -- only for its sticker, the jump itself is Roblox's
 		},
 	},
+	-- a sector is done: CONTINUE or HUB
+	Gate = {
+		priority = 2600,
+		sink = false,
+		actions = { Onward = { keys = { K.E, K.Return }, pad = { K.ButtonX } }, Home = { keys = { K.H }, pad = { K.ButtonB } } },
+	},
 	-- everybody is down and somebody could still get up
 	Fallen = {
 		priority = 2600,
@@ -118,6 +124,21 @@ local PAD_BUTTONS: { [string]: { word: string, color: Color3? } } = {
 	DPadRight = { word = "D-PAD" },
 }
 
+-- A controller Roblox does not know gets its plain set, which mixes A B X Y with L1 and R1: that one becomes a whole Xbox set
+local XBOX_NAMES: { [string]: string } =
+	{ ButtonL1 = "ButtonLB", ButtonR1 = "ButtonRB", ButtonL2 = "ButtonLT", ButtonR2 = "ButtonRT", ButtonL3 = "ButtonLS", ButtonR3 = "ButtonRS" }
+
+-- what this button is called on the controller in use, and its picture
+local function padButton(key: Enum.KeyCode): (string, string)
+	local name, picture = UserInputService:GetStringForKeyCode(key), tostring(UserInputService:GetImageForKeyCode(key))
+	if UserInputService:GetStringForKeyCode(K.ButtonA) == "ButtonA" and XBOX_NAMES[name] then
+		local plain = name
+		name = XBOX_NAMES[plain]
+		picture = string.gsub(picture, `DefaultController/{plain}`, `XboxController/{name}`)
+	end
+	return name, picture
+end
+
 local contexts: { [string]: InputContext } = {}
 local actions: { [string]: InputAction } = {}
 local specs: { [string]: ActionSpec } = {}
@@ -191,7 +212,7 @@ function Input.glyph(action: string): string
 		local key = spec.keys[1]
 		return if key then KEY_NAMES[key] or string.upper(key.Name) else ""
 	elseif mode == "Gamepad" then
-		local button = spec.pad[1] and PAD_BUTTONS[UserInputService:GetStringForKeyCode(spec.pad[1])]
+		local button = spec.pad[1] and PAD_BUTTONS[(padButton(spec.pad[1]))]
 		return if button then button.word else ""
 	end
 	return ""
@@ -222,9 +243,10 @@ function Input.chip(parent: Instance, action: string | Enum.KeyCode, props: { [s
 		chip.Visible = sticker or text ~= ""
 		label.Visible, picture.Visible = not sticker, sticker
 		if sticker and pad then
-			local button = PAD_BUTTONS[UserInputService:GetStringForKeyCode(pad)]
+			local name, image = padButton(pad)
+			local button = PAD_BUTTONS[name]
 			local color = button and button.color
-			picture.Image = UserInputService:GetImageForKeyCode(pad)
+			picture.Image = image
 			picture.ImageColor3 = color or UI.Colors.White
 			chip.BackgroundColor3, stroke.Color = UI.Colors.Ink, UI.Colors.White
 			corner.CornerRadius = UDim.new(0, if color then STICKER_SIZE / 2 else 10)

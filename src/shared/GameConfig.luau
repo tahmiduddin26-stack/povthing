@@ -8,6 +8,10 @@ local GameConfig = {
 	AdminIds = {} :: { number }, -- group owners and Studio are admins without being listed
 	MaxParty = 4,
 
+	-- what a planet asks for next to your power (needed / yours), see shared/Power. Up to Safe = ready, up to Tough = tough,
+	-- up to Cap = not safe, over Cap = too dangerous: nobody can start it. A party counts its strongest member
+	Danger = { Safe = 1, Tough = 2, Cap = 3 },
+
 	-- Movement, for the hub and for runs
 	Player = {
 		WalkSpeed = 25,
@@ -20,6 +24,7 @@ local GameConfig = {
 		DashCooldown = 1.6,
 		SlamSpeed = 170,
 		SlamMinHeight = 5, -- studs above the floor before the button turns from DASH into SLAM
+		SlamKeepHeight = 1.5, -- and it stays SLAM until this low, so one jump leaves time to reach the button
 		SlamCooldown = 1.2,
 		SlamLongest = 1, -- a slam that has not landed by then got caught on something
 		-- the way out for a hero who is caught between things: pushes the stick, gets nowhere (client/Game/Movement)
@@ -79,17 +84,28 @@ local GameConfig = {
 	Gate = {
 		Opens = 2.7, -- seconds after the last monster is gone: the heroes cheer (client/Cheer) and the gate has risen
 		Time = 30, -- then everybody goes, wherever they stand
-		Rest = 7, -- the same after the first one went in
+		Rest = 10, -- the same after the first one went in
 		Reach = 7, -- studs from its middle
 		TripTime = 18, -- longest wait for slow devices
 		Near = { 11, 15 }, -- so far from the crew it opens: right next to them
 		Room = 7, -- clear floor around it
 		Exit = { x = 0, z = 12 }, -- in the new area, right behind the place where heroes land
 	},
+	-- joining a run that is going (server/Joins)
+	Join = {
+		Open = false, -- off: PLAY is always solo, a crew only starts from the friend pads. Nothing offers JOIN then
+		StarShare = 0.5, -- of the planet: who came later wins no stars, the planet does not count as beaten and the win pays by this share
+		Drop = 28, -- studs the newcomer falls in from
+		Ahead = 7, -- studs in front of the crew
+		Radius = 18, -- the landing throws monsters this far away
+		Safe = 3, -- seconds nothing hurts after landing
+		WaitingAfter = 2, -- seconds the crew waits before it hears who for
+	},
 	Run = {
 		TickRate = 20, -- server enemy steps per second
 		SnapshotRate = 10,
 		MaxEnemies = 130,
+		EnemiesPerExtraPlayer = 13, -- on top of that
 		MaxEnemiesSurge = 170,
 		Length = 240, -- seconds until the final monster arrives
 		FirstRunLength = 130, -- level 1-1 for a brand new player
@@ -99,7 +115,7 @@ local GameConfig = {
 		SpawnRing = { 58, 78 }, -- studs from a player, just off screen
 		DamageScale = { 0.45, 0.6, 0.75, 0.85 }, -- damage taken: first run ever, then levels 1, 2 and 3. Later levels hit in full
 		HpPerMinute = 0.42,
-		HpPerExtraPlayer = 0.35, -- elites and bosses only
+		HpPerExtraPlayer = 0.5, -- elites and bosses only
 		SpawnPerExtraPlayer = 0.55,
 		CardTime = 14, -- seconds to choose before one is picked for you
 		CardGap = 7, -- seconds of fighting between two card breaks. Levels earned meanwhile are picked in one go
@@ -113,6 +129,23 @@ local GameConfig = {
 		FallTime = 9, -- the whole crew is down: seconds to use a revive before the run is lost
 		WipeTime = 1.6, -- the same when nobody has one left
 		UltKills = 45, -- kills to fill the ultimate
+	},
+
+	-- what guns shoot at (client/Game/Arsenal): the closest monster, but a boss in range comes first
+	Aim = {
+		Beside = 5, -- studs between bodies: a monster this close is shot before the boss
+	},
+
+	-- who monsters run after when more than one player stands (server/Horde). Alone nothing of this matters
+	Crowd = {
+		Pull = 0.3, -- how much a player with many monsters behind them puts off the next one, 0 = only distance counts
+		Most = 2.5, -- times their fair share, more does not count
+		Stay = 0.8, -- the player it already runs after seems this much closer, so a horde does not flicker between two
+		Close = 12, -- studs: right beside somebody it always bites them
+		Turn = 7, -- seconds an elite or boss stays after one player, then it is the next one's turn
+		Met = 30, -- studs: the turn begins this close
+		Walk = 20, -- seconds at most to get there
+		Clear = 46, -- studs no group appears within of ANY player
 	},
 
 	-- Hordes with a mind of their own (server/Lairs): asleep around a chest, marching past, or running off with the coins
@@ -252,8 +285,7 @@ local GameConfig = {
 		Run = 2.6, -- seconds
 		Rest = 1.1,
 		Time = 24, -- then it is gone
-		Coins = 50, -- for everybody, times the planet's coin scale
-		Gems = 5,
+		Coins = 65, -- for everybody, times the planet's coin scale
 	},
 
 	-- Health packs and power-ups on the floor (server/Powerups). They lie away from everybody, so there is a reason to run
@@ -275,7 +307,7 @@ local GameConfig = {
 		Reach = 5,
 		ReachUp = 8, -- feet this high still touch it
 		Heal = 0.35, -- part of the full health
-		PullTime = 6, -- gems need this long from the far end of the arena
+		PullTime = 6, -- XP needs this long from the far end of the arena
 		PointBelow = 0.6, -- own health: only then an arrow points to a health pack
 		Bomb = { Radius = 26, Push = 50, BigSeconds = 5, BigShare = 0.08 }, -- big ones lose so many seconds of shooting, at most this part of their health
 		-- seconds 0 = at once. bonus multiplies the player's numbers (shared/Stats)
@@ -284,7 +316,7 @@ local GameConfig = {
 			Rage = { seconds = 8, color = "FF5A1E", icon = "dumbbell", text = "DOUBLE DAMAGE!", bonus = { damage = 2 } },
 			Speed = { seconds = 8, color = "FFD81E", icon = "wind", text = "SUPER SPEED!", bonus = { speed = 1.4 } },
 			Shield = { seconds = 6, color = "3E9BFF", icon = "star", text = "NOTHING CAN HURT YOU!" },
-			Magnet = { seconds = 0, color = "A436FF", icon = "gem", text = "ALL GEMS FLY TO YOU!" },
+			Magnet = { seconds = 0, color = "A436FF", icon = "gem", text = "ALL XP FLIES TO YOU!" },
 			Bomb = { seconds = 0, color = "FF9A2E", icon = "flame", text = "BOOM!" },
 		} :: { [string]: { seconds: number, color: string, icon: string, text: string, bonus: { [string]: number }? } },
 	},

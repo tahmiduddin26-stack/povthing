@@ -171,6 +171,11 @@ function Animator.new(character: Model, joints: { [string]: any }): Rig?
 	return rig
 end
 
+-- can this avatar play poses?
+function Animator.knows(character: Model?): boolean
+	return character ~= nil and rigs[character] ~= nil
+end
+
 function Animator.free(rig: Rig)
 	if rigs[rig.character] == rig then
 		rigs[rig.character] = nil

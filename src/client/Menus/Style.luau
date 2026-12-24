@@ -1,5 +1,5 @@
 --!strict
--- The STYLE part of the HEROES page: trails and kill effects for gems. The stage plays the chosen one all the time,
+-- The STYLE part of the HEROES page: trails and kill effects for coins. The stage plays the chosen one all the time,
 -- in flat pictures: particles do not show inside a ViewportFrame.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,7 +34,7 @@ local function statusOf(style: Extras.Style, profile: any): string
 	elseif profile.styles[style.id] then
 		return `{what}: YOURS`
 	end
-	return `{what}: {style.gems} GEMS`
+	return `{what}: {UI.number(style.coins)} COINS`
 end
 
 -- the little film on the plate of the stage. Returns what to show, and the hero to show it with
@@ -238,7 +238,7 @@ function Style.build(menu: any, area: Frame): any
 		end
 		sure = os.clock() + CONFIRM
 		local mine = sure
-		main.set("TAP AGAIN TO BUY", "gem", true, "orange")
+		main.set("TAP AGAIN TO BUY", "coin", true, "orange")
 		task.delay(CONFIRM, function()
 			if sure == mine and main.button.Parent then
 				sure = 0
@@ -269,20 +269,20 @@ function Style.build(menu: any, area: Frame): any
 	})
 
 	function paint()
-		local short = chosen.gems - profile.gems
+		local short = chosen.coins - profile.coins
 		local owned = profile.styles[chosen.id] == true
 		local on = Extras.styleById[profile.trail]
 		trail.Text = if on then on.title else "NONE"
 		on = Extras.styleById[profile.burst]
 		burst.Text = if on then on.title else "NORMAL GOO"
 		foot.Text = if chosen.kind == "trail" then "TRAIL" else "KILL EFFECT"
-		missing.Text = if not owned and short > 0 then `NEED {UI.number(short)} MORE GEMS` else ""
+		missing.Text = if not owned and short > 0 then `NEED {UI.number(short)} MORE COINS` else ""
 		if wornId(chosen, profile) == chosen.id then
 			main.set("TAKE OFF", nil, true, "plain")
 		elseif owned then
 			main.set("EQUIP", nil, true, "teal")
 		else
-			main.set(`BUY {UI.number(chosen.gems)}`, "gem", short <= 0, "yellow")
+			main.set(`BUY {UI.number(chosen.coins)}`, "coin", short <= 0, "yellow")
 		end
 	end
 

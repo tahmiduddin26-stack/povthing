@@ -8,7 +8,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SocialService = game:GetService("SocialService")
 
 local Input = require(script.Parent.Parent.Input)
+local Joining = require(script.Parent.Parent.Joining)
+local State = require(script.Parent.Parent.State)
 local UI = require(script.Parent.Parent.UI)
+local Verdict = require(script.Parent.Parent.Verdict)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Planets = require(ReplicatedStorage.Shared.Planets)
 local Power = require(ReplicatedStorage.Shared.Power)
@@ -26,11 +29,12 @@ type Node = {
 	line: TextLabel, -- what to beat first, under a locked planet
 	stars: { ImageLabel },
 	badge: (string?) -> (),
+	danger: Verdict.Chip, -- only when the planet is more than you are ready for
 	dots: { Frame }, -- the way here from the planet before
 	view: ViewportFrame?,
 }
 type Portrait = { frame: Frame, set: (string?, boolean?) -> () }
-type Card = { show: (number, any) -> (), fly: TextButton }
+type Card = { show: (number, any) -> (), fly: TextButton, join: TextButton }
 
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
@@ -49,9 +53,7 @@ local PLANET = 124
 local GLOBE = 188 -- a viewport this big shows a globe as big as the painted ball
 local DOTS = { 0.36, 0.45, 0.55, 0.64 }
 local STARS_IN_SKY = 140
-local MOST_MONSTERS = 8
--- your power next to what the planet asks for
-local VERDICTS: { [Power.Verdict]: Color3 } = { ready = C.Green, risky = C.Yellow, weak = C.Orange }
+local MOST_MONSTERS = 4 -- one row, the index has them all
 
 local Play = { title = "GALAXY" }
 
@@ -66,6 +68,15 @@ function Play.invite()
 	if not ok then
 		UI.toast("INVITES ARE NOT AVAILABLE HERE", "bad")
 	end
+end
+
+-- the band of a planet for this player. TEST POWER (admin) fits everywhere
+local function bandOf(i: number, profile: any): Power.Band
+	if Players.LocalPlayer:GetAttribute("TestPower") == true then
+		return "ready"
+	end
+	local band = Power.band(Power.ofProfile(profile), Power.need(i))
+	return if band == "danger" and Power.saved(profile, i) then "unsafe" else band
 end
 
 -- THE ROUTE -------------------------------------------------------------------------------------------------------
@@ -176,6 +187,10 @@ local function buildNode(parent: Instance, i: number): Node
 		line = words(38, 26, C.Soft),
 		stars = stars,
 		badge = UI.badge(button),
+		danger = Verdict.chip(
+			{ AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 1, -10), Size = UDim2.fromOffset(190, 30), ZIndex = 7, Parent = button },
+			22
+		),
 		dots = dots,
 		view = nil,
 	}
@@ -201,6 +216,12 @@ local function paintNode(node: Node, i: number, profile: any)
 		dot.BackgroundColor3 = if open then C.Yellow else LATER
 	end
 	node.badge(if open and earned == 0 then "NEW" else nil)
+	local band = if open then bandOf(i, profile) else "ready"
+	node.danger.frame.Visible = band ~= "ready"
+	node.danger.set(band)
+	if band == "danger" then
+		node.lock.Visible = true
+	end
 	local view = node.view
 	if view then
 		view.ImageColor3 = if open then C.White else DARK_GLOBE
@@ -249,33 +270,92 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	end
 	local portraits: { Portrait } = {}
 	for n = 1, MOST_MONSTERS do
-		portraits[n] = buildPortrait(menu, card, Vector2.new(23 + (n - 1) % 4 * 78, 86 + (n - 1) // 4 * 69), 63)
+		portraits[n] = buildPortrait(menu, card, Vector2.new(20 + (n - 1) * 82, 86), 58)
 	end
-	local final = buildPortrait(menu, card, Vector2.new(23, 224), 63)
+	local final = buildPortrait(menu, card, Vector2.new(20, 150), 58)
 	local kind =
-		UI.label({ TextSize = 24, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 224), Size = UDim2.fromOffset(234, 28), Parent = card })
+		UI.label({ TextSize = 22, Role = "title", Align = "Left", Position = UDim2.fromOffset(92, 153), Size = UDim2.fromOffset(238, 24), Parent = card })
 	local finalTitle =
-		UI.label({ TextSize = 30, Role = "title", Align = "Left", Position = UDim2.fromOffset(100, 251), Size = UDim2.fromOffset(234, 36), Parent = card })
-	local strip =
-		UI.panel({ Name = "Power", Position = UDim2.fromOffset(14, 294), Size = UDim2.fromOffset(316, 36), Cut = 10, Outline = 3, Shadow = 0, Parent = card })
-	local mine = UI.label({ TextSize = 22, Role = "title", Dark = true, Position = UDim2.fromOffset(8, 2), Size = UDim2.fromOffset(150, 32), Parent = strip })
-	local asked =
-		UI.label({ TextSize = 22, Role = "title", Dark = true, Position = UDim2.fromOffset(158, 2), Size = UDim2.fromOffset(150, 32), Parent = strip })
+		UI.label({ TextSize = 28, Role = "title", Align = "Left", Position = UDim2.fromOffset(92, 177), Size = UDim2.fromOffset(238, 30), Parent = card })
+	-- YOUR POWER and NEEDS POWER side by side, the verdict under them
+	local function powerBox(x: number, caption: string): TextLabel
+		local box = UI.panel({
+			Name = "Power",
+			Position = UDim2.fromOffset(x, 216),
+			Size = UDim2.fromOffset(154, 62),
+			Cut = 10,
+			Outline = 3,
+			Shadow = 0,
+			Parent = card,
+		})
+		UI.label({
+			Text = caption,
+			TextSize = 20,
+			Role = "title",
+			Dark = true,
+			Position = UDim2.fromOffset(4, 2),
+			Size = UDim2.fromOffset(146, 20),
+			Parent = box,
+		})
+		return UI.label({ TextSize = 42, Role = "title", Dark = true, Position = UDim2.fromOffset(4, 22), Size = UDim2.fromOffset(146, 38), Parent = box })
+	end
+	local mine = powerBox(14, "YOUR POWER")
+	local asked = powerBox(176, "NEEDS POWER")
+	local verdict = Verdict.chip({ Position = UDim2.fromOffset(14, 284), Size = UDim2.fromOffset(316, 38), Parent = card }, 30)
 
 	local fly, flyLabel
+	local join, joinLabel
+	local choice = false -- SOLO and JOIN side by side
+	local locked = false
 	local function go()
-		menu.act({ button = fly, label = flyLabel, name = "PlaySolo", data = { level = chosen() }, quiet = true, quick = true, done = menu.close })
+		local i = chosen()
+		if locked then
+			UI.sound("Error")
+			UI.shake(fly)
+			UI.toast(Power.refusal(Power.ofProfile(State.profile), i), "info")
+			return
+		end
+		UI.sound("Click")
+		local data = { level = i, solo = choice }
+		menu.act({ button = fly, label = flyLabel, name = "PlaySolo", data = data, quiet = true, quick = true, done = menu.close })
 	end
 	fly, flyLabel = UI.button({
 		Name = "Fly",
 		Text = "GO!",
 		Variant = "green",
-		TextSize = 54,
+		TextSize = 46,
 		Position = UDim2.fromOffset(14, 336),
-		Size = UDim2.fromOffset(316, 72),
+		Size = UDim2.fromOffset(316, 70),
+		Sound = false, -- go() sounds: a locked planet answers with Error
 		OnClick = go,
 		Parent = card,
 	})
+	join, joinLabel = UI.button({
+		Name = "Join",
+		Text = "JOIN",
+		Variant = "teal",
+		TextSize = 46,
+		Position = UDim2.fromOffset(176, 336),
+		Size = UDim2.fromOffset(154, 70),
+		Visible = false,
+		OnClick = function()
+			menu.act({ button = join, label = joinLabel, name = "Join", data = { level = chosen() }, quiet = true, quick = true, done = menu.close })
+		end,
+		Parent = card,
+	})
+	joinLabel.Position = UDim2.fromOffset(12, 1)
+	joinLabel.Size = UDim2.new(1, -24, 0, 38)
+	local help = UI.label({
+		TextSize = 20,
+		Role = "title",
+		Dark = true,
+		Position = UDim2.fromOffset(8, 38),
+		Size = UDim2.fromOffset(138, 22),
+		Parent = join,
+	})
+	help.TextTruncate = Enum.TextTruncate.AtEnd
+	fly.NextSelectionRight = join
+	join.NextSelectionLeft = fly
 	-- only on a planet that was left halfway: over the row of the final monster's title
 	local over
 	over = UI.button({
@@ -292,11 +372,11 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	})
 	local solo = UI.label({
 		Text = "PLAY SOLO",
-		TextSize = 22,
+		TextSize = 20,
 		Role = "title",
 		Dark = true,
-		Position = UDim2.fromOffset(12, 44),
-		Size = UDim2.fromOffset(292, 24),
+		Position = UDim2.fromOffset(12, 38),
+		Size = UDim2.new(1, -24, 0, 22),
 		Parent = fly,
 	})
 
@@ -308,10 +388,11 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		title.Text = level.title
 		number.Text = `PLANET {i}`
 		local save = if open and profile.saves then profile.saves[tostring(i)] else nil
-		over.Visible = save ~= nil
+		-- never where starting over would lock the planet and lose the save
+		over.Visible = save ~= nil and Power.allowed(Power.ofProfile(profile), i)
 		for n, star in stars do
 			star.ImageColor3 = if n <= earned then C.White else NO_STAR
-			star.Visible = save == nil -- the button needs the room
+			star.Visible = not over.Visible -- the button needs the room
 		end
 		local names = table.clone(level.regulars) -- the big ones come last
 		table.move(level.elites, 1, #level.elites, #names + 1, names)
@@ -327,17 +408,37 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		kind.TextColor3 = UI.tone(kind, if level.finalIsBoss then "bad" else "strong")
 		finalTitle.Text = if open then Monsters.byName[level.final].title else "???"
 		local have, need = Power.ofProfile(profile), Power.need(i)
-		mine.Text = `YOUR POWER {UI.number(have)}`
-		asked.Text = `NEEDS {UI.number(need)}`
-		strip.BackgroundColor3 = VERDICTS[Power.verdict(have, need)]
-		flyLabel.Position = UDim2.fromOffset(12, if open then 2 else 0)
-		flyLabel.Size = if open then UDim2.new(1, -24, 0, 46) else UDim2.new(1, -24, 1, 0)
-		solo.Text = if save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"
-		flyLabel.Text = if save then "CONTINUE" elseif open then "GO!" else Planets.need(i, profile)
+		local band = bandOf(i, profile)
+		locked = open and band == "danger"
+		mine.Text = UI.number(have)
+		asked.Text = UI.number(need)
+		verdict.set(band)
+		flyLabel.Position = UDim2.fromOffset(12, if open then 1 else 0)
+		flyLabel.Size = if open then UDim2.new(1, -24, 0, 38) else UDim2.new(1, -24, 1, 0)
+		solo.Text = if locked then "PERKS, GUNS AND HEROES HELP" elseif save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"
+		flyLabel.Text = if locked
+			then `GET {UI.number(Power.missing(have, i))} MORE POWER`
+			elseif save then "CONTINUE"
+			elseif open then "GO!"
+			else Planets.need(i, profile)
 		solo.Visible = open
+		-- somebody with room is on it: two equal buttons
+		local game = Joining.pick(i)
+		choice = game ~= nil
+		join.Visible = choice
+		fly.Size = UDim2.fromOffset(if choice then 154 else 316, 70)
+		if game then
+			help.Text = `HELP {string.upper(game.name)}`
+			flyLabel.Text = if open then "SOLO" else "LOCKED"
+			flyLabel.Position = UDim2.fromOffset(12, 1)
+			flyLabel.Size = UDim2.new(1, -24, 0, 38)
+			solo.Visible = true
+			solo.Text = if locked then "NEED POWER" elseif save then `SECTOR {save.sector}` elseif open then "ON YOUR OWN" else ""
+		end
+		UI.setVariant(fly, if locked then "gray" else "green")
 		UI.setEnabled(fly, open)
 	end
-	return { show = show, fly = fly }
+	return { show = show, fly = fly, join = join }
 end
 
 -- in the free strip beside the window's title

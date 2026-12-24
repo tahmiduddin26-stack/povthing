@@ -1,7 +1,7 @@
 --!strict
 -- What you see while playing: bars, timer, boss bar, combo, the two round buttons, banners, damage numbers, the red edge and the DOWN card.
 -- It only reads State.run and the Hp/MaxHp/Down/Reviving attributes of players with my RunId, and fires SMART's friends:
--- LeavePressed, RevivePressed and GiveUpPressed. Hidden whenever State.run is nil or the results are up.
+-- LeavePressed, RevivePressed, OnwardPressed and GiveUpPressed. Hidden whenever State.run is nil or the results are up.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -169,10 +169,11 @@ local function countdown(seconds: number): string
 end
 local SURGE_WARNING = -1000
 local TEAM_WAIT = -2000
+local ended = false
 local hush = false -- the heroes cheer (client/Cheer): nothing may lie over them
 
 local function gateText(key: number): string
-	return if key == TEAM_WAIT then "WAITING FOR YOUR TEAM" else `GO TO THE GATE! {key}`
+	return if key == TEAM_WAIT then "WAITING FOR YOUR TEAM" else `NEXT SECTOR IN {key}`
 end
 
 local function surgeText(key: number): string
@@ -507,6 +508,8 @@ local ult: Round
 local hook: Round
 local gadget: Round
 local hookBeckon: (boolean) -> ()
+local smartBeckon: (boolean) -> ()
+local teachSlam = false -- client/Coach is explaining it: the button calls while it says SLAM
 local jump: Round -- only on a controller, a phone has Roblox's own
 local ultGlow: ImageLabel
 local ultReady = false
@@ -567,6 +570,7 @@ local HOOK_COLOR = Color3.fromHex("5FCB3A")
 
 local function buildButtons()
 	smart = roundButton("Smart", "Smart", 124, C.Teal)
+	smartBeckon = UI.beckon(smart.disc)
 	ult = roundButton("Ult", "Ult", 104, C.Line)
 	hook = roundButton("Hook", "Hook", SKILL_SIZE, HOOK_COLOR, SKILL_FACE)
 	hookBeckon = UI.beckon(hook.disc)
@@ -607,6 +611,7 @@ local function stepButtons(run: State.Run)
 		smart.label.Text = if run.airborne then "SLAM" else "DASH"
 		smart.disc.BackgroundColor3 = if run.airborne then C.Orange else C.Teal
 	end
+	smartBeckon(teachSlam and run.airborne and not run.down)
 	setCharge(smart, run.dash)
 	setCharge(ult, run.ult)
 	local ready = run.ult >= 1
@@ -616,8 +621,12 @@ local function stepButtons(run: State.Run)
 		ult.disc.BackgroundColor3 = if ready then C.Yellow else C.Line
 	end
 	smart.button.Visible = not run.down
-	jump.button.Visible = not run.down and Input.mode() == "Gamepad"
-	ult.button.Visible = not run.down
+	if run.gate then -- nothing left to fight: their place belongs to CONTINUE and HUB
+		smart.button.Visible, gadget.button.Visible = false, false
+		hook.button.Visible = false
+	end
+	jump.button.Visible = not run.down and run.gate == nil and Input.mode() == "Gamepad"
+	ult.button.Visible = not run.down and run.gate == nil
 end
 
 local function jumpButton(): GuiObject?
@@ -1023,6 +1032,7 @@ local downBar: UI.Bar
 local reviveButton: TextButton
 local giveUpButton: TextButton
 local downSince = 0
+local LOW_SIZE, LOW_SMALL = UDim2.fromOffset(500, 215), UDim2.fromOffset(500, 104) -- the same without the title, while a friend can come
 local DOWN_SIZE, DOWN_SMALL = UDim2.fromOffset(500, 260), UDim2.fromOffset(500, 150) -- with the buttons, and when nothing can be pressed
 
 -- bought revives, for when the free ones are gone
@@ -1045,6 +1055,7 @@ local function pressRevive()
 end
 
 -- no need to sit through the seconds when the whole crew is down
+local TOASTS_ABOVE = 24 -- from the lower edge
 local function pressGiveUp()
 	local run = State.run
 	if run and run.down and run.fallen and giveUpButton.Visible then
@@ -1053,6 +1064,7 @@ local function pressGiveUp()
 	end
 end
 
+local downTitle: GuiObject
 local function buildDown()
 	downCard = UI.panel({
 		Name = "Down",
@@ -1065,7 +1077,7 @@ local function buildDown()
 		ZIndex = 15,
 		Parent = root,
 	})
-	UI.ribbon({
+	downTitle = UI.ribbon({
 		Text = "YOU GOT SQUASHED!",
 		Color = C.Orange,
 		AnchorPoint = CENTER,
@@ -1128,13 +1140,34 @@ local function downWords(run: State.Run, able: boolean, left: number): string
 	local fallen = run.fallen
 	if not fallen then
 		return if #teammates() > 0 then "A FRIEND CAN HELP YOU UP" else ""
+	elseif fallen.help then
+		return `{string.upper(fallen.help)} IS COMING TO HELP!`
 	elseif not fallen.hope then
 		return "NO REVIVES LEFT"
 	end
 	return if able then `{math.ceil(left)} SECONDS LEFT` else "A FRIEND CAN STILL GET UP"
 end
 
+-- while a friend can still come the card keeps to the lower edge, without its title, so the hero and the rescue stay in view
+local downLow = false
+local function placeDown(run: State.Run, low: boolean)
+	if low ~= downLow then
+		downLow = low
+		downCard.AnchorPoint = if low then Vector2.new(0.5, 1) else CENTER
+		downCard.Position = if low then UDim2.new(0.5, 0, 1, -12) else UDim2.new(0.5, 0, 0.5, 20)
+		downTitle.Visible = not low
+		reviveButton.Position = UDim2.fromOffset(250, if low then 62 else 104)
+		downCount.Position = UDim2.fromOffset(250, if low then 123 else 165)
+		if low then
+			UI.toastLane(12 + LOW_SIZE.Y.Offset + 10)
+		elseif not run.gate then -- CONTINUE and HUB keep the messages above themselves
+			UI.toastLane(TOASTS_ABOVE)
+		end
+	end
+end
+
 local function stepDown(run: State.Run)
+	placeDown(run, run.down and run.fallen == nil and #teammates() > 0)
 	if run.down ~= downCard.Visible then
 		if run.down then
 			downSince = os.clock()
@@ -1158,9 +1191,9 @@ local function stepDown(run: State.Run)
 	local fallen = run.fallen
 	local left = if fallen then math.max(fallen.ends - os.clock(), 0) else 0
 	reviveButton.Visible = able
-	giveUpButton.Visible = able and fallen ~= nil
+	giveUpButton.Visible = fallen ~= nil and (able or fallen.help ~= nil)
 	Input.setContext("Fallen", giveUpButton.Visible)
-	downCard.Size = if able then DOWN_SIZE else DOWN_SMALL
+	downCard.Size = if downLow then (if able then LOW_SIZE else LOW_SMALL) else (if able then DOWN_SIZE else DOWN_SMALL)
 	downCount.Visible = able
 	write(downCount, if run.revives > 0 then run.revives else -packed, reviveText)
 	write(downText, downWords(run, able, left), tostring)
@@ -1168,11 +1201,81 @@ local function stepDown(run: State.Run)
 	downBar.set(if fallen then left / fallen.seconds else (player:GetAttribute("Reviving") or 0) :: number, 0.2)
 end
 
+-- A SECTOR IS DONE: GO ON OR GO HOME ----------------------------------------------------------------------------------
+
+local CHOICE = Vector2.new(270, 80)
+local choiceBox: Frame
+
+local function pressOnward()
+	local gate = if State.run then State.run.gate else nil
+	if gate and choiceBox.Visible and not gate.pressed then
+		gate.pressed = true -- stepChoice takes the buttons away
+		Bus.fire("OnwardPressed")
+	end
+end
+
+-- the sector is saved already, so one press is enough
+local function pressHome()
+	local gate = if State.run then State.run.gate else nil
+	if gate and choiceBox.Visible and not gate.pressed then
+		gate.pressed = true
+		Bus.fire("LeavePressed")
+	end
+end
+
+local function buildChoice()
+	choiceBox = UI.new("Frame", {
+		Name = "Choice",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -22),
+		Size = UDim2.fromOffset(CHOICE.X * 2 + 18, CHOICE.Y),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 12,
+		Parent = root,
+	})
+	local onward = UI.button({
+		Name = "Onward",
+		Text = "CONTINUE",
+		Variant = "yellow",
+		TextSize = 40,
+		Size = UDim2.fromOffset(CHOICE.X, CHOICE.Y),
+		OnClick = pressOnward,
+		Parent = choiceBox,
+	})
+	Input.chip(onward, "Onward", { Position = UDim2.new(1, -4, 0, 4) })
+	local home = UI.button({
+		Name = "Home",
+		Text = "HUB",
+		Variant = "teal",
+		TextSize = 40,
+		Position = UDim2.fromOffset(CHOICE.X + 18, 0),
+		Size = UDim2.fromOffset(CHOICE.X, CHOICE.Y),
+		OnClick = pressHome,
+		Parent = choiceBox,
+	})
+	Input.chip(home, "Home", { Position = UDim2.new(1, -4, 0, 4) })
+end
+
+local function stepChoice(run: State.Run?)
+	local gate = if run then run.gate else nil
+	local on = run ~= nil and gate ~= nil and not hush and not ended and not run.paused and not gate.through and not gate.pressed
+	if on == choiceBox.Visible then
+		return
+	end
+	Input.setContext("Gate", on)
+	UI.toastLane(if on then TOASTS_ABOVE + CHOICE.Y + 12 elseif run then TOASTS_ABOVE else nil)
+	if on then
+		UI.popIn(choiceBox, 0.7)
+		UI.sound("Open")
+	else
+		choiceBox.Visible = false
+	end
+end
+
 -- EVERYTHING TOGETHER -----------------------------------------------------------------------------------------------
 
-local TOASTS_ABOVE = 24 -- from the lower edge
 local lastRun: State.Run? = nil
-local ended = false
 local slowClock = 0
 
 local function reset()
@@ -1199,8 +1302,14 @@ local function placeTop()
 	heart.Position = UDim2.fromOffset(32 + by, 64)
 	local room = 2 * (root.AbsoluteSize.X / UI.scaleOf(root) / 2 - (34 + by + 240) - 18)
 	local beside = room >= BOSS_LEAST
+	if not beside and #teammates() > 0 then
+		room += 2 * (34 + by + 240 + 18 - (14 + by + 190 + 10)) -- between the team's health bars
+	elseif not beside then
+		room = BOSS_WIDTH
+	end
+	local width = math.clamp(room, 200, BOSS_WIDTH)
 	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if beside then 34 else 88)
-	bossBar.frame.Size = UDim2.fromOffset(if beside then math.min(room, BOSS_WIDTH) else BOSS_WIDTH, 38)
+	bossBar.frame.Size = UDim2.fromOffset(width, 38)
 	for i, row in teamRows do
 		row.bar.frame.Position = UDim2.fromOffset(14 + by, 94 + (i - 1) * 33)
 	end
@@ -1216,6 +1325,7 @@ local function step(dt: number)
 		end
 	end
 	stepNumbers()
+	stepChoice(run)
 	-- hidden behind the level up cards: a blur does not touch UI, so bars and buttons would stay sharp
 	local on = run ~= nil and not ended and (not run.paused or run.down) and not hush
 	if root.Visible ~= on then
@@ -1250,6 +1360,9 @@ local function listen()
 		ended = true
 		Input.setContext("Fallen", false)
 		table.clear(queue)
+	end)
+	Bus.on("TeachSlam", function(on: boolean)
+		teachSlam = on
 	end)
 	Bus.on("Hit", onHit)
 	Bus.on("Hurt", function()
@@ -1312,6 +1425,8 @@ local function listen()
 	end)
 	Input.on("Smart", pressRevive)
 	Input.on("GiveUp", pressGiveUp)
+	Input.on("Onward", pressOnward)
+	Input.on("Home", pressHome)
 end
 
 -- where flying coins land
@@ -1323,6 +1438,16 @@ end
 -- the cheer has the whole screen
 function Hud.hushed(): boolean
 	return hush
+end
+
+-- the left edge of the round buttons on the screen: what sits at the bottom in the middle ends before it
+function Hud.buttonsLeft(): number
+	local edge = math.huge
+	for round, face in { [hook] = SKILL_FACE, [ult] = 104, [smart] = 124 } do
+		local button = round.button -- from its middle, which stands still while it beats
+		edge = math.min(edge, button.AbsolutePosition.X + button.AbsoluteSize.X / 2 - face / 2 * UI.scale())
+	end
+	return edge
 end
 
 function Hud.coinCounter(): GuiObject
@@ -1342,6 +1467,7 @@ function Hud.init()
 	buildEdges()
 	buildNumbers()
 	buildDown()
+	buildChoice()
 	placeButtons()
 	placeTop()
 	setEdge(0)

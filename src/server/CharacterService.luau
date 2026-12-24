@@ -43,8 +43,10 @@ function CharacterService.init()
 		end)
 		HubService.returnPlayer(player)
 		-- a new player is shooting monsters seconds after joining. The hub comes after the first run
+		-- unless they came to a friend: then they start in the hub, where the friend can take them along
+		local withFriend = (player:GetJoinData().ReferredByPlayerId or 0) > 0 or player.FollowUserId > 0
 		local profile = DataService.get(player)
-		if profile and profile.stats.runs == 0 and profile.tutorial == 0 then
+		if not withFriend and profile and profile.stats.runs == 0 and profile.tutorial == 0 then
 			RunService.start({ player }, 1)
 		end
 	end)

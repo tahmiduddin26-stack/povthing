@@ -611,6 +611,19 @@ function MonsterView.nearest(x: number, y: number, z: number, range: number, ski
 	return best
 end
 
+-- the boss (or the big last monster of a planet) when a gun reaches it
+function MonsterView.boss(x: number, z: number, range: number): Entry?
+	for _, e in MonsterView.list do
+		if e.arrives and not e.deadAt and e.born > 0.5 then
+			local reach = range + e.radius
+			if (e.x - x) ^ 2 + (e.z - z) ^ 2 < reach * reach then
+				return e
+			end
+		end
+	end
+	return nil
+end
+
 function MonsterView.random(x: number, z: number, range: number): Entry?
 	local pick, seen = nil, 0
 	for _, e in MonsterView.list do

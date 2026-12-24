@@ -25,12 +25,11 @@ export type RunResult = {
 	byMonster: { [string]: number },
 	coins: number, -- picked up in the run, GREED already in it
 	jackpot: number, -- coins of the golden monster, never cut by the pickup limit
-	gems: number,
 	stars: number,
+	share: number?, -- of the planet, only for who joined it late (server/Joins)
 }
 export type RunRewards = {
 	coins: number,
-	gems: number,
 	accountXp: number,
 	levelUps: number,
 	stars: number,
@@ -82,25 +81,25 @@ end
 
 -- CURRENCY --------------------------------------------------------------------------------------------------------
 
-local function add(player: Player, profile: Profile, currency: "coins" | "gems", amount: number, why: string)
+local function add(player: Player, profile: Profile, amount: number, why: string)
 	amount = math.floor(amount)
 	if amount > 0 then
-		profile[currency] += amount
-		logEconomy(player, Enum.AnalyticsEconomyFlowType.Source, currency, amount, profile[currency], why)
+		profile.coins += amount
+		logEconomy(player, Enum.AnalyticsEconomyFlowType.Source, "coins", amount, profile.coins, why)
 	end
 end
 
 -- pays exactly what it is told (scale rewards with Economy.scaled first).
--- `why` is "Daily", "Quest:kills1"... Returns what the player got, a gun or hero they already had becomes gems
+-- `why` is "Daily", "Quest:kills1"... Returns what the player got, a gun or hero they already had becomes coins
 function Progress.grant(player: Player, reward: Economy.Reward, why: string): Economy.Reward
 	local profile = DataService.get(player)
 	if not profile then
 		return {}
 	end
-	local got: Economy.Reward = { coins = reward.coins, gems = reward.gems }
+	local got: Economy.Reward = { coins = reward.coins }
 	if reward.gun then
 		if profile.guns[reward.gun] then
-			got.gems = (got.gems or 0) + Economy.DUPLICATE_GEMS
+			got.coins = (got.coins or 0) + Economy.duplicateCoins(profile.unlocked)
 		else
 			profile.guns[reward.gun] = 1
 			got.gun = reward.gun
@@ -108,29 +107,28 @@ function Progress.grant(player: Player, reward: Economy.Reward, why: string): Ec
 	end
 	if reward.hero then
 		if profile.heroes[reward.hero] then
-			got.gems = (got.gems or 0) + Economy.DUPLICATE_GEMS
+			got.coins = (got.coins or 0) + Economy.duplicateCoins(profile.unlocked)
 		else
 			profile.heroes[reward.hero] = true
 			got.hero = reward.hero
 		end
 	end
-	add(player, profile, "coins", got.coins or 0, why)
-	add(player, profile, "gems", got.gems or 0, why)
+	add(player, profile, got.coins or 0, why)
 	DataService.changed(player)
 	return got
 end
 
 -- takes the price, or returns false and why not
-function Progress.spend(player: Player, currency: "coins" | "gems", price: number, why: string): (boolean, string)
+function Progress.spend(player: Player, price: number, why: string): (boolean, string)
 	local profile = DataService.get(player)
 	if not profile then
 		return false, "LOADING"
-	elseif profile[currency] < price then
-		return false, `NEED {price - profile[currency]} MORE {string.upper(currency)}`
+	elseif profile.coins < price then
+		return false, `NEED {price - profile.coins} MORE COINS`
 	end
 	if price > 0 then
-		profile[currency] -= price
-		logEconomy(player, Enum.AnalyticsEconomyFlowType.Sink, currency, price, profile[currency], why)
+		profile.coins -= price
+		logEconomy(player, Enum.AnalyticsEconomyFlowType.Sink, "coins", price, profile.coins, why)
 	end
 	DataService.changed(player)
 	return true, ""
@@ -153,7 +151,7 @@ function Progress.useBoost(player: Player, id: string): boolean
 	return true
 end
 
--- a reward in words: "+150 COINS, +20 GEMS"
+-- a reward in words: "SCATTER, +150 COINS"
 function Progress.describe(reward: Economy.Reward): string
 	local words = {}
 	if reward.gun then
@@ -164,9 +162,6 @@ function Progress.describe(reward: Economy.Reward): string
 	end
 	if (reward.coins or 0) > 0 then
 		table.insert(words, `+{reward.coins} COINS`)
-	end
-	if (reward.gems or 0) > 0 then
-		table.insert(words, `+{reward.gems} GEMS`)
 	end
 	return table.concat(words, ", ")
 end
@@ -215,6 +210,10 @@ function Progress.saveSector(player: Player, planet: number, sector: number, lev
 	if not profile then
 		return
 	end
+	local before = Progress.saved(player, planet)
+	if before and before.sector > sector then
+		return -- helping a friend who is further back never costs one's own place
+	end
 	local kept = {}
 	for id, count in cards do
 		if knownCard(id) then -- not the hidden ones
@@ -256,19 +255,29 @@ function Progress.forget(player: Player, planet: number)
 end
 
 -- leaving right away is not a run, so it can not be farmed
-local function counts(result: RunResult): boolean
-	return result.win or result.time >= Economy.RUN.CountTime
+-- a win is theirs when they were there for enough of it
+local function won(result: RunResult): boolean
+	return result.win and (result.share == nil or result.share >= GameConfig.Join.StarShare)
 end
 
--- coins of this run with every multiplier. A server boost counts when it was on at any time of the run
-local function runCoins(player: Player, profile: Profile, result: RunResult): number
+local function counts(result: RunResult): boolean
+	return won(result) or result.time >= Economy.RUN.CountTime
+end
+
+-- coins of this run with every multiplier, and without the server boost and the passes (what the COIN DOUBLER adds).
+-- A server boost counts when it was on at any time of the run
+local function runCoins(player: Player, profile: Profile, result: RunResult): (number, number)
 	local greed = Stats.compute(Progress.loadout(player), {}).coins
 	local coins = Economy.runCoins(result.level, result.win, result.time, result.coins / greed)
 	coins += result.jackpot * Economy.levelScale(result.level)
+	if result.win and result.share then -- the pay for winning, by how much of it they were there for
+		coins -= Economy.RUN.WinCoins * (1 - result.share) * Economy.levelScale(result.level)
+	end
 	if profile.stats.runs == 0 and counts(result) then
 		coins = math.max(coins, Economy.RUN.FirstRunCoins)
 	end
 	coins *= greed
+	local plain = math.floor(coins)
 	local boostUntil = workspace:GetAttribute("BoostUntil")
 	if typeof(boostUntil) == "number" and boostUntil > os.time() - result.time then
 		coins *= Economy.MULTIPLIERS.Boost
@@ -278,15 +287,16 @@ local function runCoins(player: Player, profile: Profile, result: RunResult): nu
 			coins *= Economy.MULTIPLIERS[key]
 		end
 	end
-	return math.floor(coins)
+	return math.floor(coins), plain
 end
 
--- Stars of a win. Returns the gems for it, whether it was the first clear, and whether it was a friend's planet they
+-- Stars of a win. Returns the level 1 coins for it, whether it was the first clear, and whether it was a friend's planet they
 -- have not reached: that one gets no stars, but counts as finishing their own (shared/Planets.advance).
 local function clearLevel(profile: Profile, level: number, stars: number): (number, boolean, boolean)
 	local open = Planets.open(profile)
 	local guest = level > open
 	if guest then
+		profile.levels[tostring(open)] = profile.levels[tostring(open)] or 0 -- also when the rocket still needs fuel
 		return 0, false, true
 	elseif level < open then -- already open further on
 		profile.unlocked = math.max(profile.unlocked, level + 1)
@@ -294,14 +304,14 @@ local function clearLevel(profile: Profile, level: number, stars: number): (numb
 	local key = tostring(level)
 	local before = profile.levels[key] or 0
 	profile.levels[key] = math.max(before, stars)
-	local gems = 0
+	local coins = 0
 	if before == 0 then
-		gems += if Worlds.level(level).finalIsBoss then Economy.RUN.BossClearGems else Economy.RUN.ClearGems
+		coins += if Worlds.level(level).finalIsBoss then Economy.RUN.BossClearCoins else Economy.RUN.ClearCoins
 	end
 	if stars == 3 and before < 3 then
-		gems += Economy.RUN.StarGems
+		coins += Economy.RUN.StarCoins
 	end
-	return gems, before == 0, false
+	return coins, before == 0, false
 end
 
 -- counts kills in the index. Returns monsters met for the first time and how many elites there were
@@ -322,13 +332,13 @@ local function countMonsters(profile: Profile, byMonster: { [string]: number }):
 	return new, elites
 end
 
--- experience for the account level and the season pass. Returns levels gained and gems for them
+-- experience for the account level and the season pass. Returns levels gained and level 1 coins for them
 local function addXp(profile: Profile, xp: number): (number, number)
 	local account = profile.account
-	local level, left, ups, gems = Economy.addAccountXp(account.level, account.xp, xp)
+	local level, left, ups, coins = Economy.addAccountXp(account.level, account.xp, xp)
 	account.level, account.xp = level, left
 	profile.pass.xp += xp
-	return ups, gems
+	return ups, coins
 end
 
 local function countStats(profile: Profile, result: RunResult)
@@ -337,7 +347,7 @@ local function countStats(profile: Profile, result: RunResult)
 	stats.runs += if counts(result) then 1 else 0
 	stats.bosses += result.bosses
 	stats.best = math.max(stats.best, result.time)
-	if result.win then
+	if won(result) then
 		stats.wins += 1
 	end
 	local week = Economy.week(os.time())
@@ -349,23 +359,25 @@ end
 
 function Progress.finishRun(player: Player, result: RunResult): RunRewards
 	local profile = DataService.get(player)
-	local stars = if result.win then math.clamp(result.stars, 1, 3) else 0
-	local rewards: RunRewards = { coins = 0, gems = 0, accountXp = 0, levelUps = 0, stars = stars, firstClear = false, newMonsters = {} }
+	local stars = if won(result) then math.clamp(result.stars, 1, 3) else 0
+	local rewards: RunRewards = { coins = 0, accountXp = 0, levelUps = 0, stars = stars, firstClear = false, newMonsters = {} }
 	if not profile then
 		return rewards
 	end
-	rewards.coins = runCoins(player, profile, result) -- before the run is counted: the first one pays more
-	if counts(result) and rewards.coins > 0 and Progress.useBoost(player, "Coins") then
-		rewards.coins *= Extras.COIN_TIMES
-		DataService.toast(player, `COIN DOUBLER USED: {Extras.COIN_TIMES}X COINS!`, "good")
+	local coins, plain = runCoins(player, profile, result) -- before the run is counted: the first one pays more
+	rewards.coins = coins
+	if counts(result) and plain > 0 and Progress.useBoost(player, "Coins") then
+		local extra = plain * (Extras.COIN_TIMES - 1)
+		rewards.coins += extra
+		DataService.toast(player, `COIN DOUBLER USED: +{extra} COINS!`, "good")
 	end
-	rewards.accountXp = Economy.runXp(result.level, result.win, result.time, result.kills, stars)
+	rewards.accountXp = Economy.runXp(result.level, won(result), result.time, result.kills, stars)
 	countStats(profile, result)
 	local new, elites = countMonsters(profile, result.byMonster)
 	rewards.newMonsters = new
-	local carried = false
-	if result.win then
-		rewards.gems, rewards.firstClear, carried = clearLevel(profile, result.level, stars)
+	local carried, clearCoins = false, 0
+	if won(result) then
+		clearCoins, rewards.firstClear, carried = clearLevel(profile, result.level, stars)
 		profile.saves[tostring(result.level)] = nil
 	end
 	if counts(result) then
@@ -377,20 +389,20 @@ function Progress.finishRun(player: Player, result: RunResult): RunRewards
 		local title = Worlds.level(nextPlanet).title
 		DataService.toast(player, `ROCKET FUEL {Planets.fuelShare(profile)}% FOR {title}`, "info")
 	end
-	local ups, levelGems = addXp(profile, rewards.accountXp)
+	local ups, levelCoins = addXp(profile, rewards.accountXp)
 	rewards.levelUps = ups
-	rewards.gems += levelGems + result.gems
-	Progress.grant(player, { coins = rewards.coins, gems = rewards.gems }, `Run:{result.level}`)
+	rewards.coins += Economy.scaledCoins(clearCoins, result.level) + Economy.scaledCoins(levelCoins, profile.unlocked)
+	Progress.grant(player, { coins = rewards.coins }, `Run:{result.level}`)
 
 	Progress.track(player, "runs", if counts(result) then 1 else 0)
-	Progress.track(player, "wins", if result.win then 1 else 0)
+	Progress.track(player, "wins", if won(result) then 1 else 0)
 	Progress.track(player, "kills", result.kills)
 	Progress.track(player, "bosses", result.bosses)
 	Progress.track(player, "elites", elites)
 	Progress.track(player, "stars", stars)
 	Progress.track(player, "seconds", result.time)
 	Progress.step(player, "First Run")
-	if result.win then
+	if won(result) then
 		Progress.step(player, "First Win")
 	end
 	if profile.unlocked >= 4 then

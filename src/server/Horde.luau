@@ -23,6 +23,7 @@ local CELL = 6
 local STEER = 8
 local GRIP = GameConfig.Climb.Grip
 local CAMP = GameConfig.Camp
+local CROWD = GameConfig.Crowd
 
 local Horde = {}
 Horde.__index = Horde
@@ -39,6 +40,9 @@ function Horde.new(host: Host)
 		hazards = {} :: { any }, -- what a boss has set going (BossMoves)
 		climb = Climb.new(host),
 		camp = Camp.new(),
+		chasers = {} :: { [Target]: number }, -- regular monsters after each player
+		hunts = {} :: { [Target]: number }, -- how often a big one went after them
+		standing = 0, -- players monsters can go for
 	}, Horde)
 	host.heat = function(t)
 		return self.camp:heat(t)
@@ -160,6 +164,97 @@ local function nearest(self: Horde, e: Enemy): Target?
 			if d < bestD then
 				best, bestD = t, d
 			end
+		end
+	end
+	return best
+end
+
+-- how many run after whom, counted afresh every step
+local function countChasers(self: Horde)
+	table.clear(self.chasers)
+	self.standing = 0
+	for _, t in self.host.targets do
+		if t.alive then
+			self.standing += 1
+			self.chasers[t] = 0
+		end
+	end
+	for _, e in self.list do
+		local t = e.target
+		if t and self.chasers[t] and e.monster.tier == "regular" then
+			self.chasers[t] += 1
+		end
+	end
+end
+
+-- elites and bosses take turns: everybody of the crew gets their attention
+local function hunt(self: Horde, e: Enemy): Target?
+	local now, prey = self.host.clock, e.prey
+	if prey and not e.preyMet and (prey.x - e.x) ^ 2 + (prey.z - e.z) ^ 2 < CROWD.Met ^ 2 then
+		e.preyMet, e.preyUntil = true, now + CROWD.Turn -- the walk over does not count, or it would pace up and down between two far apart
+	end
+	if prey and prey.alive and now < (e.preyUntil or 0) then
+		return prey
+	end
+	local best, least, bestD = nil, math.huge, math.huge
+	for _, t in self.host.targets do
+		if t.alive and (t ~= prey or self.standing == 1) then
+			local n, d = self.hunts[t] or 0, (t.x - e.x) ^ 2 + (t.z - e.z) ^ 2
+			if n < least or n == least and d < bestD then
+				best, least, bestD = t, n, d
+			end
+		end
+	end
+	if best then
+		self.hunts[best] = (self.hunts[best] or 0) + 1
+		e.prey, e.preyUntil, e.preyMet = best, now + CROWD.Walk, false
+	end
+	return best
+end
+
+-- the closest player, but a horde shares itself out: who has a crowd behind them already seems further away
+local function choose(self: Horde, e: Enemy): Target?
+	if self.standing <= 1 then
+		return nearest(self, e)
+	elseif e.monster.tier ~= "regular" then
+		return hunt(self, e)
+	end
+	local fair = math.max(#self.list / self.standing, 1)
+	local best, bestScore = nil, math.huge
+	for _, t in self.host.targets do
+		if t.alive then
+			local d = math.sqrt((t.x - e.x) ^ 2 + (t.z - e.z) ^ 2)
+			local score = d
+			if d > CROWD.Close then
+				score *= 1 - CROWD.Pull + CROWD.Pull * math.min((self.chasers[t] or 0) / fair, CROWD.Most)
+				if t == e.target then
+					score *= CROWD.Stay
+				end
+			else
+				score *= 0.5
+			end
+			if score < bestScore then
+				best, bestScore = t, score
+			end
+		end
+	end
+	if best and best ~= e.target then -- counts at once, so a whole group does not jump over together
+		local before = e.target
+		if before and self.chasers[before] then
+			self.chasers[before] -= 1
+		end
+		self.chasers[best] = (self.chasers[best] or 0) + 1
+	end
+	return best
+end
+
+-- whom the next group is meant for: who has the least to do, out of these
+function Horde.idlest(self: Horde, targets: { Target }): Target?
+	local best, least = nil, math.huge
+	for _, t in targets do
+		local n = (self.chasers[t] or 0) + math.random() * 6 -- not always the same one
+		if n < least then
+			best, least = t, n
 		end
 	end
 	return best
@@ -482,7 +577,7 @@ local function moveEnemy(self: Horde, e: Enemy, dt: number)
 
 	e.retarget -= dt
 	if e.retarget <= 0 or not e.target or not e.target.alive then
-		e.target = nearest(self, e)
+		e.target = choose(self, e)
 		e.retarget = 0.6
 	end
 	local t = e.target
@@ -612,6 +707,7 @@ end
 
 function Horde.step(self: Horde, dt: number)
 	fillGrid(self.list)
+	countChasers(self)
 	stepHoles(self, dt)
 	BossMoves.step(self)
 	self.camp:step(self.host.targets, dt, function(t, heat)

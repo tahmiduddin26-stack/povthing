@@ -73,8 +73,6 @@ local function statusOf(gun: Weapons.Gun, profile: any): string
 		return `LEVEL {level}`
 	elseif gun.robux then
 		return "SPECIAL"
-	elseif gun.gems > 0 then
-		return `{UI.number(gun.gems)} GEMS`
 	end
 	return `{UI.number(gun.coins)} COINS`
 end
@@ -176,13 +174,11 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			if level >= Weapons.GUN_LEVELS then
 				main.set("MAX LEVEL", nil, false)
 			else
-				local cost = Weapons.gunUpgradeCost(level)
+				local cost = Weapons.gunUpgradeCost(chosen, level)
 				main.set(`UPGRADE {UI.number(cost)}`, "coin", profile.coins >= cost, "yellow")
 			end
 		elseif chosen.robux then
 			main.set(`GET IT {robuxPrices[chosen.id] or ""}`, nil, menu.onSale(robuxKey(chosen.id)), "teal")
-		elseif chosen.gems > 0 then
-			main.set(`BUY {UI.number(chosen.gems)}`, "gem", profile.gems >= chosen.gems, "yellow")
 		else
 			main.set(`BUY {UI.number(chosen.coins)}`, "coin", profile.coins >= chosen.coins, "yellow")
 		end
@@ -199,9 +195,8 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		elseif menu.onSale(robuxKey(chosen.id)) then
 			equip.set(`OR BUY {robuxPrices[chosen.id] or ""}`, nil, true, "teal")
 		else
-			local currency = if chosen.gems > 0 then "gems" else "coins"
-			local missing = (chosen :: any)[currency] - profile[currency]
-			equip.set(if missing > 0 then `NEED {UI.number(missing)} MORE {string.upper(currency)}` else "YOU CAN BUY IT!", nil, false)
+			local missing = chosen.coins - profile.coins
+			equip.set(if missing > 0 then `NEED {UI.number(missing)} MORE COINS` else "YOU CAN BUY IT!", nil, false)
 		end
 	end
 

@@ -14,6 +14,7 @@ local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
+local Verdict = require(script.Parent.Verdict)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
@@ -49,6 +50,7 @@ local show: Timeline.Handle? = nil
 local hurry = false
 local waiting = false -- the crew was called, the server has not answered yet
 local onward = false -- the big button goes on, otherwise it goes home
+local refusal: string? = nil -- why the big button is locked: the planet is too dangerous for the crew
 local mainButton: TextButton? = nil
 local hubButton: TextButton? = nil
 local finishers: { () -> () } = {}
@@ -119,18 +121,6 @@ local function stampStar(handle: Timeline.Handle, layer: Frame, slot: Frame, i: 
 	end
 end
 
--- what helps next time: under the planet's power it says so
-local function tip(data: any): string
-	local profile = State.profile
-	if profile and type(data.level) == "number" then
-		local have, need = Power.ofProfile(profile), Power.need(data.level)
-		if have < need then
-			return `POWER {have} OF {need}. TIME TO UPGRADE!`
-		end
-	end
-	return "YOUR COINS MAKE YOU STRONGER"
-end
-
 -- instead of stars after a loss
 local function buildComfort(panel: Frame, data: any)
 	local length = if State.run then State.run.length else 0
@@ -145,7 +135,7 @@ local function buildComfort(panel: Frame, data: any)
 		Parent = panel,
 	})
 	UI.label({
-		Text = tip(data),
+		Text = "YOUR COINS MAKE YOU STRONGER",
 		TextSize = 21,
 		Position = UDim2.fromOffset(34, 124),
 		Size = UDim2.fromOffset(COLUMN, 32),
@@ -222,10 +212,12 @@ end
 
 -- RIGHT: REWARDS ----------------------------------------------------------------------------------------------------
 
-local function rewardTile(panel: Frame, x: number, icon: string): (Frame, TextLabel)
+local COIN_AT = -66 -- the coin's middle, from the middle of its tile: coin and number together sit in the centre
+
+local function rewardTile(panel: Frame): (Frame, TextLabel)
 	local tile = UI.panel({
-		Position = UDim2.fromOffset(x, 56),
-		Size = UDim2.fromOffset(COLUMN / 2 - 8, 84),
+		Position = UDim2.fromOffset(RIGHT, 56),
+		Size = UDim2.fromOffset(COLUMN, 84),
 		Color = C.Raised,
 		Cut = 16,
 		Shadow = 5,
@@ -233,15 +225,15 @@ local function rewardTile(panel: Frame, x: number, icon: string): (Frame, TextLa
 		Visible = false,
 		Parent = panel,
 	})
-	UI.icon(icon, 66, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Parent = tile })
+	UI.icon("coin", 76, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, COIN_AT, 0.5, 0), Parent = tile })
 	local label = UI.label({
 		Text = "+0",
-		TextSize = 42,
+		TextSize = 56,
 		Role = "title",
 		Color = C.Yellow,
 		Align = "Left",
-		Position = UDim2.fromOffset(84, 0),
-		Size = UDim2.new(1, -92, 1, 0),
+		Position = UDim2.new(0.5, COIN_AT + 48, 0, 0),
+		Size = UDim2.new(0.5, -COIN_AT - 56, 1, 0),
 		Parent = tile,
 	})
 	return tile, label
@@ -338,30 +330,25 @@ end
 
 -- WALLET ------------------------------------------------------------------------------------------------------------
 
-type Purse = { pill: Frame, label: TextLabel, gain: number, currency: string, tile: Frame, tileLabel: TextLabel, icon: string }
+type Purse = { pill: Frame, label: TextLabel, gain: number, tile: Frame, tileLabel: TextLabel }
 
--- small pills over the window's corner. They start with what the player had before this run
-local function buildPurses(panel: Frame, rewards: any): { Purse }
-	local purses = {}
-	for i, info in { { currency = "coins", icon = "coin" }, { currency = "gems", icon = "gem" } } do
-		local gain = rewards[info.currency] or 0
-		local pill, label = UI.pill({
-			Icon = info.icon,
-			Position = UDim2.new(1, -216 + (i - 1) * 112, 0, -46),
-			Size = UDim2.fromOffset(106, 36),
-			TextSize = 24,
-			Color = C.Raised,
-			ZIndex = 7,
-			Parent = panel,
-		})
-		local tile, tileLabel = rewardTile(panel, RIGHT + (i - 1) * (COLUMN / 2 + 8), info.icon)
-		purses[i] = { pill = pill, label = label, gain = gain, currency = info.currency, tile = tile, tileLabel = tileLabel, icon = info.icon }
-	end
-	return purses
+-- a small pill over the window's corner and the big tile. The pill starts with what the player had before this run
+local function buildPurse(panel: Frame, rewards: any): Purse
+	local pill, label = UI.pill({
+		Icon = "coin",
+		Position = UDim2.new(1, -184, 0, -46),
+		Size = UDim2.fromOffset(180, 36),
+		TextSize = 26,
+		Color = C.Raised,
+		ZIndex = 7,
+		Parent = panel,
+	})
+	local tile, tileLabel = rewardTile(panel)
+	return { pill = pill, label = label, gain = rewards.coins or 0, tile = tile, tileLabel = tileLabel }
 end
 
-local function saved(purse: Purse): number
-	return if State.profile then State.profile[purse.currency] or 0 else 0
+local function saved(): number
+	return if State.profile then State.profile.coins or 0 else 0
 end
 
 local function showTile(purse: Purse)
@@ -377,8 +364,8 @@ local function flyToWallet(handle: Timeline.Handle, layer: Frame, purse: Purse, 
 	if purse.gain <= 0 then
 		return
 	end
-	local from = ScreenFx.at(layer, purse.tile) - UDim2.fromOffset(COLUMN / 4 - 46, 0) -- its icon
-	ScreenFx.fly(handle, layer, from, ScreenFx.at(layer, purse.pill), purse.icon, pieces, FLY_TIME, function(i)
+	local from = ScreenFx.at(layer, purse.tile) + UDim2.fromOffset(COIN_AT, 0) -- its coin
+	ScreenFx.fly(handle, layer, from, ScreenFx.at(layer, purse.pill), "coin", pieces, FLY_TIME, function(i)
 		UI.pop(purse.pill, 1.18)
 		if i % 2 == 1 then
 			UI.sound("Coins")
@@ -387,7 +374,7 @@ local function flyToWallet(handle: Timeline.Handle, layer: Frame, purse: Purse, 
 end
 
 local function countWallet(purse: Purse)
-	local total = saved(purse)
+	local total = saved()
 	if hurry or purse.gain <= 0 then
 		purse.label.Text = UI.number(total)
 	else
@@ -554,6 +541,12 @@ local function press(home: boolean, direct: boolean?)
 	end
 	if home or not onward then
 		close()
+	elseif refusal then
+		UI.sound("Error")
+		if mainButton then
+			UI.shake(mainButton)
+		end
+		UI.toast(refusal, "info")
 	elseif not waiting then
 		waiting = true
 		local button, asked = mainButton, screen
@@ -584,16 +577,54 @@ local function direct(): boolean
 	return Input.mode() ~= "Gamepad"
 end
 
+-- where the big button goes: the next planet after a win, this one again after a loss
+local function destination(data: any): number?
+	if data.next then
+		return data.next
+	end
+	return if data.win or type(data.level) ~= "number" then nil else data.level
+end
+
+-- the danger of that planet, over the button. `power` = the strongest of the crew, as the server counts it
+local function buildVerdict(panel: Frame, data: any)
+	refusal = nil
+	local planet = destination(data)
+	if not planet or type(data.power) ~= "number" then
+		return
+	end
+	local need = Power.need(planet)
+	local band = Power.band(data.power, need)
+	if band == "danger" and not data.locked then
+		band = "unsafe" -- a saved planet, which can always be gone on with
+	end
+	local words = Power.looks[band].title
+	if data.locked then
+		local missing = UI.number(Power.missing(data.power, planet))
+		words ..= `  -  GET {missing} MORE POWER`
+		refusal = Power.refusal(data.power, planet)
+	elseif data.power < math.huge then -- TEST POWER has no number
+		words ..= `  -  POWER {UI.number(data.power)} OF {UI.number(need)}`
+	end
+	local chip = Verdict.chip({ Position = UDim2.fromOffset(RIGHT, 404), Size = UDim2.fromOffset(COLUMN, 36), ZIndex = 7, Parent = panel }, 26)
+	chip.set(band, words)
+end
+
 local function buildButtons(panel: Frame, data: any)
 	onward = data.next ~= nil or not data.win
 	local alone = not onward
-	local word = if data.next
+	local word: string = if data.next
 		then `FLY TO {levelTitle(data.next)}`
 		elseif onward and (data.sector or 1) > 1 then `BACK TO SECTOR {data.sector}`
 		elseif onward then "TRY AGAIN"
 		else "HUB"
+	if refusal then
+		word = "LOCKED"
+	end
 	local main = UI.button({
 		Text = word,
+		Icon = if refusal then "lock" else nil,
+		Variant = if refusal then "gray" else "yellow",
+		Sound = if refusal then false else nil,
 		AnchorPoint = CENTER,
 		Position = UDim2.new(0.5, if alone then 0 else 30, 1, 2),
 		Size = UDim2.fromOffset(if alone then 330 else 440, 84),
@@ -644,7 +675,7 @@ local function countDown(frame: Frame, panel: Frame, data: any)
 		if screen ~= frame then
 			return
 		end
-		label.Text = `{if data.next then "TAKING OFF" else "BACK TO HUB"} IN {left}`
+		label.Text = `{if data.next and not data.locked then "TAKING OFF" else "BACK TO HUB"} IN {left}`
 		task.wait(1)
 	end
 end
@@ -709,8 +740,9 @@ local function open(data: any)
 		Align = "Left",
 		Parent = panel,
 	})
-	local purses = buildPurses(panel, rewards)
+	local purse = buildPurse(panel, rewards)
 	local planet = if rewards.unlocked then buildPlanet(panel, rewards.unlocked) else nil
+	buildVerdict(panel, data)
 	buildButtons(panel, data)
 	task.spawn(countDown, frame, panel, data)
 
@@ -733,9 +765,7 @@ local function open(data: any)
 	end
 	beat(when.window, true, function(handle)
 		panel.Position = HOME
-		for _, purse in purses do -- the save is here by now
-			purse.label.Text = UI.number(math.max(saved(purse) - purse.gain, 0))
-		end
+		purse.label.Text = UI.number(math.max(saved() - purse.gain, 0)) -- the save is here by now
 		if win then
 			UI.rays(frame, C.Yellow, 1300, { ImageTransparency = 0.55 })
 		end
@@ -760,18 +790,15 @@ local function open(data: any)
 			end)
 		end
 	end
-	for i, purse in purses do
-		local late = (i - 1) * 0.1
-		beat(when.coins + late, true, function()
-			showTile(purse)
-		end)
-		beat(when.fly + late, false, function(handle)
-			flyToWallet(handle, layer, purse, if win then 9 else 4)
-		end)
-		beat(when.wallet + late, true, function()
-			countWallet(purse)
-		end)
-	end
+	beat(when.coins, true, function()
+		showTile(purse)
+	end)
+	beat(when.fly, false, function(handle)
+		flyToWallet(handle, layer, purse, if win then 9 else 4)
+	end)
+	beat(when.wallet, true, function()
+		countWallet(purse)
+	end)
 	beat(when.account, true, function()
 		showAccount(panel, RIGHT, rewards)
 	end)

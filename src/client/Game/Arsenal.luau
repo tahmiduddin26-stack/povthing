@@ -66,9 +66,10 @@ type Shot = {
 	size: number,
 	main: boolean, -- a real shot of the gun: its first hit sets off the gun cards
 	bounces: number, -- how often it still jumps on
+	boss: Entry?, -- meant for this one: the last hit is kept for it, small ones in the way do not use it up
 }
 -- what gun cards change about a shot
-type Extra = { size: number?, main: boolean?, bounces: number?, touched: { [Entry]: boolean }? }
+type Extra = { size: number?, main: boolean?, bounces: number?, touched: { [Entry]: boolean }?, boss: Entry? }
 type Thing = { owner: Owner, step: (t: Thing, dt: number) -> boolean, part: BasePart | Model | nil, model: string?, data: any, look: AbilityFx.Look? }
 
 local Arsenal = {}
@@ -255,6 +256,7 @@ local function shoot(
 		size = size,
 		main = extra ~= nil and extra.main == true,
 		bounces = if extra then extra.bounces or 0 else 0,
+		boss = if extra then extra.boss else nil,
 	})
 end
 
@@ -293,6 +295,13 @@ local function gunHit(o: Owner, at: Vector3, way: Vector3, e: Entry?)
 	end
 end
 
+-- whether a shot flying this way (flat) will meet the monster
+local function meets(e: Entry, x: number, z: number, dx: number, dz: number): boolean
+	local rx, rz = e.x - x, e.z - z
+	local long = math.sqrt(dx * dx + dz * dz)
+	return long > 0.01 and rx * dx + rz * dz > 0 and math.abs(rx * dz - rz * dx) / long < e.radius
+end
+
 local shotParts: { BasePart } = {}
 local shotFrames: { CFrame } = {}
 
@@ -313,6 +322,10 @@ local function stepShots(dt: number)
 		local part = move / steps
 		local done = false
 		local touched, wide = s.touched, 0.9 * s.size
+		local boss = s.boss
+		if boss and (boss.deadAt or touched[boss] or not meets(boss, s.x, s.z, s.dx, s.dz)) then
+			s.boss, boss = nil, nil
+		end
 		for _ = 1, steps do
 			s.x += s.dx * part
 			s.y += s.dy * part
@@ -322,7 +335,7 @@ local function stepShots(dt: number)
 			for _, e in MonsterView.list do -- the busiest loop of a fight: the distance first, it rules out nearly everybody
 				local dx, dz = e.x - x, e.z - z
 				local reach = e.radius + wide
-				if dx * dx + dz * dz < reach * reach and not e.deadAt and not touched[e] then
+				if dx * dx + dz * dz < reach * reach and not e.deadAt and not touched[e] and (not boss or e == boss or s.pierce > 0) then
 					if y > e.y - 1.5 and y < e.y + e.height + 1.5 then
 						local at, way = world(s.x, s.y, s.z), Vector3.new(s.dx, s.dy, s.dz)
 						if s.blast > 0 then
@@ -409,6 +422,17 @@ local function fireExtra(o: Owner, gun: Weapons.Gun, from: Vector3, target: Entr
 	end
 end
 
+-- the closest monster, but a boss in range comes first unless something is right beside the hero
+local function pickTarget(o: Owner, range: number): Entry?
+	local near = MonsterView.nearest(o.x, o.y, o.z, range)
+	local boss = if near and not near.arrives then MonsterView.boss(o.x, o.z, range) else nil
+	if not near or not boss then
+		return near
+	end
+	local gap = math.sqrt((near.x - o.x) ^ 2 + (near.z - o.z) ^ 2) - near.radius
+	return if gap < GameConfig.Aim.Beside and math.abs(near.y - o.y) < GameConfig.Aim.Beside then near else boss
+end
+
 local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 	local from = Outfit.muzzle(o.player) or world(o.x, o.y + 2.5, o.z) + o.aim * 2
 	local to = chest(target)
@@ -440,8 +464,13 @@ local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 		GunFx.beam(from, from + dir * reach, color, 1.3 * (1 + power * 0.08) * o.stats.shotSize, o.own)
 		gunHit(o, to, o.aim, target)
 		local left = gun.pierce + 1
+		if target.arrives then -- the boss first, then whoever stands in the beam
+			hit(o, gun.source, target)
+			GunFx.impact(gun.id, to, dir, color, o.own)
+			left -= 1
+		end
 		for _, e in MonsterView.list do
-			if left > 0 and not e.deadAt then
+			if left > 0 and not e.deadAt and not (e == target and target.arrives) then
 				local rel = chest(e) - from
 				local along = rel:Dot(dir)
 				if along > 0 and along < reach and (rel - dir * along).Magnitude < e.radius + gun.radius then
@@ -462,6 +491,7 @@ local function fireGun(o: Owner, gun: Weapons.Gun, target: Entry)
 			shoot(o, gun.id, gun.source, from, from + dir, gun.speed, range, gun.pierce, gun.radius * o.stats.area, gun.color, {
 				size = o.stats.shotSize,
 				main = true,
+				boss = if target.arrives then target else nil,
 			})
 		end
 	end
@@ -930,7 +960,7 @@ function Arsenal.step(now: number, dt: number)
 		local p = root.Position - origin
 		o.x, o.y, o.z = p.X, math.max(p.Y - 3, 0), p.Z
 		local gun = o.stats.gun
-		local target = MonsterView.nearest(o.x, o.y, o.z, gun.range)
+		local target = pickTarget(o, gun.range)
 		o.target = target
 		if target then
 			local flat = Vector3.new(target.x - o.x, 0, target.z - o.z)

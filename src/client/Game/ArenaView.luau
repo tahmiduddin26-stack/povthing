@@ -8,6 +8,7 @@ local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
 local Anchors = require(script.Parent.Anchors)
 local ArenaGear = require(script.Parent.ArenaGear)
+local GroundColors = require(Shared.GroundColors)
 local GroundTones = require(script.Parent.GroundTones)
 local Slices = require(script.Parent.Slices)
 local Models = require(Shared.Models)
@@ -53,9 +54,17 @@ local function collider(size: Vector3, cf: CFrame, parent: Instance): Part
 	return p
 end
 
--- puts all pieces of a model at a place and hands them back
-local function put(name: string, cf: CFrame, parent: Instance, list: { BasePart }?, turnPiece: { [string]: CFrame }?, scale: Vector3?)
+-- puts all pieces of a model at a place and hands them back. `tint` colours its texture, only together with `scale`
+local function put(name: string, cf: CFrame, parent: Instance, list: { BasePart }?, turnPiece: { [string]: CFrame }?, scale: Vector3?, tint: Color3?)
 	for piece, data in Rigs.models[name].pieces do
+		if scale and tint then
+			local part = ArenaGear.piece(name, piece, cf, scale, tint, parent)
+			part.Name = piece
+			if list then
+				table.insert(list, part)
+			end
+			continue
+		end
 		local part = Models.piece(name, piece)
 		if scale then
 			part.Size *= scale
@@ -132,17 +141,17 @@ end
 -- half width the kit's caps are made for
 local MADE = { Pillar = 5.8, Tower = 6.4, Crumble = 4 } :: { [string]: number }
 
-local function buildColumn(kit: string, base: CFrame, p: Arena.Platform, parent: Folder, parts: { BasePart })
+local function buildColumn(kit: string, base: CFrame, p: Arena.Platform, tint: Color3?, parent: Folder, parts: { BasePart })
 	local cap = if p.kind == "Tower" then `{kit}Tower` elseif p.kind == "Crumble" then `{kit}Crumble` else `{kit}Cap`
 	local depth = if p.kind == "Tower" then 6 elseif p.kind == "Crumble" then 2 else 3
 	local kx, kz = p.half / MADE[p.kind], p.halfZ / MADE[p.kind]
 	local quarter = p.id % 4
 	local scale = if quarter % 2 == 0 then Vector3.new(kx, 1, kz) else Vector3.new(kz, 1, kx)
-	put(cap, base * CFrame.new(0, p.top - depth, 0) * CFrame.Angles(0, math.pi / 2 * quarter, 0), parent, parts, nil, scale)
+	put(cap, base * CFrame.new(0, p.top - depth, 0) * CFrame.Angles(0, math.pi / 2 * quarter, 0), parent, parts, nil, scale, tint)
 	local thin = if p.kind == "Crumble" then 0.62 else 1
 	local y = p.top - depth - 8
 	while y > -8 do
-		put(`{kit}Column`, base * CFrame.new(0, y, 0), parent, parts, nil, Vector3.new(kx * thin, 1, kz * thin))
+		put(`{kit}Column`, base * CFrame.new(0, y, 0), parent, parts, nil, Vector3.new(kx * thin, 1, kz * thin), tint)
 		y -= 8
 	end
 end
@@ -177,10 +186,19 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 	elseif p.kind == "Mover" then
 		local long, wide = if p.alongX then p.half else p.halfZ, if p.alongX then p.halfZ else p.half
 		local turn = if p.alongX then CFrame.identity else CFrame.Angles(0, math.pi / 2, 0)
-		put(`{W}Mover`, base * CFrame.new(0, p.top - 2, 0) * turn, parent, parts, nil, Vector3.new(long / 5.8, 1, wide / 3.8))
+		put(
+			`{W}Mover`,
+			base * CFrame.new(0, p.top - 2, 0) * turn,
+			parent,
+			parts,
+			nil,
+			Vector3.new(long / 5.8, 1, wide / 3.8),
+			GroundColors.tint(colors.deck, p.id)
+		)
 		thickness = 2
 	else
-		buildColumn(W, base, p, parent, parts)
+		local tint = if p.kind == "Crumble" then nil else GroundColors.tint(colors.deck, p.id) -- crumbling ones must stay easy to tell
+		buildColumn(W, base, p, tint, parent, parts)
 	end
 
 	local top = if p.kind == "Cannon" then 5 else p.top

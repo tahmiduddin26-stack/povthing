@@ -136,7 +136,6 @@ UI.Themes = {
 	Play = theme("FFD23F 5DB8FF FFFCF2 FFE795 CDE9FF D3D0D4 463000 765300 C24E00 A34100", "star"),
 	-- boxes of the hub, they have no window
 	Coins = theme("FFD23F FFEB9A FFE27A FFE27A FFE27A E2D3A4 463000 765300 C24E00 8A3700", "star"),
-	Gems = theme("FF9FDC FFD0EE FFC4EA FFC4EA FFC4EA DDBFD0 4A0A3C 86256E C2188F 8E0F68", "star"),
 	Level = theme("FF9F2E FFD23F FFE3B8 FFE3B8 FFD28A E3CDA6 4A2100 7A4210 D13C0C A02A00", "star"),
 	Pad = theme("FF86B4 FFC2D8 FFE3EE FFE3EE FFC9DD DDBFCB 4A0A2C 8A2A58 D81E68 B3124F", "heart"),
 } :: { [string]: Theme }
@@ -480,7 +479,8 @@ local function stepBlur(dt: number)
 	end
 	local effect = blur :: BlurEffect
 	if effect.Size ~= goal then
-		local step = math.max(goal, effect.Size) / BLUR_TIME * dt
+		-- never less than BLUR_SIZE: a step measured by what is left halves and halves and leaves the blur on for good
+		local step = math.max(goal, BLUR_SIZE) / BLUR_TIME * dt
 		effect.Size = if effect.Size < goal then math.min(effect.Size + step, goal) else math.max(effect.Size - step, goal)
 		effect.Enabled = effect.Size > 0
 	end

@@ -138,7 +138,6 @@ local function buildAdmin(menu: any, area: Frame)
 	local sure = 0
 	local commands = {
 		{ text = "+ COINS", command = "Coins", arg = "amount", usual = 10000 },
-		{ text = "+ GEMS", command = "Gems", arg = "amount", usual = 1000 },
 		{ text = "SET PLANET", command = "SetLevel", arg = "level", usual = Worlds.COUNT },
 		{ text = "UNLOCK ALL", command = "UnlockAll" },
 		{ text = "STARTER SHOW", command = "PackShow" }, -- plays the show of the starter pack again, gives nothing

@@ -374,8 +374,8 @@ Sounds.powerFar = 0.4 -- how loud a power-up is that somebody else took
 
 -- client/Music plays them. Files and ids: assets/music
 Sounds.music = {
-	volume = 0.32, -- in the hub
-	fightVolume = 0.28, -- the fight tracks are dense, so they sit a little lower under the effects
+	volume = 0.2, -- in the hub
+	fightVolume = 0.17, -- the fight tracks are dense, so they sit a little lower under the effects
 	hub = { "rbxassetid://79222705141789", "rbxassetid://138726365241906" },
 	battle = {
 		"rbxassetid://109340218059820", -- breakbeat

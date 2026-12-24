@@ -1,6 +1,7 @@
 --!strict
 -- Depth for the ground: every planet keeps its own colour, but in several tones of it. Three see-through shapes lie over the tiles:
 -- wide patches of a deeper shade, wandering ways of a sunlit one, and patches that lean towards the planet's second colour.
+-- The middle of each has a further shade of its own, so there are six tones besides the floor's.
 -- They are turned and mixed differently in every sector. Made by assets/blender/ground.py.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,7 +30,17 @@ local MIX = {
 
 local shown: { [BasePart]: number } = {}
 
-local function lay(model: string, color: Color3, strength: number, turn: number, shift: Vector3, layer: number, origin: CFrame, parent: Instance)
+local function lay(
+	model: string,
+	color: Color3,
+	middle: Color3,
+	strength: number,
+	turn: number,
+	shift: Vector3,
+	layer: number,
+	origin: CFrame,
+	parent: Instance
+)
 	local rig = Rigs.models[model]
 	if not rig then
 		return
@@ -39,7 +50,7 @@ local function lay(model: string, color: Color3, strength: number, turn: number,
 		local part = Models.piece(model, piece)
 		part.Name = "Tone"
 		part.CastShadow = false
-		part.Color = color
+		part.Color = if piece == "Extra" then middle else color
 		part.Transparency = 1 - strength
 		part.CFrame = at * CFrame.new(data.center)
 		part.Parent = parent
@@ -57,11 +68,11 @@ function GroundTones.build(worldIndex: number, area: number, origin: CFrame, par
 	end
 	local group = Instance.new("Folder")
 	group.Name = "Tones"
-	lay("GroundShade", tones.deep, mix[1], random:NextInteger(0, 3), shift(), 1, origin, group)
+	lay("GroundShade", tones.deep, tones.deeper, mix[1], random:NextInteger(0, 3), shift(), 1, origin, group)
 	if Vfx.quality() > 1 then -- every see-through layer costs a weak phone a whole screen of drawing
-		lay("GroundSecond", tones.second, mix[3], random:NextInteger(0, 3), shift(), 0, origin, group)
+		lay("GroundSecond", tones.second, tones.third, mix[3], random:NextInteger(0, 3), shift(), 0, origin, group)
 	end
-	lay("GroundWays", tones.light, mix[2], random:NextInteger(0, 3), shift(), 2, origin, group)
+	lay("GroundWays", tones.light, tones.lighter, mix[2], random:NextInteger(0, 3), shift(), 2, origin, group)
 	group.Parent = parent
 end
 

@@ -1,5 +1,5 @@
 --!strict
--- The GADGETS part of the WEAPONS page: what the GADGET button throws. They come free with their planet, or earlier for gems.
+-- The GADGETS part of the WEAPONS page: what the GADGET button throws. They come free with their planet, or earlier for coins.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -61,7 +61,7 @@ function Gadgets.build(menu: any, area: Frame): any
 		end
 		sure = os.clock() + CONFIRM
 		local mine, id = sure, chosen.id
-		main.set("TAP AGAIN TO BUY", "gem", true, "orange")
+		main.set("TAP AGAIN TO BUY", "coin", true, "orange")
 		task.delay(CONFIRM, function()
 			if sure == mine and chosen.id == id and main.button.Parent then
 				sure = 0
@@ -93,13 +93,13 @@ function Gadgets.build(menu: any, area: Frame): any
 		elseif owned then
 			main.set("EQUIP", nil, true, "teal")
 		else
-			main.set(`BUY NOW {UI.number(chosen.gems)}`, "gem", profile.gems >= chosen.gems, "yellow")
+			main.set(`BUY NOW {UI.number(chosen.coins)}`, "coin", profile.coins >= chosen.coins, "yellow")
 		end
-		local missing = chosen.gems - profile.gems
+		local missing = chosen.coins - profile.coins
 		if profile.unlocked < Skills.GADGET_PLANET then
 			how.Text = `THE BUTTON COMES WITH PLANET {Skills.GADGET_PLANET}`
 		elseif not owned and missing > 0 then
-			how.Text = `NEED {UI.number(missing)} MORE GEMS`
+			how.Text = `NEED {UI.number(missing)} MORE COINS`
 		else
 			how.Text = "THROWS ITSELF AT THE BIGGEST CROWD"
 		end

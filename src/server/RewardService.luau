@@ -41,7 +41,7 @@ local function newQuests(profile: Profile): { DataService.QuestState }
 		-- never two quests that count the same thing
 		if not events[quest.event] then
 			events[quest.event] = true
-			local reward = Economy.scaled({ coins = quest.coins, gems = quest.gems }, profile.unlocked)
+			local reward = Economy.scaled({ coins = quest.coins }, profile.unlocked)
 			table.insert(list, { id = quest.id, text = quest.text, goal = quest.goal, have = 0, reward = reward, claimed = false })
 		end
 	end
@@ -54,15 +54,15 @@ local function payQuest(player: Player, profile: Profile, quest: DataService.Que
 	return Progress.grant(player, quest.reward, `Quest:{quest.id}`)
 end
 
-local function vipGems(player: Player, profile: Profile, today: number)
+local function vipCoins(player: Player, profile: Profile, today: number)
 	if profile.vipDay < today and MonetizationService.has(player, "VIP") then
 		profile.vipDay = today
-		Progress.grant(player, { gems = Economy.VIP_DAILY_GEMS }, "Vip")
-		DataService.toast(player, `VIP: +{Economy.VIP_DAILY_GEMS} GEMS`, "good")
+		local got = Progress.grant(player, Economy.scaled({ coins = Economy.VIP_DAILY_COINS }, profile.unlocked), "Vip")
+		DataService.toast(player, `VIP: {Progress.describe(got)}`, "good")
 	end
 end
 
--- brings gifts, quests, pass and VIP gems up to today. Cheap when nothing changed
+-- brings gifts, quests, pass and VIP coins up to today. Cheap when nothing changed
 function RewardService.refresh(player: Player)
 	local profile = DataService.get(player)
 	if not profile then
@@ -90,7 +90,7 @@ function RewardService.refresh(player: Player)
 		pass.premium = table.create(Economy.PASS_TIERS, false)
 		DataService.changed(player)
 	end
-	vipGems(player, profile, today)
+	vipCoins(player, profile, today)
 end
 
 -- counts playtime and tells the client when a gift is ready
@@ -198,7 +198,7 @@ local function claimAllPass(player: Player): (boolean, string, Economy.Reward?)
 	local profile = DataService.get(player) :: Profile
 	local pass = profile.pass
 	local words: { string } = {}
-	local sum = { coins = 0, gems = 0 }
+	local sum = { coins = 0 }
 	for i = 1, Economy.passTier(pass.xp) do
 		for _, premium in { false, true } do
 			if (if premium then pass.premium else pass.free)[i] or premium and not pass.owned then
@@ -206,7 +206,6 @@ local function claimAllPass(player: Player): (boolean, string, Economy.Reward?)
 			end
 			local _, _, got = payPass(player, profile, i, premium)
 			sum.coins += got.coins or 0
-			sum.gems += got.gems or 0
 			if got.gun or got.hero then
 				table.insert(words, Progress.describe({ gun = got.gun, hero = got.hero }))
 			end
@@ -237,7 +236,7 @@ local function claimIndex(player: Player, data: any): (boolean, string, Economy.
 		return false, `DEFEAT {goal.kills - kills} MORE`
 	end
 	profile.indexClaimed[monster.model] = tier
-	return pay(player, profile, { gems = goal.gems }, `Index:{tier}`)
+	return pay(player, profile, { coins = goal.coins }, `Index:{tier}`)
 end
 
 local function redeemCode(player: Player, data: any): (boolean, string, Economy.Reward?)

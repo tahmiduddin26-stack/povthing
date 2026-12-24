@@ -1,5 +1,5 @@
 --!strict
--- The big show for a bought pack: a crate falls from the sky, something inside wants out, it bursts, the gun rises, coins and gems
+-- The big show for a bought pack: a crate falls from the sky, something inside wants out, it bursts, the gun rises, coins
 -- fly into the wallet, and your own hero ends up holding the prize. Beat sheet in VFX.md.
 -- It plays on a small round stage high above the hub, built on this client only. The camera tips up into the sky, and there the place
 -- changes unseen. So no shop, sign or player can stand in the way, and nobody else notices: they see you stand still for a moment.
@@ -45,9 +45,8 @@ export type Spec = {
 	title: string, -- on the crate's ribbon
 	model: string, -- what rises out of the crate, a model with one piece
 	name: string, -- the ribbon under it
-	gun: string?, -- the same model, when it is a gun the hero can hold and equip. Without it the thing flies into the gem counter
-	coins: number, -- what the pack added. The counters run from the profile's amount minus this
-	gems: number,
+	gun: string?, -- the same model, when it is a gun the hero can hold and equip. Without it the thing flies into the coin counter
+	coins: number, -- what the pack added. The counter runs from the profile's amount minus this
 	short: boolean?,
 }
 
@@ -56,8 +55,7 @@ type Shard = { part: BasePart, home: CFrame, speed: Vector3, spin: Vector3 }
 type Loot = {
 	part: BasePart,
 	size: Vector3,
-	coin: boolean,
-	order: number, -- 1 = the first of its kind to leave
+	order: number, -- 1 = the first to leave
 	at: Vector3,
 	speed: Vector3,
 	turn: CFrame,
@@ -97,7 +95,6 @@ type Show = {
 	rays: Part,
 	sun: Decal,
 	coins: Counter?,
-	gems: Counter?,
 	crateRibbon: Frame,
 	nameRibbon: Frame,
 	hint: TextLabel,
@@ -123,8 +120,8 @@ local GATHER, HOLD, HIT = 2.45, 2.95, 3.2
 local ECHO = 0.07
 local RISE, TOP, COLOUR = 3.35, 3.95, 4.15
 local AIM, VOLLEY = 4.28, 4.5
-local FLOW, GEM_FLOW, FLIGHT = 5, 5.6, 0.5 -- coins set off, gems set off, seconds in the air
-local FLOW_SPAN = { coins = 0.75, gems = 0.5 }
+local FLOW, FLIGHT = 5, 0.5 -- coins set off, seconds in the air
+local FLOW_SPAN = 0.75
 local REACH, HANDOVER, CATCH = 5.95, 6.1, 6.45
 local CARD = 6.9 -- the end card, a skip lands here
 local SHORT_FROM = 2
@@ -162,7 +159,7 @@ local LADDER = {
 
 local T = GameConfig.Assets
 local CENTER = Vector2.new(0.5, 0.5)
-local COINS, GEMS, STARS = { 10, 16, 24 }, { 5, 8, 12 }, { 4, 6, 9 } -- by quality
+local COINS, STARS = { 10, 16, 24 }, { 4, 6, 9 } -- by quality
 local ROCKETS = { 3, 4, 5 }
 -- where the shots burst, and in what colour
 local SKY = {
@@ -565,34 +562,26 @@ local function buildCrate(show: Show)
 end
 
 local function buildLoot(show: Show)
-	local quality = Vfx.quality()
-	local function add(coin: boolean, count: number)
-		for i = 1, count do
-			local actor = if coin then meshOr(show, "LootCoin", 1.5, GOLD) else meshOr(show, if i % 3 == 0 then "LootGemLarge" else "LootGemMedium", 1.5, CYAN)
-			local angle = rng:NextNumber(0, math.pi * 2)
-			local wide = rng:NextNumber(4, 15)
-			local starts = if coin then FLOW else GEM_FLOW
-			local span = if coin then FLOW_SPAN.coins else FLOW_SPAN.gems
-			table.insert(show.loot, {
-				part = actor.part,
-				size = actor.size,
-				coin = coin,
-				order = i,
-				at = V(0, 3.5, 0),
-				speed = V(math.cos(angle) * wide, rng:NextNumber(30, 52), math.sin(angle) * wide * 0.8 + 2),
-				turn = A(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 6), rng:NextNumber(-0.4, 0.4)),
-				from = HIT + 0.45 * (i - 1) / count,
-				leaves = starts + span * (i - 1) / math.max(count - 1, 1),
-				bend = V(rng:NextNumber(-9, 9), rng:NextNumber(6, 14), rng:NextNumber(4, 12)),
-				gone = false,
-			})
-		end
+	if show.spec.coins <= 0 then
+		return
 	end
-	if show.spec.coins > 0 then
-		add(true, COINS[quality])
-	end
-	if show.spec.gems > 0 then
-		add(false, GEMS[quality])
+	local count = COINS[Vfx.quality()]
+	for i = 1, count do
+		local actor = meshOr(show, "LootCoin", 1.5, GOLD)
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local wide = rng:NextNumber(4, 15)
+		table.insert(show.loot, {
+			part = actor.part,
+			size = actor.size,
+			order = i,
+			at = V(0, 3.5, 0),
+			speed = V(math.cos(angle) * wide, rng:NextNumber(30, 52), math.sin(angle) * wide * 0.8 + 2),
+			turn = A(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 6), rng:NextNumber(-0.4, 0.4)),
+			from = HIT + 0.45 * (i - 1) / count,
+			leaves = FLOW + FLOW_SPAN * (i - 1) / math.max(count - 1, 1),
+			bend = V(rng:NextNumber(-9, 9), rng:NextNumber(6, 14), rng:NextNumber(4, 12)),
+			gone = false,
+		})
 	end
 end
 
@@ -634,10 +623,10 @@ end
 
 -- THE SCREEN -----------------------------------------------------------------------------------------------------------
 
-local function buildCounter(icon: string, side: number, after: number, gain: number, count: number): Counter
-	local place = { AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0), Position = UDim2.new(0.5, side * 12, 0, 14) }
+local function buildCounter(after: number, gain: number, count: number): Counter
+	local place = { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14) }
 	local pill, label = UI.pill({
-		Icon = icon,
+		Icon = "coin",
 		Color = RUST,
 		Text = UI.number(after - gain),
 		TextSize = 38,
@@ -839,7 +828,7 @@ local function arrive(counter: Counter, item: Loot)
 	local share = item.order / counter.count
 	countTo(counter, share)
 	UI.pop(counter.label, 1.12)
-	say(if item.coin then "Coin" else "Gem", 1 + share * 0.6)
+	say("Coin", 1 + share * 0.6)
 end
 
 local function stepLoot(show: Show, t: number, dt: number)
@@ -847,7 +836,7 @@ local function stepLoot(show: Show, t: number, dt: number)
 		if item.gone or t < item.from then
 			continue
 		end
-		local counter = if item.coin then show.coins else show.gems
+		local counter = show.coins
 		if t < item.leaves or not counter then
 			item.speed -= V(0, GRAVITY * dt, 0)
 			item.at += item.speed * dt
@@ -930,12 +919,12 @@ local function stepPrize(show: Show, t: number, hand: CFrame?)
 	if k > 0 then
 		local hero = show.hero
 		local goal, small = hand, if hero and hero.gun then hero.figure.parts[hero.gun].Size else size
-		if not goal then -- no hand to hold it: into the gem counter
-			if k >= 1 or not show.gems then
+		if not goal then -- no hand to hold it: into the coin counter
+			if k >= 1 or not show.coins then
 				move(prize.part, PARKED)
 				return
 			end
-			goal, small = C(under(show.gems)), prize.size * 0.05
+			goal, small = C(under(show.coins)), prize.size * 0.05
 		end
 		frame = frame:Lerp(goal :: CFrame, k) + V(0, math.sin(math.pi * k) * 2.5, 0)
 		size = size:Lerp(small, k)
@@ -1114,11 +1103,10 @@ local function onCard(show: Show)
 	show.body.part.CFrame = PARKED
 	show.seam.CFrame = PARKED
 	show.shade.Enabled = false
-	for _, counter in { show.coins or false, show.gems or false } do
-		if counter then
-			countTo(counter, 1)
-			counter.gain.Visible = true
-		end
+	local counter = show.coins
+	if counter then
+		countTo(counter, 1)
+		counter.gain.Visible = true
 	end
 	show.crateRibbon.Visible = false
 	if not show.nameRibbon.Visible then
@@ -1254,10 +1242,9 @@ function leave(show: Show)
 		for _, button in show.buttons do
 			button.Visible = false
 		end
-		for _, counter in { show.coins or false, show.gems or false } do
-			if counter then
-				counter.pill.Visible, counter.gain.Visible = false, false
-			end
+		local counter = show.coins
+		if counter then
+			counter.pill.Visible, counter.gain.Visible = false, false
 		end
 		say("Swing")
 	end
@@ -1367,10 +1354,7 @@ local function build(spec: Spec, done: () -> ()): Show
 	local profile = State.profile
 	local quality = Vfx.quality()
 	if spec.coins > 0 then
-		show.coins = buildCounter("coin", if spec.gems > 0 then -1 else 1, profile.coins, spec.coins, COINS[quality])
-	end
-	if spec.gems > 0 then
-		show.gems = buildCounter("gem", if spec.coins > 0 then 1 else -1, profile.gems, spec.gems, GEMS[quality])
+		show.coins = buildCounter(profile.coins, spec.coins, COINS[quality])
 	end
 	show.crateRibbon = buildRibbon(spec.title, ORANGE)
 	show.nameRibbon = buildRibbon(spec.name, ORANGE)
@@ -1433,7 +1417,7 @@ local function preload()
 	Models.waitReady()
 	local store = ReplicatedStorage:FindFirstChild("Models") :: Instance
 	local list: { Instance } = {}
-	for _, name in { "LootSkyCrate", "PackCrate", "LootCoin", "LootGemMedium", "LootGemLarge", "LootGemBoss", "LootStar", "GunScatter" } do
+	for _, name in { "LootSkyCrate", "PackCrate", "LootCoin", "LootCoinPile", "LootStar", "GunScatter" } do
 		local rig = Rigs.models[name]
 		for piece in if rig then rig.pieces else {} do
 			local found = store:FindFirstChild(`{name}__{piece}`)

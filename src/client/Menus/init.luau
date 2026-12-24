@@ -5,7 +5,7 @@
 --
 -- FOR EVERYONE   Menus.init()
 --                Menus.open(name, section?)       Play Weapons Heroes Perks Store Rewards Quests Pass Index Settings
---                                                 Store sections: deals passes gems coins boost
+--                                                 Store sections: deals passes coins boost
 --                Menus.close()   Menus.isOpen() -> boolean
 --                Menus.ready(name) -> number      how many things wait to be claimed on Rewards, Quests, Pass or Index
 --                Menus.now() -> server time       Menus.played() -> seconds played today, Menus.today() -> day number
@@ -14,7 +14,7 @@
 -- FOR PAGES      act{ button, label, name, data, sound, quiet, done(message, reward) }   asks the server once, answers with sound and toast
 --                run(button, label, work)         the same guard for longer work    invoke(name, data) -> (ok, message, reward)
 --                buy(button, label, key)          Robux    price(key, fn(text))    onSale(key) -> boolean
---                act{ pay = gui } instead of a reveal: coins and gems fly from there into the wallet (payout)
+--                act{ pay = gui } instead of a reveal: coins fly from there into the wallet (payout)
 --                model(props) -> (view, set(name?, dark?))    a 3D picture, meshes arrive one per frame, dark = silhouette
 --                priceButton(props) -> { button, label, set(words, icon?, on, variant?) }
 --                pips(parent, count, props) -> set(n)         rewardRow(parent, reward, size, props) -> Frame
@@ -63,7 +63,7 @@ local WIDTH, HEIGHT = 1100, 500
 local ROOM = Vector2.new(1150, 546) -- with the ribbon, the close button and the shadow
 local BAND = 60 -- height of the coloured header
 local MOTIFS = 7 -- pictures in it
-local TABS_LEFT, TABS_WIDTH = 284, 498
+local TABS_LEFT, TABS_WIDTH = 294, 498
 local HOME = UDim2.new(0.5, 0, 0.5, 8)
 local AWAY = UDim2.fromOffset(0, 4000) -- hidden things wait down there: unlike Visible this keeps their sizes right
 local FIRST_OPEN = { grow = 0.1, window = 0.12, split = 0.16, cards = 0.08 } -- once per session
@@ -91,7 +91,8 @@ local dressed = "" -- the menu whose colours the window wears
 local shoulderKeys: { Frame } = {}
 local shoulders: InputContext
 local tabButtons: { [string]: TextButton } = {}
-local wallet: { [string]: { label: TextLabel, shown: number } } = {}
+local walletLabel: TextLabel
+local walletShown = -1
 
 local page: Page? = nil
 local openedByWalking = false
@@ -233,7 +234,7 @@ export type Act = {
 	quiet: boolean?,
 	quick: boolean?, -- nothing in the save changes, so there is no need to wait for it
 	done: ((any, any?) -> ())?,
-	pay: GuiObject?, -- coins and gems of the answer fly from here into the wallet
+	pay: GuiObject?, -- coins of the answer fly from here into the wallet
 }
 
 local function releaseWallet()
@@ -243,40 +244,35 @@ local function releaseWallet()
 	end
 end
 
--- a small burst, then coins and gems fly into the wallet of the window
+-- a small burst, then coins fly into the wallet of the window
 function Menus.payout(from: GuiObject, reward: any)
 	if paying then
 		paying:cancel()
 	end
 	walletHeld = true
-	local kinds = {}
-	for _, kind in { { key = "coins", icon = "coin", count = 8, color = C.Yellow }, { key = "gems", icon = "gem", count = 6, color = C.Pink } } do
-		if (reward[kind.key] or 0) > 0 then
-			table.insert(kinds, kind)
-		end
-	end
 	paying = Timeline.play({
 		{
 			at = 0,
 			run = function(handle)
 				handle:add(releaseWallet)
+				if (reward.coins or 0) <= 0 then
+					return
+				end
 				local layer = ScreenFx.layer(handle, gui, 30)
 				local at = ScreenFx.at(layer, from)
-				for _, kind in kinds do
-					local pill = wallet[kind.key].label
-					ScreenFx.burst(handle, layer, at, { count = 14, color = kind.color, speed = 900, size = 22, life = 0.5, stars = true })
-					ScreenFx.fly(handle, layer, at, ScreenFx.at(layer, pill), kind.icon, kind.count, PAY_TIME, function(i)
-						if i == 1 then
-							releaseWallet()
-						end
-						if i % 2 == 1 then
-							UI.sound("Tick")
-						end
-						if pill.Parent then
-							UI.pop(pill.Parent :: GuiObject, 1.15)
-						end
-					end)
-				end
+				local label = walletLabel
+				ScreenFx.burst(handle, layer, at, { count = 14, color = C.Yellow, speed = 900, size = 22, life = 0.5, stars = true })
+				ScreenFx.fly(handle, layer, at, ScreenFx.at(layer, label), "coin", 8, PAY_TIME, function(i)
+					if i == 1 then
+						releaseWallet()
+					end
+					if i % 2 == 1 then
+						UI.sound("Tick")
+					end
+					if label.Parent then
+						UI.pop(label.Parent :: GuiObject, 1.15)
+					end
+				end)
 				ScreenFx.ring(handle, layer, at, C.White, 260, 0.3, 12)
 			end,
 		},
@@ -460,9 +456,6 @@ function Menus.rewardParts(reward: any): { { icon: string, text: string } }
 	end
 	if reward.coins then
 		table.insert(parts, { icon = "coin", text = UI.number(reward.coins) })
-	end
-	if reward.gems then
-		table.insert(parts, { icon = "gem", text = UI.number(reward.gems) })
 	end
 	return parts
 end
@@ -1003,36 +996,32 @@ end
 
 -- on a light card: the yellow of the coins would get lost on a yellow band
 local function buildWallet()
-	for i, currency in { "coins", "gems" } do
-		local _, label = UI.pill({
-			Theme = if currency == "coins" then "Coins" else "Gems",
-			Color = themeNow().card,
-			Icon = if currency == "coins" then "coin" else "gem",
-			Position = UDim2.fromOffset(790 + (i - 1) * 130, 7),
-			Size = UDim2.fromOffset(124, 46),
-			TextSize = 34,
-			ZIndex = 5,
-			Parent = window,
-		})
-		wallet[currency] = { label = label, shown = -1 }
-	end
+	local _, label = UI.pill({
+		Theme = "Coins",
+		Color = themeNow().card,
+		Icon = "coin",
+		Position = UDim2.fromOffset(852, 7),
+		Size = UDim2.fromOffset(192, 46),
+		TextSize = 34,
+		ZIndex = 5,
+		Parent = window,
+	})
+	walletLabel, walletShown = label, -1
 end
 
 function showWallet(profile: any)
 	if walletHeld then
 		return
 	end
-	for currency, entry in wallet do
-		local value = profile[currency]
-		if value ~= entry.shown then
-			if entry.shown < 0 or not page then
-				entry.label.Text = UI.number(value)
-			else
-				UI.countUp(entry.label, value, { from = entry.shown })
-				UI.pop(entry.label, 1.12)
-			end
-			entry.shown = value
+	local value = profile.coins
+	if value ~= walletShown then
+		if walletShown < 0 or not page then
+			walletLabel.Text = UI.number(value)
+		else
+			UI.countUp(walletLabel, value, { from = walletShown })
+			UI.pop(walletLabel, 1.12)
 		end
+		walletShown = value
 	end
 end
 

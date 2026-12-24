@@ -155,7 +155,7 @@ end
 -- the jackpot: a fountain of coins that comes up in four bursts and flies into the counters
 local FOUNTAIN = { 0.09, 0.22, 0.34, 0.45 }
 
-local function jackpot(at: Vector3, coins: number, gems: number)
+local function jackpot(at: Vector3, coins: number)
 	local set = Pieces.open(Vfx.floorUnder(at + V(0, 2, 0)) + V(0, 0.3, 0), at)
 	local beats: { any } = {
 		{
@@ -177,7 +177,7 @@ local function jackpot(at: Vector3, coins: number, gems: number)
 				Strokes.splash(set, GOLD, some(18), 3, 24, 3, 3, 0.7)
 				Vfx.emit("Rays", at + V(0, 2, 0), GOLD, 40, 1)
 				Vfx.column(at, GOLD, 4, 26, 0.6)
-				Bus.fire("Jackpot", { at = at, coins = coins, gems = gems })
+				Bus.fire("Jackpot", { at = at, coins = coins })
 			end,
 		},
 		{
@@ -204,8 +204,8 @@ local function goldenGone(data: any)
 	local b = beacon
 	local at = if b and b.seen then b.at else data.at
 	hideBeacon()
-	if (data.coins or 0) > 0 or (data.gems or 0) > 0 then
-		jackpot(at, data.coins or 0, data.gems or 0)
+	if (data.coins or 0) > 0 then
+		jackpot(at, data.coins)
 	else -- it got away
 		tell("Golden", "away", at)
 		Vfx.emit("Smoke", at + V(0, 2, 0), GOLD, 7, some(8))

@@ -1,5 +1,5 @@
 --!strict
--- Guns, heroes, gadgets, perks, styles and boosts bought with coins and gems, equipping them, and the settings.
+-- Guns, heroes, gadgets, perks, styles and boosts bought with coins, equipping them, and the settings.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,16 +15,14 @@ local TUTORIAL_MAX = 100
 
 local ShopService = {}
 
-type Item = { id: string, title: string, coins: number, gems: number, robux: boolean? }
+type Item = { id: string, title: string, coins: number, robux: boolean? }
 
 -- the parts guns and heroes have in common
 local function pay(player: Player, item: Item): (boolean, string)
 	if item.robux then
 		return false, "GET IT IN THE STORE"
-	elseif item.gems > 0 then
-		return Progress.spend(player, "gems", item.gems, `Shop:{item.id}`)
 	end
-	return Progress.spend(player, "coins", item.coins, `Shop:{item.id}`)
+	return Progress.spend(player, item.coins, `Shop:{item.id}`)
 end
 
 local function buyGun(player: Player, data: any): (boolean, string)
@@ -93,7 +91,7 @@ local function buyGadget(player: Player, data: any): (boolean, string)
 	elseif Skills.owns(profile, gadget.id) then
 		return false, "ALREADY YOURS"
 	end
-	local ok, message = Progress.spend(player, "gems", gadget.gems, `Shop:{gadget.id}`)
+	local ok, message = Progress.spend(player, gadget.coins, `Shop:{gadget.id}`)
 	if not ok then
 		return false, message
 	end
@@ -122,7 +120,7 @@ local function upgradeGun(player: Player, data: any): (boolean, string)
 	elseif level >= Weapons.GUN_LEVELS then
 		return false, "MAX LEVEL"
 	end
-	local ok, message = Progress.spend(player, "coins", Weapons.gunUpgradeCost(level), `Shop:{gun.id}Upgrade`)
+	local ok, message = Progress.spend(player, Weapons.gunUpgradeCost(gun, level), `Shop:{gun.id}Upgrade`)
 	if not ok then
 		return false, message
 	end
@@ -142,7 +140,7 @@ local function buyPerk(player: Player, data: any): (boolean, string)
 	if level >= perk.max then
 		return false, "MAX LEVEL"
 	end
-	local ok, message = Progress.spend(player, "coins", Economy.perkCost(perk, level), `Shop:Perk{perk.id}`)
+	local ok, message = Progress.spend(player, Economy.perkCost(perk, level), `Shop:Perk{perk.id}`)
 	if not ok then
 		return false, message
 	end
@@ -170,7 +168,7 @@ local function buyStyle(player: Player, data: any): (boolean, string)
 	elseif profile.styles[style.id] then
 		return false, "ALREADY YOURS"
 	end
-	local ok, message = Progress.spend(player, "gems", style.gems, `Shop:{style.id}`)
+	local ok, message = Progress.spend(player, style.coins, `Shop:{style.id}`)
 	if not ok then
 		return false, message
 	end
@@ -203,7 +201,7 @@ local function buyBoost(player: Player, data: any): (boolean, string)
 	if have + boost.gives > boost.max then
 		return false, "YOUR POCKET IS FULL"
 	end
-	local ok, message = Progress.spend(player, "gems", boost.gems, `Shop:Boost{boost.id}`)
+	local ok, message = Progress.spend(player, Economy.scaledCoins(boost.coins, profile.unlocked), `Shop:Boost{boost.id}`)
 	if not ok then
 		return false, message
 	end

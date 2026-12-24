@@ -12,10 +12,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Bus = require(script.Parent.Bus)
 local Cursor = require(script.Parent.Cursor)
 local Input = require(script.Parent.Input)
+local Joining = require(script.Parent.Joining)
 local Menus = require(script.Parent.Menus)
 local PlayPage = require(script.Parent.Menus.Play)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
+local Verdict = require(script.Parent.Verdict)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local HubLayout = require(ReplicatedStorage.Shared.HubLayout)
@@ -24,7 +26,7 @@ local Power = require(ReplicatedStorage.Shared.Power)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
-type Goal = { title: string, page: string, currency: "coins" | "gems", price: number }
+type Goal = { title: string, page: string, price: number }
 
 local C = UI.Colors
 local UserInputService = game:GetService("UserInputService")
@@ -62,7 +64,8 @@ end
 
 -- WALLET, GOAL AND LEVEL --------------------------------------------------------------------------------------------
 
-local wallet: { [string]: { label: TextLabel, shown: number } } = {}
+local walletLabel: TextLabel
+local walletShown = -1
 local goalButton: TextButton
 local goalBar: UI.Bar
 local goal: Goal? = nil
@@ -80,21 +83,19 @@ local function pressGoal()
 end
 
 local function buildWallet()
-	for _, entry in { { currency = "gems", icon = "gem", x = -72, width = 164 }, { currency = "coins", icon = "coin", x = -250, width = 180 } } do
-		local _, label = UI.pill({
-			Theme = if entry.currency == "coins" then "Coins" else "Gems",
-			Icon = entry.icon,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, entry.x, 0, 8),
-			Size = UDim2.fromOffset(entry.width, 42),
-			TextSize = 28,
-			OnPlus = function()
-				Menus.open("Store", entry.currency)
-			end,
-			Parent = root,
-		})
-		wallet[entry.currency] = { label = label, shown = -1 }
-	end
+	local _, label = UI.pill({
+		Theme = "Coins",
+		Icon = "coin",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -72, 0, 8),
+		Size = UDim2.fromOffset(220, 42),
+		TextSize = 30,
+		OnPlus = function()
+			Menus.open("Store", "coins")
+		end,
+		Parent = root,
+	})
+	walletLabel = label
 	local settings = UI.iconButton({
 		Name = "Settings",
 		Theme = "Settings",
@@ -156,17 +157,15 @@ local function placeTop()
 end
 
 local function showWallet(profile: any)
-	for currency, entry in wallet do
-		local value = profile[currency]
-		if value ~= entry.shown then
-			if entry.shown < 0 then
-				entry.label.Text = UI.number(value)
-			else
-				UI.countUp(entry.label, value, { from = entry.shown })
-				UI.pop(entry.label, 1.15)
-			end
-			entry.shown = value
+	local value = profile.coins
+	if value ~= walletShown then
+		if walletShown < 0 then
+			walletLabel.Text = UI.number(value)
+		else
+			UI.countUp(walletLabel, value, { from = walletShown })
+			UI.pop(walletLabel, 1.15)
 		end
+		walletShown = value
 	end
 end
 
@@ -190,27 +189,28 @@ local function showLevel(profile: any)
 	end
 end
 
--- the cheapest gun or hero that is still missing: coins first, then gems. After that the gun in your hands
+-- the cheapest gun or hero for coins that is still missing. After that the gun in your hands
 local function nextGoal(profile: any): Goal?
 	local best: Goal? = nil
-	for _, currency in { "coins", "gems" } :: { "coins" | "gems" } do
-		for _, shelf in
-			{ { page = "Weapons", list = Weapons.guns :: any, owned = profile.guns }, { page = "Heroes", list = Weapons.heroes, owned = profile.heroes } }
-		do
-			for _, item in shelf.list do
-				local price = item[currency]
-				if price > 0 and not shelf.owned[item.id] and (not best or price < best.price) then
-					best = { title = item.title, page = shelf.page, currency = currency :: any, price = price }
-				end
+	for _, shelf in
+		{ { page = "Weapons", list = Weapons.guns :: any, owned = profile.guns }, { page = "Heroes", list = Weapons.heroes, owned = profile.heroes } }
+	do
+		for _, item in shelf.list do
+			if item.coins > 0 and not shelf.owned[item.id] and (not best or item.coins < best.price) then
+				best = { title = item.title, page = shelf.page, price = item.coins }
 			end
 		end
-		if best then
-			return best
-		end
+	end
+	if best then
+		return best
 	end
 	local level = profile.guns[profile.gun] or 1
 	if level < Weapons.GUN_LEVELS then
-		return { title = `{Weapons.gunById[profile.gun].title} LV {level + 1}`, page = "Weapons", currency = "coins", price = Weapons.gunUpgradeCost(level) }
+		return {
+			title = `{Weapons.gunById[profile.gun].title} LV {level + 1}`,
+			page = "Weapons",
+			price = Weapons.gunUpgradeCost(Weapons.gunById[profile.gun], level),
+		}
 	end
 	return nil
 end
@@ -220,12 +220,10 @@ local function showGoal(profile: any)
 	local g = goal
 	goalButton.Visible = g ~= nil
 	if g then
-		local have = profile[g.currency]
+		local have = profile.coins
 		goalBar.set(have / g.price, 0.4)
-		goalBar.color(if have >= g.price then C.Orange elseif g.currency == "gems" then C.Pink else C.Teal)
-		goalBar.label.Text = if have >= g.price
-			then `GET {g.title} NOW!`
-			else `NEXT: {g.title} {UI.number(have)}/{UI.number(g.price)}{if g.currency == "gems" then " GEMS" else ""}`
+		goalBar.color(if have >= g.price then C.Orange else C.Teal)
+		goalBar.label.Text = if have >= g.price then `GET {g.title} NOW!` else `NEXT: {g.title} {UI.number(have)}/{UI.number(g.price)}`
 	end
 end
 
@@ -427,15 +425,32 @@ end
 
 -- THE COUNTDOWN TO A FLIGHT -----------------------------------------------------------------------------------------
 
-type Trip = { panel: Frame, title: TextLabel, line: TextLabel, planets: TextButton, stay: TextButton, stayLabel: TextLabel }
+type Trip = {
+	panel: Frame,
+	title: TextLabel,
+	line: TextLabel,
+	verdict: Verdict.Chip,
+	planets: TextButton,
+	stay: TextButton,
+	stayLabel: TextLabel,
+	solo: TextButton,
+	join: TextButton,
+}
 
 local trip: Trip
 local flyAt: number? = nil -- server time of the start
 local shownCount: number? = nil
 
+local TRIP, TRIP_CHOICE = 236, 310 -- height of the countdown, without and with SOLO and JOIN
+local HELD = 100 -- a countdown this long stands still: the server waits for a press
+
+local function waitingFor(): boolean
+	return player:GetAttribute("JoinRun") ~= nil
+end
+
 local function stayHere()
 	task.spawn(function()
-		local ok, message = Menus.invoke("PlayStop")
+		local ok, message = Menus.invoke(if waitingFor() then "JoinCancel" else "PlayStop")
 		if not ok then
 			UI.toast(message, "bad")
 		end
@@ -446,13 +461,30 @@ local function pickPlanet()
 	Menus.open("Play") -- an open menu calls the flight off, see tick()
 end
 
+local function playNow()
+	task.spawn(function()
+		Menus.invoke("PlayNow")
+	end)
+end
+
+local function joinThem()
+	local level = player:GetAttribute("FlyLevel")
+	task.spawn(function()
+		local ok, message = Menus.invoke("Join", { level = level })
+		if not ok and message ~= "" then
+			UI.toast(message, "bad")
+			UI.sound("Error")
+		end
+	end)
+end
+
 local function buildTrip()
 	local panel = UI.panel({
 		Name = "Flight",
 		Theme = "Play",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = BOTTOM,
-		Size = UDim2.fromOffset(600, 196),
+		Size = UDim2.fromOffset(600, 236),
 		Visible = false,
 		Parent = root,
 	})
@@ -460,7 +492,7 @@ local function buildTrip()
 		Text = "PLANETS",
 		Variant = "teal",
 		TextSize = 34,
-		Position = UDim2.fromOffset(20, 122),
+		Position = UDim2.fromOffset(20, 162),
 		Size = UDim2.fromOffset(272, 60),
 		OnClick = pickPlanet,
 		Parent = panel,
@@ -469,13 +501,37 @@ local function buildTrip()
 	local stay, stayLabel = UI.button({
 		Variant = "red",
 		TextSize = 36,
-		Position = UDim2.fromOffset(308, 122),
+		Position = UDim2.fromOffset(308, 162),
 		Size = UDim2.fromOffset(272, 60),
 		OnClick = stayHere,
 		Parent = panel,
 	})
 	padKey(stay, Enum.KeyCode.ButtonB)
+	local solo = UI.button({
+		Text = "SOLO",
+		Variant = "green",
+		TextSize = 40,
+		Position = UDim2.fromOffset(20, 162),
+		Size = UDim2.fromOffset(272, 62),
+		Visible = false,
+		OnClick = playNow,
+		Parent = panel,
+	})
+	padKey(solo, Enum.KeyCode.ButtonL1)
+	local join = UI.button({
+		Text = "JOIN",
+		Variant = "teal",
+		TextSize = 40,
+		Position = UDim2.fromOffset(308, 162),
+		Size = UDim2.fromOffset(272, 62),
+		Visible = false,
+		OnClick = joinThem,
+		Parent = panel,
+	})
+	padKey(join, Enum.KeyCode.ButtonX)
 	trip = {
+		solo = solo,
+		join = join,
 		panel = panel,
 		title = UI.label({ TextSize = 64, Role = "title", Position = UDim2.fromOffset(20, 8), Size = UDim2.fromOffset(560, 70), Parent = panel }),
 		line = UI.label({
@@ -486,6 +542,7 @@ local function buildTrip()
 			Size = UDim2.fromOffset(560, 32),
 			Parent = panel,
 		}),
+		verdict = Verdict.chip({ Position = UDim2.fromOffset(20, 116), Size = UDim2.fromOffset(560, 36), Parent = panel }, 28),
 		planets = planets,
 		stay = stay,
 		stayLabel = stayLabel,
@@ -495,6 +552,9 @@ end
 local function showCount()
 	local at = flyAt
 	local left = if at then math.max(math.ceil(at - Menus.now()), 0) else nil
+	if left and left > HELD then
+		left = nil -- held: nothing counts
+	end
 	if left == shownCount then
 		return
 	end
@@ -507,14 +567,28 @@ local function showCount()
 	end
 end
 
+-- the server only counts down planets this player may start, so "too dangerous" cannot stand here
+local function showVerdict(index: number, profile: any)
+	local have, need = Power.ofProfile(profile), Power.need(index)
+	local band = Power.band(have, need)
+	if player:GetAttribute("TestPower") == true then
+		band = "ready"
+	elseif band == "danger" then
+		band = "unsafe" -- a saved planet, which can always be gone on with
+	end
+	trip.verdict.set(band, `{Power.looks[band].title}  -  YOUR POWER {UI.number(have)}, NEEDS {UI.number(need)}`)
+end
+
 local function tripLines()
 	local level, walking = player:GetAttribute("FlyLevel"), player:GetAttribute("FlyPortal") == true
 	local index = if typeof(level) == "number" then level else 1
 	local planet = Worlds.level(index).title
 	local profile = State.profile
+	trip.verdict.frame.Visible = profile ~= nil
 	if profile then
 		local save = profile.saves[tostring(index)]
-		planet ..= if save then `  -  BACK TO SECTOR {save.sector}` else `  -  POWER {Power.ofProfile(profile)} OF {Power.need(index)}`
+		planet ..= if save then `  -  BACK TO SECTOR {save.sector}` else ""
+		showVerdict(index, profile)
 	end
 	trip.line.Text = if walking then `{planet}  -  WALK OUT TO CANCEL` else planet
 	trip.stayLabel.Text = if walking then "LEAVE" else "CANCEL"
@@ -668,15 +742,62 @@ local function padWords(on: Instance, index: number, alone: boolean): (string, s
 		then "BEST FOR EVERYONE"
 		elseif isLeader() then if #guests > 0 then "NEW FRIENDS GET HELPER POWER" else "PICK A PLANET"
 		else `{name} PICKS THE PLANET`
+	local have = number(on, "Power") -- the strongest on the pad counts
+	if have > 0 then
+		line = `{Power.looks[Power.band(have, Power.need(index))].title}  -  {line}`
+	end
 	return `{index}  {planet}`, line
 end
 
 -- one thing at a time: the flight, the pad under your feet, how pads work, or the two buttons
 local function showBottom()
-	trip.panel.Visible = flyAt ~= nil
-	bar.panel.Visible = flyAt == nil and pad ~= nil
-	guide.panel.Visible = flyAt == nil and pad == nil and guiding
-	buttons.Visible = flyAt == nil and pad == nil and not guiding
+	local busy = flyAt ~= nil or waitingFor()
+	trip.panel.Visible = busy
+	bar.panel.Visible = not busy and pad ~= nil
+	guide.panel.Visible = not busy and pad == nil and guiding
+	buttons.Visible = not busy and pad == nil and not guiding
+end
+
+-- SOLO and JOIN stand in the countdown while the planet has a game with room. Also the words while a joiner is held
+local function showChoice()
+	if waitingFor() then
+		local name = player:GetAttribute("JoinName")
+		local when = player:GetAttribute("JoinWhen")
+		trip.title.Text = `JOINING {string.upper(tostring(name or "THE CREW"))}`
+		trip.line.Text = if when == "cards"
+			then "THEY ARE PICKING CARDS. ONE MOMENT!"
+			elseif when == "sector" then "THEY ARE AT THE GATE. ONE MOMENT!"
+			else "THEY ARE FINISHING. ONE MOMENT!"
+		trip.verdict.frame.Visible = false
+		trip.solo.Visible, trip.join.Visible, trip.planets.Visible = false, false, false
+		trip.stay.Visible = true
+		trip.stayLabel.Text = "CANCEL"
+		trip.panel.Size = UDim2.fromOffset(600, TRIP)
+		trip.stay.Position = UDim2.fromOffset(164, 162)
+		return
+	end
+	local at, level = flyAt, player:GetAttribute("FlyLevel")
+	if not at or typeof(level) ~= "number" then
+		return
+	end
+	local held = at - Menus.now() > HELD
+	local game = if player:GetAttribute("FlySolo") then nil else Joining.pick(level)
+	local choice = (held or game ~= nil) and (held or at > Menus.now())
+	trip.solo.Visible = choice
+	trip.join.Visible = choice and game ~= nil
+	trip.panel.Size = UDim2.fromOffset(600, if choice then TRIP_CHOICE else TRIP)
+	local row = if choice then 236 else 162
+	trip.planets.Position = UDim2.fromOffset(20, row)
+	trip.stay.Position = UDim2.fromOffset(308, row)
+	if held then
+		trip.title.Text = "PICK ONE"
+		trip.planets.Visible, trip.stay.Visible = true, true
+	end
+	if game then
+		trip.line.Text = `{Worlds.level(level).title}  -  {game.players} PLAYING, HELP {string.upper(game.name)}`
+	else
+		tripLines()
+	end
 end
 
 local function onFlight()
@@ -693,6 +814,7 @@ local function onFlight()
 		end
 	end
 	showCount()
+	showChoice()
 	showBottom()
 end
 
@@ -829,7 +951,7 @@ local function buildPadBar()
 		panel = panel,
 		clock = clock,
 		title = UI.label({ TextSize = 36, Role = "title", Position = UDim2.fromOffset(92, 28), Size = UDim2.fromOffset(416, 42), Parent = panel }),
-		line = UI.label({ TextSize = 18, Tone = "soft", Position = UDim2.fromOffset(92, 70), Size = UDim2.fromOffset(416, 24), Parent = panel }),
+		line = UI.label({ TextSize = 22, Tone = "soft", Position = UDim2.fromOffset(92, 70), Size = UDim2.fromOffset(416, 24), Parent = panel }),
 		left = left,
 		right = right,
 		start = start,
@@ -913,7 +1035,9 @@ local function buildPadKeys()
 	for key, fn in
 		{
 			[K.ButtonY] = function()
-				if flyAt then
+				if waitingFor() then
+					return
+				elseif flyAt then
 					pickPlanet()
 				elseif not pad or bar.solo.Visible then
 					pressPlay()
@@ -922,13 +1046,19 @@ local function buildPadKeys()
 				end
 			end,
 			[K.ButtonX] = function()
-				if buttons.Visible then
+				if trip.panel.Visible and trip.join.Visible then
+					joinThem()
+				elseif buttons.Visible then
 					pressFriends()
 				elseif (pad and bar.invite.Visible) or (guiding and guide.invite.Visible) then
 					task.spawn(PlayPage.invite)
 				end
 			end,
 			[K.ButtonL1] = function()
+				if trip.panel.Visible and trip.solo.Visible then
+					playNow()
+					return
+				end
 				Menus.open("Settings")
 			end,
 			[K.DPadUp] = function()
@@ -944,7 +1074,7 @@ local function buildPadKeys()
 			[K.ButtonB] = function()
 				if Cursor.on() or os.clock() - Cursor.offAt < TICK * 2 then
 					Cursor.hide("Hub")
-				elseif flyAt then
+				elseif flyAt or waitingFor() then
 					stayHere()
 				elseif pad then
 					leavePad()
@@ -1026,7 +1156,7 @@ local function tick()
 	show()
 	local reading = Menus.isOpen()
 	if reading then
-		if not wasReading and flyAt then
+		if not wasReading and (flyAt or waitingFor()) then
 			stayHere() -- nobody is sent off while they look at a menu
 		end
 		menuSeen = os.clock()
@@ -1038,6 +1168,7 @@ local function tick()
 			guiding = false
 		end
 		showCount()
+		showChoice()
 		showBottom()
 		showClock()
 		showBoost()
@@ -1070,7 +1201,7 @@ function HubHud.init()
 	end
 	Bus.on("RunStart", show)
 	Bus.on("MenuShown", show)
-	for _, name in { "FlyAt", "FlyLevel", "FlyPortal" } do
+	for _, name in { "FlyAt", "FlyLevel", "FlyPortal", "FlySolo", "JoinRun", "JoinWhen" } do
 		player:GetAttributeChangedSignal(name):Connect(onFlight)
 	end
 	onFlight()

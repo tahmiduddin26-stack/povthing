@@ -21,7 +21,7 @@ export type Gun = {
 	bullet: Vector3,
 	sound: string,
 	coins: number,
-	gems: number,
+	upgrade: number, -- its levels cost this many times the POPPER's
 	robux: boolean?,
 }
 export type Ability = {
@@ -82,7 +82,6 @@ export type Hero = {
 	ultBlurb: string,
 	color: Color3,
 	coins: number,
-	gems: number,
 	robux: boolean?,
 }
 export type Perk = { id: string, title: string, blurb: string, stat: string, per: number, max: number, cost: number, growth: number, icon: string }
@@ -93,8 +92,9 @@ local v = Vector3.new
 
 Weapons.GUN_LEVELS = 20
 Weapons.GUN_DAMAGE_PER_LEVEL = 0.14
-Weapons.gunUpgradeCost = function(level: number): number
-	return math.floor(80 * 1.32 ^ (level - 1) / 10) * 10
+-- from this level to the next. Better guns cost more, see tools/balance.py
+Weapons.gunUpgradeCost = function(gun: Gun, level: number): number
+	return math.floor(80 * gun.upgrade * 1.32 ^ (level - 1) / 10) * 10
 end
 
 -- sources 1-16 are guns, 17-19 the little shots of the gun cards, 20-49 abilities, 60+ moves
@@ -119,7 +119,7 @@ Weapons.guns = {
 		bullet = v(0.7, 0.7, 2.2),
 		sound = "GunPopper",
 		coins = 0,
-		gems = 0,
+		upgrade = 1,
 	},
 	{
 		id = "GunScatter",
@@ -141,7 +141,7 @@ Weapons.guns = {
 		bullet = v(0.6, 0.6, 1.5),
 		sound = "GunScatter",
 		coins = 500,
-		gems = 0,
+		upgrade = 1,
 	},
 	{
 		id = "GunBuzz",
@@ -163,7 +163,7 @@ Weapons.guns = {
 		bullet = v(0.5, 0.5, 1.6),
 		sound = "GunBuzz",
 		coins = 2500,
-		gems = 0,
+		upgrade = 1.2,
 	},
 	{
 		id = "GunRanger",
@@ -185,7 +185,7 @@ Weapons.guns = {
 		bullet = v(0.6, 0.6, 5),
 		sound = "GunRanger",
 		coins = 8000,
-		gems = 0,
+		upgrade = 1.5,
 	},
 	{
 		id = "GunFrostray",
@@ -207,7 +207,7 @@ Weapons.guns = {
 		bullet = v(1, 1, 1),
 		sound = "GunFrostray",
 		coins = 20000,
-		gems = 0,
+		upgrade = 1.75,
 	},
 	{
 		id = "GunBoomtube",
@@ -229,7 +229,7 @@ Weapons.guns = {
 		bullet = v(1.1, 1.1, 3),
 		sound = "GunBoomtube",
 		coins = 45000,
-		gems = 0,
+		upgrade = 2.1,
 	},
 	{
 		id = "GunZapcoil",
@@ -250,8 +250,8 @@ Weapons.guns = {
 		color = rgb("B48CFF"),
 		bullet = v(1, 1, 1),
 		sound = "GunZapcoil",
-		coins = 0,
-		gems = 450,
+		coins = 90000,
+		upgrade = 2.5,
 	},
 	{
 		id = "GunStarcannon",
@@ -273,7 +273,7 @@ Weapons.guns = {
 		bullet = v(1.6, 1.6, 1.6),
 		sound = "GunStarcannon",
 		coins = 0,
-		gems = 0,
+		upgrade = 2.5,
 		robux = true,
 	},
 } :: { Gun }
@@ -570,7 +570,6 @@ Weapons.heroes = {
 		ultBlurb = "BLOWS EVERYTHING AWAY AND HEALS",
 		color = rgb("4FE0D0"),
 		coins = 0,
-		gems = 0,
 	},
 	{
 		id = "HeroSlammer",
@@ -586,7 +585,6 @@ Weapons.heroes = {
 		ultBlurb = "THREE GIANT SHOCKWAVES",
 		color = rgb("5C8CFF"),
 		coins = 800,
-		gems = 0,
 	},
 	{
 		id = "HeroVolt",
@@ -602,7 +600,6 @@ Weapons.heroes = {
 		ultBlurb = "ZAPS THE WHOLE SCREEN",
 		color = rgb("FFE94A"),
 		coins = 4000,
-		gems = 0,
 	},
 	{
 		id = "HeroChomp",
@@ -618,7 +615,6 @@ Weapons.heroes = {
 		ultBlurb = "FULL HEAL FOR THE WHOLE TEAM",
 		color = rgb("FF7A5A"),
 		coins = 12000,
-		gems = 0,
 	},
 	{
 		id = "HeroFrostine",
@@ -634,7 +630,6 @@ Weapons.heroes = {
 		ultBlurb = "FREEZES EVERY MONSTER",
 		color = rgb("8FE3FF"),
 		coins = 30000,
-		gems = 0,
 	},
 	{
 		id = "HeroKaboom",
@@ -650,7 +645,6 @@ Weapons.heroes = {
 		ultBlurb = "BOMBS FALL EVERYWHERE",
 		color = rgb("FF5A3D"),
 		coins = 60000,
-		gems = 0,
 	},
 	{
 		id = "HeroShade",
@@ -666,7 +660,7 @@ Weapons.heroes = {
 		ultBlurb = "UNTOUCHABLE AND TWICE AS FAST",
 		color = rgb("8A6CFF"),
 		coins = 0,
-		gems = 400,
+		robux = true,
 	},
 	{
 		id = "HeroDisco",
@@ -682,7 +676,7 @@ Weapons.heroes = {
 		ultBlurb = "MONSTERS STOP TO DANCE",
 		color = rgb("FF5CC8"),
 		coins = 0,
-		gems = 700,
+		robux = true,
 	},
 	{
 		id = "HeroFang",
@@ -698,7 +692,7 @@ Weapons.heroes = {
 		ultBlurb = "TOUCH MONSTERS TO POP THEM",
 		color = rgb("A45CFF"),
 		coins = 0,
-		gems = 1100,
+		robux = true,
 	},
 	{
 		id = "HeroNova",
@@ -714,7 +708,6 @@ Weapons.heroes = {
 		ultBlurb = "ONE ENORMOUS EXPLOSION",
 		color = rgb("FFD23F"),
 		coins = 0,
-		gems = 0,
 		robux = true,
 	},
 } :: { Hero }

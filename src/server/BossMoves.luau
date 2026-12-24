@@ -256,7 +256,15 @@ end
 function MOVES.rain(self, e, _, phase)
 	local N = Bosses.Rain
 	kit.windup(self, e, 0.6, function()
-		local targets = self.host.targets
+		local targets = {} -- nobody who left or lies on the floor
+		for _, t in self.host.targets do
+			if t.alive then
+				table.insert(targets, t)
+			end
+		end
+		if #targets == 0 then
+			return
+		end
 		local count = N.Count[phase]
 		for i = 1, count do
 			local t = targets[(i - 1) % #targets + 1]

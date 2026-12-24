@@ -51,6 +51,9 @@ export type Enemy = {
 	frozenUntil: number,
 	target: Target?,
 	retarget: number,
+	prey: Target?, -- whom a big one is after for now (Horde)
+	preyUntil: number?,
+	preyMet: boolean?, -- it has reached them, the turn is running
 	cooldown: number,
 	action: ((e: Enemy, dt: number) -> boolean)?, -- a running attack or a fall, returns true when done
 	small: boolean,

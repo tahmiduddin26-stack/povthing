@@ -33,7 +33,7 @@ local Reveal = {}
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
 local HIT = 0.1 + ScreenFx.UNVEIL_HIT
-local LONG, SHORT = 2.4, 1.9 -- seconds until it closes by itself: something to own, or coins and gems
+local LONG, SHORT = 2.4, 1.9 -- seconds until it closes by itself: something to own, or coins
 local LEAVE = 0.16
 local PICTURE = 300
 local TILE = 168
@@ -314,25 +314,24 @@ end
 type Known = { guns: { [string]: any }, heroes: { [string]: any }, starter: boolean }
 local known: Known? = nil
 
--- the data for the big show. `had` = the guns owned before, so a second copy counts as gems
+-- the data for the big show. `had` = the guns owned before, so a second copy counts as coins
 local function packOf(key: string, had: { [string]: any }, unlocked: number, short: boolean?): Pack
 	local product = (Economy.PRODUCTS :: any)[key]
 	local reward = Economy.scaled(product.reward :: Economy.Reward, unlocked)
 	local gun = reward.gun
-	local gems = reward.gems or 0
+	local coins = reward.coins or 0
 	if gun and had[gun] then
 		gun = nil
-		gems += Economy.DUPLICATE_GEMS
+		coins += Economy.duplicateCoins(unlocked)
 	end
 	return {
 		productId = product.id,
 		spec = {
 			title = `{product.title}!`,
-			model = gun or "LootGemBoss",
-			name = if gun then Weapons.gunById[gun].title else `{UI.number(gems)} GEMS`,
+			model = gun or "LootCoinPile",
+			name = if gun then Weapons.gunById[gun].title else `{UI.number(coins)} COINS`,
 			gun = gun,
-			coins = reward.coins or 0,
-			gems = gems,
+			coins = coins,
 			short = short,
 		},
 	}
@@ -342,14 +341,13 @@ local function starterPack(profile: any, before: Known): Prize
 	local product = Economy.PRODUCTS.STARTER_PACK
 	local reward = Economy.scaled(product.reward :: Economy.Reward, profile.unlocked)
 	local parts: { Part } = {}
-	local gems = reward.gems or 0
+	local coins = reward.coins or 0
 	if reward.gun and not before.guns[reward.gun] then
 		table.insert(parts, { model = reward.gun, text = Weapons.gunById[reward.gun].title })
 	elseif reward.gun then
-		gems += Economy.DUPLICATE_GEMS
+		coins += Economy.duplicateCoins(profile.unlocked)
 	end
-	table.insert(parts, { icon = "coin", text = UI.number(reward.coins or 0) })
-	table.insert(parts, { icon = "gem", text = UI.number(gems) })
+	table.insert(parts, { icon = "coin", text = UI.number(coins) })
 	return { title = `{product.title}!`, color = C.Orange, parts = parts, pack = packOf("STARTER_PACK", before.guns, profile.unlocked) }
 end
 
@@ -361,7 +359,6 @@ local function replay()
 		local pack = prize.pack :: Pack
 		pack.productId = 0
 		pack.spec.coins = math.min(pack.spec.coins, profile.coins)
-		pack.spec.gems = math.min(pack.spec.gems, profile.gems)
 		Reveal.show(prize)
 	end
 end

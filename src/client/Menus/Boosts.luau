@@ -1,9 +1,10 @@
 --!strict
--- The BOOSTS part of the PERKS page: things for one run, bought with gems. How many you have, when one is used up, and its price.
+-- The BOOSTS part of the PERKS page: things for one run, bought with coins. How many you have, when one is used up, and its price.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Extras = require(ReplicatedStorage.Shared.Extras)
+local Economy = require(ReplicatedStorage.Shared.Economy)
 local UI = require(script.Parent.Parent.UI)
 
 local CARD = Vector2.new(342, 414)
@@ -60,16 +61,18 @@ function Boosts.build(menu: any, area: Frame): any
 			for _, card in cards do
 				local boost = card.boost
 				local have = profile.boosts[boost.id] or 0
-				local short = boost.gems - profile.gems
+				local cost = Economy.scaledCoins(boost.coins, profile.unlocked)
+				local short = cost - profile.coins
 				local full = have + boost.gives > boost.max
 				card.have.Text = `YOU HAVE {have} / {boost.max}`
 				card.pips(have)
-				card.missing.Text = if not full and short > 0 then `NEED {UI.number(short)} MORE GEMS` else ""
+				card.missing.Text = if not full and short > 0 then `NEED {UI.number(short)} MORE COINS` else ""
 				if full then
 					card.price.set("FULL", nil, false)
 				else
-					local words = if boost.gives > 1 then `BUY {boost.gives} FOR {boost.gems}` else `BUY {boost.gems}`
-					card.price.set(words, "gem", short <= 0, "yellow")
+					local price = UI.number(cost)
+					local words = if boost.gives > 1 then `BUY {boost.gives} FOR {price}` else `BUY {price}`
+					card.price.set(words, "coin", short <= 0, "yellow")
 				end
 			end
 		end,

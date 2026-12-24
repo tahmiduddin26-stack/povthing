@@ -1,16 +1,27 @@
 --!strict
 -- POWER: one number for how strong a player is, and the same number for what a planet asks for. A new player has 100.
--- It never locks anything: it only tells players when to shop first. Cards of a run do not count.
+-- Cards of a run do not count. A planet that asks for more than GameConfig.Danger.Cap times somebody's power cannot be started:
+-- the server enforces it and the client shows it, both with the functions here.
 -- tools/balance.py uses the same formula: change them together.
 
+local GameConfig = require(script.Parent.GameConfig)
 local Monsters = require(script.Parent.Monsters)
 local Stats = require(script.Parent.Stats)
 local Weapons = require(script.Parent.Weapons)
 local Worlds = require(script.Parent.Worlds)
 
-export type Verdict = "ready" | "risky" | "weak"
+export type Band = "ready" | "tough" | "unsafe" | "danger"
+export type Look = { title: string, color: Color3, dark: boolean } -- dark = dark words on this colour
 
 local Power = {}
+
+-- never the colour alone: every band has its own words
+Power.looks = {
+	ready = { title = "YOU ARE READY", color = Color3.fromHex("3FDB62"), dark = true },
+	tough = { title = "TOUGH", color = Color3.fromHex("FFD23F"), dark = true },
+	unsafe = { title = "NOT SAFE", color = Color3.fromHex("E5343F"), dark = false },
+	danger = { title = "TOO DANGEROUS", color = Color3.fromHex("7A0F2B"), dark = false },
+} :: { [Band]: Look }
 
 -- how good a gun is in a real fight next to the POPPER at the same level
 local GUNS: { [string]: number } = {
@@ -61,8 +72,44 @@ function Power.need(planet: number): number
 	return mix(tough, Monsters.hurt(tough))
 end
 
-function Power.verdict(have: number, need: number): Verdict
-	return if have >= need then "ready" elseif have >= need * 0.75 then "risky" else "weak"
+function Power.band(have: number, need: number): Band
+	local D = GameConfig.Danger
+	if need <= have * D.Safe then
+		return "ready"
+	elseif need <= have * D.Tough then
+		return "tough"
+	end
+	return if need <= have * D.Cap then "unsafe" else "danger"
+end
+
+-- exactly Cap times is still allowed
+function Power.allowed(have: number, planet: number): boolean
+	return Power.band(have, Power.need(planet)) ~= "danger"
+end
+
+-- how much more power opens this planet, 0 if it is open
+function Power.missing(have: number, planet: number): number
+	return math.max(math.ceil(Power.need(planet) / GameConfig.Danger.Cap) - have, 0)
+end
+
+function Power.refusal(have: number, planet: number): string
+	return `TOO DANGEROUS! GET {Power.missing(have, planet)} MORE POWER`
+end
+
+-- a planet that was left halfway can always be gone on with
+function Power.saved(profile: any, planet: number): boolean
+	local save = profile.saves and profile.saves[tostring(planet)]
+	return save ~= nil and save.sector > 1
+end
+
+-- the newest planet up to `wanted` that may be started. Planet 1 always may
+function Power.pick(have: number, wanted: number, exempt: ((number) -> boolean)?): number
+	for planet = wanted, 2, -1 do
+		if Power.allowed(have, planet) or exempt ~= nil and exempt(planet) then
+			return planet
+		end
+	end
+	return 1
 end
 
 return Power

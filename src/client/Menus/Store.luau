@@ -16,7 +16,7 @@ local C = UI.Colors
 local hex = Color3.fromHex
 local HEIGHT = 400
 local SKY, BLUE, VIOLET = hex("3FB8FF"), hex("5C7CFF"), hex("B56BFF") -- behind gold
-local AMBER, CORAL, ROSE = hex("FF9A3C"), hex("FF7A6B"), hex("FF6FB0") -- behind blue gems
+local AMBER, ROSE = hex("FF9A3C"), hex("FF6FB0")
 local ART: { [string]: Art } = {
 	STARTER_PACK = { model = "GunScatter", color = SKY },
 	VIP = { icon = "crown", color = VIOLET },
@@ -29,16 +29,11 @@ local ART: { [string]: Art } = {
 	COINS_1 = { model = "LootCoin", color = SKY },
 	COINS_2 = { model = "LootCoinPile", color = BLUE },
 	COINS_3 = { model = "LootChestGold", color = VIOLET },
-	GEMS_1 = { model = "LootGemSmall", color = C.Yellow },
-	GEMS_2 = { model = "LootGemMedium", color = AMBER },
-	GEMS_3 = { model = "LootGemLarge", color = CORAL },
-	GEMS_4 = { model = "LootChestCosmic", color = ROSE },
 	SERVER_BOOST = { icon = "coin", color = VIOLET },
 }
 local SECTIONS: { [string]: { string } } = {
 	deals = { "STARTER_PACK", "VIP" },
 	passes = { "DOUBLE_COINS", "FOURTH_CARD", "EXTRA_REVIVE", "HERO_NOVA", "GUN_STAR", "PREMIUM_PASS", "VIP" },
-	gems = { "GEMS_1", "GEMS_2", "GEMS_3", "GEMS_4" },
 	coins = { "COINS_1", "COINS_2", "COINS_3" },
 	boost = { "SERVER_BOOST" },
 }
@@ -48,7 +43,6 @@ local Store = {
 	parts = {
 		{ section = "deals", text = "TOP DEALS" },
 		{ section = "passes", text = "PASSES" },
-		{ section = "gems", text = "GEMS" },
 		{ section = "coins", text = "COINS" },
 		{ section = "boost", text = "BOOST" },
 	},
@@ -58,7 +52,7 @@ local function owned(key: string, profile: any): boolean
 	return profile.passes[key] == true or (key == "STARTER_PACK" and profile.starterPack == true)
 end
 
--- what the server will really hand over: coins grow with progress, a gun you have already becomes gems
+-- what the server will really hand over: coins grow with progress, a gun you have already becomes coins
 local function rewardOf(key: string, profile: any): any?
 	local product = Economy.PRODUCTS[key]
 	if not product or not product.reward then
@@ -67,7 +61,7 @@ local function rewardOf(key: string, profile: any): any?
 	local reward = Economy.scaled(product.reward, profile.unlocked)
 	if reward.gun and profile.guns[reward.gun] then
 		reward.gun = nil
-		reward.gems = (reward.gems or 0) + Economy.DUPLICATE_GEMS
+		reward.coins = (reward.coins or 0) + Economy.duplicateCoins(profile.unlocked)
 	end
 	return reward
 end

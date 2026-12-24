@@ -20,7 +20,6 @@ local Worlds = require(ReplicatedStorage.Shared.Worlds)
 export type QuestState = { id: string, text: string, goal: number, have: number, reward: Economy.Reward, claimed: boolean }
 export type Profile = {
 	coins: number,
-	gems: number,
 	account: { level: number, xp: number },
 	gun: string,
 	guns: { [string]: number },
@@ -80,7 +79,6 @@ end
 local function newProfile(): Profile
 	return {
 		coins = 0,
-		gems = 0,
 		account = { level = 1, xp = 0 },
 		gun = "GunPopper",
 		guns = { GunPopper = 1 },
@@ -132,6 +130,28 @@ local function reconcile(data: any, default: any): any
 		end
 	end
 	return data
+end
+
+-- A save from the time of two currencies: its gems become coins. The gem fields are removed in the same step, so the
+-- save that is written holds either the old gems or the new coins, never both: it can not count twice, and a session
+-- that fails to save leaves the old data to be converted again.
+local function convertGems(data: any)
+	local function worth(gems: any): number
+		local real = type(gems) == "number" and gems > 0 and gems < math.huge
+		return if real then math.floor(gems * Economy.COINS_PER_OLD_GEM) else 0
+	end
+	local function convert(holder: any)
+		if type(holder) == "table" and holder.gems ~= nil then
+			holder.coins = (if type(holder.coins) == "number" then holder.coins else 0) + worth(holder.gems)
+			holder.gems = nil
+		end
+	end
+	convert(data) -- the wallet
+	if type(data.quests) == "table" and type(data.quests.list) == "table" then
+		for _, quest in data.quests.list do
+			convert(type(quest) == "table" and quest.reward) -- rewards are stored with the quest
+		end
+	end
 end
 
 -- a save from the time of 30 levels must not point past the last planet
@@ -355,7 +375,9 @@ local function open(player: Player)
 	if blocked == "left" then
 		return
 	end
-	local profile = reconcile(if typeof(data) == "table" then data else {}, newProfile()) :: Profile
+	local saved: any = if typeof(data) == "table" then data else {}
+	convertGems(saved)
+	local profile = reconcile(saved, newProfile()) :: Profile
 	clampPlanets(profile)
 	checkGadgets(profile)
 	checkExtras(profile)

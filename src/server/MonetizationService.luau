@@ -128,7 +128,7 @@ local function boostServer(player: Player)
 	end
 end
 
--- a revive that arrives when nobody is down any more turns into gems
+-- a revive that arrives when nobody is down any more turns into coins
 local function revive(player: Player)
 	local wasDown = player:GetAttribute("Down") == true
 	if wasDown then
@@ -140,8 +140,12 @@ local function revive(player: Player)
 		end
 	end
 	if not wasDown or player:GetAttribute("Down") == true then
-		Progress.grant(player, { gems = Economy.UNUSED_REVIVE_GEMS }, "Robux:REVIVE")
-		DataService.toast(player, `TOO LATE TO REVIVE: +{Economy.UNUSED_REVIVE_GEMS} GEMS`, "info")
+		local profile = DataService.get(player)
+		if profile then
+			local reward = Economy.scaled({ coins = Economy.UNUSED_REVIVE_COINS }, profile.unlocked)
+			local got = Progress.grant(player, reward, "Robux:REVIVE")
+			DataService.toast(player, `TOO LATE TO REVIVE: {Progress.describe(got)}`, "info")
+		end
 	end
 end
 

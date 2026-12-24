@@ -1,6 +1,6 @@
 --!strict
--- What the HUD says about power-ups: the running ones with the time that is left, under the health on the left, and at most two small
--- arrows: to a health pack out of sight while my health is low, and to the nearest power-up out of sight.
+-- What the HUD says about power-ups: the running ones with the time that is left, under the health on the left, and small arrows:
+-- to a team mate who is down and out of sight, else to a health pack while my health is low and to the nearest power-up.
 -- It only reads client/Game/Powerups. Hidden together with the HUD.
 
 local Players = game:GetService("Players")
@@ -97,6 +97,7 @@ local COLUMN = 280 -- width of health and team
 local COMBO = 252 -- the combo box and its meter
 local health: Pointer
 local power: Pointer
+local mate: Pointer
 
 local function buildPointer(name: string): Pointer
 	local round = UI.new("UICorner", { CornerRadius = UDim.new(1, 0) })
@@ -152,15 +153,15 @@ local function edgeSpot(dx: number, dy: number): (number, number)
 	return x, y
 end
 
-local function aim(p: Pointer, kind: string, dx: number, dy: number, beside: Pointer?)
+local function aim(p: Pointer, kind: string, picture: string, color: Color3, dx: number, dy: number, beside: Pointer?)
 	p.x, p.y = edgeSpot(dx, dy)
 	if beside and math.abs(beside.x - p.x) < HALF * 2 and math.abs(beside.y - p.y) < HALF * 2 then
 		p.x, p.y = beside.x + (if dx > 0 then -HALF * 2 else HALF * 2), beside.y -- next to it, towards the middle
 	end
 	if p.kind ~= kind then
 		p.kind = kind
-		p.icon.Image = Icons.id(P.Kinds[kind].icon)
-		p.rim.Color, p.tip.BackgroundColor3 = Powerups.colors[kind], Powerups.colors[kind]
+		p.icon.Image = Icons.id(picture)
+		p.rim.Color, p.tip.BackgroundColor3 = color, color
 	end
 	local angle = math.atan2(dy, dx)
 	p.frame.Position = UDim2.fromOffset(p.x, p.y)
@@ -169,11 +170,32 @@ local function aim(p: Pointer, kind: string, dx: number, dy: number, beside: Poi
 	p.frame.Visible = true
 end
 
+local function nearestFallen(): Vector3?
+	local id, best, near = player:GetAttribute("RunId"), nil, math.huge
+	for _, other in Players:GetPlayers() do
+		local character = if other ~= player and other:GetAttribute("Down") == true and other:GetAttribute("RunId") == id then other.Character else nil
+		local spot = character and character.PrimaryPart
+		local away = if spot then (spot.Position - Movement.position).Magnitude else math.huge
+		if spot and away < near then
+			best, near = spot.Position, away
+		end
+	end
+	return best
+end
+
 local function stepPointers(run: State.Run)
 	local camera = workspace.CurrentCamera
-	health.frame.Visible, power.frame.Visible = false, false
-	if not camera or Hud.bannerUp() then
+	health.frame.Visible, power.frame.Visible, mate.frame.Visible = false, false, false
+	if not camera or Hud.bannerUp() or run.gate then -- at a gate, CONTINUE and HUB have the screen's edge
 		return
+	end
+	local friend = nearestFallen()
+	if friend then
+		local dx, dy = outOfSight(camera, friend)
+		if dx and dy then
+			aim(mate, "Mate", "heart", C.Orange, dx, dy)
+			return -- one thing at a time: they come first
+		end
 	end
 	local kind: string?, toX, toY, near = nil, 0, 0, math.huge
 	for _, item in Powerups.items do
@@ -184,7 +206,7 @@ local function stepPointers(run: State.Run)
 		if not dx or not dy then
 			continue
 		elseif item.kind == "Health" then
-			aim(health, "Health", dx, dy)
+			aim(health, "Health", P.Kinds.Health.icon, Powerups.colors.Health, dx, dy)
 		else
 			local away = (item.at - Movement.position).Magnitude
 			if away < near then
@@ -193,7 +215,7 @@ local function stepPointers(run: State.Run)
 		end
 	end
 	if kind then
-		aim(power, kind, toX, toY, if health.frame.Visible then health else nil)
+		aim(power, kind, P.Kinds[kind].icon, Powerups.colors[kind], toX, toY, if health.frame.Visible then health else nil)
 	end
 end
 
@@ -234,7 +256,7 @@ end
 function PowerHud.init()
 	root = UI.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = UI.root("PowerHud", 9) })
 	buildChips()
-	health, power = buildPointer("HealthArrow"), buildPointer("PowerArrow")
+	health, power, mate = buildPointer("HealthArrow"), buildPointer("PowerArrow"), buildPointer("MateArrow")
 	RunService.RenderStepped:Connect(step)
 end
 

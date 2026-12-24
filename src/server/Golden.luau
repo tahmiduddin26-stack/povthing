@@ -18,7 +18,7 @@ export type World = {
 	regulars: { string },
 	length: number, -- seconds until the final monster
 	crew: () -> number,
-	pay: (coins: number, gems: number) -> (), -- everybody gets them
+	pay: (coins: number) -> (), -- everybody gets them
 	gone: (e: Enemy) -> (), -- it left without being beaten
 }
 
@@ -41,9 +41,9 @@ function Golden.new(world: World)
 end
 export type Golden = typeof(Golden.new(nil :: any))
 
-local function send(self: Golden, state: string, e: Enemy, coins: number, gems: number)
+local function send(self: Golden, state: string, e: Enemy, coins: number)
 	local at = self.world.origin + Vector3.new(e.x, e.y, e.z)
-	self.world.host.send("Golden", { state = state, id = e.id, at = at, coins = coins, gems = gems })
+	self.world.host.send("Golden", { state = state, id = e.id, at = at, coins = coins })
 end
 
 local function nearest(self: Golden, x: number, z: number): (Horde.Target?, number)
@@ -150,7 +150,7 @@ function Golden.step(self: Golden, boss: boolean)
 		appear(self)
 	elseif e and clock >= self.ends and not e.action then
 		self.enemy = nil
-		send(self, "dead", e, 0, 0)
+		send(self, "dead", e, 0)
 		self.world.gone(e)
 	end
 end
@@ -160,7 +160,7 @@ function Golden.announce(self: Golden)
 	local e = self.enemy
 	if self.fresh and e then
 		self.fresh = false
-		send(self, "spawn", e, 0, 0)
+		send(self, "spawn", e, 0)
 	end
 end
 
@@ -169,7 +169,7 @@ function Golden.reset(self: Golden)
 	local e = self.enemy
 	if e then
 		if not self.fresh then
-			send(self, "dead", e, 0, 0)
+			send(self, "dead", e, 0)
 		end
 		self.enemy, self.fresh, self.done = nil, false, false
 	end
@@ -182,8 +182,8 @@ function Golden.killed(self: Golden, e: Enemy)
 	end
 	self.enemy = nil
 	self.fresh = false
-	self.world.pay(G.Coins, G.Gems)
-	send(self, "dead", e, G.Coins, G.Gems)
+	self.world.pay(G.Coins)
+	send(self, "dead", e, G.Coins)
 end
 
 return Golden

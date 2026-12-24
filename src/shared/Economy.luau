@@ -3,8 +3,8 @@
 -- Pure numbers and functions. The server pays with it, the menus show the same numbers.
 -- `coins` in a reward are level 1 coins: always run a reward through Economy.scaled() before showing or paying it.
 
-export type Reward = { coins: number?, gems: number?, gun: string?, hero: string? }
-export type Quest = { id: string, event: string, text: string, goal: number, coins: number, gems: number, from: number? }
+export type Reward = { coins: number?, gun: string?, hero: string? }
+export type Quest = { id: string, event: string, text: string, goal: number, coins: number, from: number? }
 export type Pass = { id: number, price: number, title: string, blurb: string, order: number }
 export type Product = { id: number, price: number, title: string, blurb: string, order: number, reward: Reward?, ribbon: string? }
 export type Code = { reward: Reward, ends: number? }
@@ -34,11 +34,15 @@ local function round(coins: number): number
 	return if coins < 1000 then math.floor(coins / 5 + 0.5) * 5 else math.floor(coins / 50 + 0.5) * 50
 end
 
+-- an amount of level 1 coins as it is paid on this planet
+function Economy.scaledCoins(coins: number, planet: number): number
+	return round(coins * Economy.levelScale(planet))
+end
+
 -- the reward a player really gets: coins grow with the newest planet they have open
 function Economy.scaled(reward: Reward, unlocked: number): Reward
 	return {
-		coins = if reward.coins then round(reward.coins * Economy.levelScale(unlocked)) else nil,
-		gems = reward.gems,
+		coins = if reward.coins then Economy.scaledCoins(reward.coins, unlocked) else nil,
 		gun = reward.gun,
 		hero = reward.hero,
 	}
@@ -53,9 +57,9 @@ Economy.RUN = {
 	PickupSoftCap = 80, -- coins picked up above this count for a quarter
 	FirstRunCoins = 120, -- the very first run pays at least this, win or lose
 	CountTime = 45, -- a lost run shorter than this is not counted as a run
-	ClearGems = 10, -- the first time a planet is beaten
-	BossClearGems = 30, -- the same on the ten planets with a big boss
-	StarGems = 12, -- the first time a planet is beaten with 3 stars
+	ClearCoins = 20, -- the first time a planet is beaten. These three are level 1 coins, no multipliers on top
+	BossClearCoins = 100, -- the same on the ten planets with a big boss
+	StarCoins = 20, -- the first time a planet is beaten with 3 stars
 }
 
 -- coins of one run before multipliers. `pickups` = coins collected on the floor
@@ -86,24 +90,25 @@ function Economy.accountNeed(level: number): number
 	return math.floor(80 + 26 * (level - 1) ^ 1.1)
 end
 
-function Economy.accountGems(level: number): number
-	return if level % 10 == 0 then 50 elseif level % 5 == 0 then 25 else 5
+-- level 1 coins for reaching this account level
+function Economy.accountCoins(level: number): number
+	return if level % 10 == 0 then 150 elseif level % 5 == 0 then 50 else 10
 end
 
--- adds experience: new level, experience left over, levels gained, gems for them
+-- adds experience: new level, experience left over, levels gained, level 1 coins for them
 function Economy.addAccountXp(level: number, xp: number, gain: number): (number, number, number, number)
-	local ups, gems = 0, 0
+	local ups, coins = 0, 0
 	xp += gain
 	while level < Economy.ACCOUNT_MAX and xp >= Economy.accountNeed(level) do
 		xp -= Economy.accountNeed(level)
 		level += 1
 		ups += 1
-		gems += Economy.accountGems(level)
+		coins += Economy.accountCoins(level)
 	end
 	if level >= Economy.ACCOUNT_MAX then
 		xp = 0
 	end
-	return level, xp, ups, gems
+	return level, xp, ups, coins
 end
 
 Economy.RANKS = {
@@ -137,30 +142,33 @@ function Economy.perkCost(perk: { cost: number, growth: number }, level: number)
 	return math.floor(perk.cost * perk.growth ^ level / 5) * 5
 end
 
-Economy.DUPLICATE_GEMS = 150 -- instead of a gun or hero the player already has
+-- instead of a gun or hero the player already has
+function Economy.duplicateCoins(unlocked: number): number
+	return Economy.scaledCoins(1500, unlocked)
+end
 
 -- MONSTER INDEX ---------------------------------------------------------------------------------------------------
 
 -- by tier of the monster: a run has hundreds of regular ones, two or three elites and at most one boss
 Economy.INDEX = {
-	regular = { { kills = 10, gems = 2 }, { kills = 50, gems = 5 }, { kills = 250, gems = 15 } },
-	elite = { { kills = 3, gems = 2 }, { kills = 15, gems = 5 }, { kills = 60, gems = 15 } },
-	boss = { { kills = 1, gems = 2 }, { kills = 5, gems = 5 }, { kills = 20, gems = 15 } },
-} :: { [string]: { { kills: number, gems: number } } }
+	regular = { { kills = 10, coins = 10 }, { kills = 50, coins = 20 }, { kills = 250, coins = 60 } },
+	elite = { { kills = 3, coins = 10 }, { kills = 15, coins = 20 }, { kills = 60, coins = 60 } },
+	boss = { { kills = 1, coins = 10 }, { kills = 5, coins = 20 }, { kills = 20, coins = 60 } },
+} :: { [string]: { { kills: number, coins: number } } }
 
 -- DAILY REWARDS ---------------------------------------------------------------------------------------------------
 
 Economy.DAILY = {
+	{ coins = 80 },
+	{ coins = 120 },
 	{ coins = 150 },
-	{ gems = 20 },
+	{ coins = 200 },
 	{ coins = 300 },
-	{ gems = 30 },
 	{ coins = 500 },
-	{ gems = 50 },
-	{ coins = 1200, gems = 150 },
+	{ coins = 1800 },
 } :: { Reward }
 
-Economy.VIP_DAILY_GEMS = 15
+Economy.VIP_DAILY_COINS = 100 -- level 1 coins, like every reward
 
 -- the streak after claiming today, or nil when today is already claimed.
 -- Missed days never reset it, the same reward simply comes again (day 7 never repeats).
@@ -182,11 +190,11 @@ end
 
 Economy.GIFTS = {
 	{ minutes = 2, reward = { coins = 60 } },
-	{ minutes = 5, reward = { gems = 5 } },
+	{ minutes = 5, reward = { coins = 80 } },
 	{ minutes = 10, reward = { coins = 150 } },
-	{ minutes = 15, reward = { gems = 10 } },
+	{ minutes = 15, reward = { coins = 180 } },
 	{ minutes = 25, reward = { coins = 350 } },
-	{ minutes = 40, reward = { coins = 300, gems = 25 } },
+	{ minutes = 40, reward = { coins = 400 } },
 } :: { { minutes: number, reward: Reward } }
 
 -- QUESTS, three a day ---------------------------------------------------------------------------------------------
@@ -195,17 +203,17 @@ Economy.QUEST_COUNT = 3
 Economy.QUEST_PASS_XP = 75
 -- `from` = the lowest unlocked planet it is offered at
 Economy.QUESTS = {
-	{ id = "kills1", event = "kills", text = "DEFEAT 250 MONSTERS", goal = 250, coins = 100, gems = 5 },
-	{ id = "kills2", event = "kills", text = "DEFEAT 800 MONSTERS", goal = 800, coins = 220, gems = 10 },
-	{ id = "runs1", event = "runs", text = "PLAY 2 RUNS", goal = 2, coins = 80, gems = 5 },
-	{ id = "runs2", event = "runs", text = "PLAY 5 RUNS", goal = 5, coins = 200, gems = 10 },
-	{ id = "wins1", event = "wins", text = "WIN A RUN", goal = 1, coins = 100, gems = 5 },
-	{ id = "wins2", event = "wins", text = "WIN 3 RUNS", goal = 3, coins = 220, gems = 10 },
-	{ id = "elites", event = "elites", text = "DEFEAT 4 ELITES", goal = 4, coins = 140, gems = 5 },
-	{ id = "bosses", event = "bosses", text = "DEFEAT A BOSS", goal = 1, coins = 180, gems = 10, from = 2 },
-	{ id = "stars", event = "stars", text = "EARN 5 STARS", goal = 5, coins = 180, gems = 10 },
-	{ id = "time", event = "seconds", text = "SURVIVE 8 MINUTES", goal = 480, coins = 120, gems = 5 },
-	{ id = "upgrades", event = "upgrades", text = "BUY 2 UPGRADES", goal = 2, coins = 100, gems = 5 },
+	{ id = "kills1", event = "kills", text = "DEFEAT 250 MONSTERS", goal = 250, coins = 120 },
+	{ id = "kills2", event = "kills", text = "DEFEAT 800 MONSTERS", goal = 800, coins = 260 },
+	{ id = "runs1", event = "runs", text = "PLAY 2 RUNS", goal = 2, coins = 100 },
+	{ id = "runs2", event = "runs", text = "PLAY 5 RUNS", goal = 5, coins = 240 },
+	{ id = "wins1", event = "wins", text = "WIN A RUN", goal = 1, coins = 120 },
+	{ id = "wins2", event = "wins", text = "WIN 3 RUNS", goal = 3, coins = 260 },
+	{ id = "elites", event = "elites", text = "DEFEAT 4 ELITES", goal = 4, coins = 160 },
+	{ id = "bosses", event = "bosses", text = "DEFEAT A BOSS", goal = 1, coins = 220, from = 2 },
+	{ id = "stars", event = "stars", text = "EARN 5 STARS", goal = 5, coins = 220 },
+	{ id = "time", event = "seconds", text = "SURVIVE 8 MINUTES", goal = 480, coins = 140 },
+	{ id = "upgrades", event = "upgrades", text = "BUY 2 UPGRADES", goal = 2, coins = 120 },
 } :: { Quest }
 
 -- SEASON PASS -----------------------------------------------------------------------------------------------------
@@ -217,12 +225,12 @@ Economy.PASS_TIERS = 30
 Economy.PASS_FREE = {} :: { Reward }
 Economy.PASS_PREMIUM = {} :: { Reward }
 for i = 1, Economy.PASS_TIERS do
-	Economy.PASS_FREE[i] = if i % 5 == 0 then { gems = 15 + i } else { coins = 60 + i * 10 }
-	Economy.PASS_PREMIUM[i] = if i % 5 == 0 then { gems = 75 } elseif i % 2 == 0 then { gems = 25 } else { coins = 200 + i * 20 }
+	Economy.PASS_FREE[i] = { coins = if i % 5 == 0 then 150 + i * 10 else 60 + i * 10 }
+	Economy.PASS_PREMIUM[i] = { coins = if i % 5 == 0 then 600 elseif i % 2 == 0 then 150 + i * 10 else 200 + i * 20 }
 end
-Economy.PASS_PREMIUM[1] = { coins = 500, gems = 50 }
+Economy.PASS_PREMIUM[1] = { coins = 800 }
 Economy.PASS_PREMIUM[15] = { hero = "HeroShade" }
-Economy.PASS_PREMIUM[30] = { hero = "HeroFang", gems = 200 }
+Economy.PASS_PREMIUM[30] = { hero = "HeroFang", coins = 1200 }
 Economy.PASS_FREE[30] = { gun = "GunZapcoil" }
 
 function Economy.passTier(xp: number): number
@@ -232,28 +240,32 @@ end
 -- CODES (`ends` = os.time() after which it stops working) ---------------------------------------------------------
 
 Economy.CODES = {
-	MONSTERS = { reward = { coins = 300, gems = 20 } },
-	FLOORISLAVA = { reward = { gems = 50 } },
+	MONSTERS = { reward = { coins = 400 } },
+	FLOORISLAVA = { reward = { coins = 250 } },
 	GLOOP = { reward = { coins = 500 } },
 } :: { [string]: Code }
 
 -- ROBUX. Id 0 = not created yet: free in Studio, closed in the real game --------------------------------------------
 
 Economy.PASSES = {
-	VIP = { id = 0, price = 299, title = "VIP", blurb = "+25% COINS, 15 GEMS A DAY, VIP TAG", order = 1 },
+	VIP = { id = 0, price = 299, title = "VIP", blurb = "+25% COINS, DAILY COINS, VIP TAG", order = 1 },
 	DOUBLE_COINS = { id = 0, price = 249, title = "2X COINS", blurb = "DOUBLE COINS FROM EVERY RUN", order = 2 },
 	FOURTH_CARD = { id = 0, price = 199, title = "4TH CARD", blurb = "CHOOSE FROM 4 CARDS", order = 3 },
 	EXTRA_REVIVE = { id = 0, price = 149, title = "EXTRA REVIVE", blurb = "ONE MORE REVIVE EVERY RUN", order = 4 },
 	HERO_NOVA = { id = 0, price = 399, title = "NOVA", blurb = "+18% DAMAGE AND A SUPERNOVA", order = 5 },
 	GUN_STAR = { id = 0, price = 349, title = "STAR CANNON", blurb = "SHOOTING STARS THAT BURST", order = 6 },
 	PREMIUM_PASS = { id = 0, price = 299, title = "PREMIUM PASS", blurb = "30 MORE REWARDS EVERY SEASON", order = 7 },
-	-- a shortcut past the coins or gems, sold at the weapons stall only
+	-- a shortcut past the coins, sold at the weapons stall only
 	GUN_SCATTER = { id = 0, price = 35, title = "SCATTER", blurb = "YOURS FOREVER", order = 8 },
 	GUN_BUZZ = { id = 0, price = 99, title = "BUZZ", blurb = "YOURS FOREVER", order = 9 },
 	GUN_RANGER = { id = 0, price = 149, title = "RANGER", blurb = "YOURS FOREVER", order = 10 },
 	GUN_FROSTRAY = { id = 0, price = 199, title = "FROST RAY", blurb = "YOURS FOREVER", order = 11 },
 	GUN_BOOMTUBE = { id = 0, price = 249, title = "BOOMTUBE", blurb = "YOURS FOREVER", order = 12 },
 	GUN_ZAPCOIL = { id = 0, price = 299, title = "ZAPCOIL", blurb = "YOURS FOREVER", order = 13 },
+	-- heroes sold for Robux only, at the heroes stall
+	HERO_SHADE = { id = 0, price = 30, title = "SHADE", blurb = "+12% CRITICAL HITS", order = 14 },
+	HERO_DISCO = { id = 0, price = 30, title = "DJ DISCO", blurb = "+12% MOVE SPEED", order = 15 },
+	HERO_FANG = { id = 0, price = 199, title = "FANG", blurb = "+35% MAX HEALTH", order = 16 },
 } :: { [string]: Pass }
 
 -- the pass that sells each gun for Robux
@@ -267,7 +279,18 @@ Economy.GUN_PASSES = {
 	GunStarcannon = "GUN_STAR",
 } :: { [string]: string }
 
-Economy.PASS_ITEMS = { HERO_NOVA = { hero = "HeroNova" } } :: { [string]: Reward }
+-- the pass that sells each Robux hero
+Economy.HERO_PASSES = {
+	HeroShade = "HERO_SHADE",
+	HeroDisco = "HERO_DISCO",
+	HeroFang = "HERO_FANG",
+	HeroNova = "HERO_NOVA",
+} :: { [string]: string }
+
+Economy.PASS_ITEMS = {} :: { [string]: Reward }
+for hero, pass in Economy.HERO_PASSES do
+	Economy.PASS_ITEMS[pass] = { hero = hero }
+end
 for gun, pass in Economy.GUN_PASSES do
 	Economy.PASS_ITEMS[pass] = { gun = gun }
 end
@@ -276,17 +299,13 @@ Economy.PRODUCTS = {
 	COINS_1 = { id = 0, price = 49, title = "COIN BAG", blurb = "A QUICK BOOST", order = 1, reward = { coins = 1200 } },
 	COINS_2 = { id = 0, price = 129, title = "COIN CHEST", blurb = "GOOD VALUE", order = 2, reward = { coins = 4000 }, ribbon = "GOOD VALUE" },
 	COINS_3 = { id = 0, price = 299, title = "COIN VAULT", blurb = "BEST VALUE", order = 3, reward = { coins = 12000 }, ribbon = "BEST VALUE" },
-	GEMS_1 = { id = 0, price = 49, title = "GEM POUCH", blurb = "80 GEMS", order = 4, reward = { gems = 80 } },
-	GEMS_2 = { id = 0, price = 129, title = "GEM BAG", blurb = "240 GEMS", order = 5, reward = { gems = 240 } },
-	GEMS_3 = { id = 0, price = 299, title = "GEM CHEST", blurb = "650 GEMS", order = 6, reward = { gems = 650 }, ribbon = "GOOD VALUE" },
-	GEMS_4 = { id = 0, price = 599, title = "GEM VAULT", blurb = "1500 GEMS", order = 7, reward = { gems = 1500 }, ribbon = "BEST VALUE" },
 	STARTER_PACK = {
 		id = 0,
 		price = 49,
 		title = "STARTER PACK",
-		blurb = "SCATTER GUN, COINS AND GEMS",
+		blurb = "SCATTER GUN AND COINS",
 		order = 8,
-		reward = { gun = "GunScatter", coins = 1000, gems = 150 },
+		reward = { gun = "GunScatter", coins = 3000 },
 		ribbon = "ONE TIME",
 	},
 	REVIVE = { id = 0, price = 15, title = "REVIVE", blurb = "BACK IN THE FIGHT, FULL HEALTH", order = 9 },
@@ -294,6 +313,9 @@ Economy.PRODUCTS = {
 } :: { [string]: Product }
 
 Economy.BOOST_SECONDS = 15 * 60
-Economy.UNUSED_REVIVE_GEMS = 25 -- when the run is over before a bought revive arrives
+Economy.UNUSED_REVIVE_COINS = 300 -- when the run is over before a bought revive arrives, level 1 coins
+
+-- only for saves from before there was one currency: what each gem becomes when such a save is loaded
+Economy.COINS_PER_OLD_GEM = 15
 
 return Economy

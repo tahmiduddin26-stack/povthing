@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
 local Curve = require(Shared.Layouts.Curve)
 local GameConfig = require(Shared.GameConfig)
+local GroundColors = require(Shared.GroundColors)
 local Models = require(Shared.Models)
 local Moves = require(Shared.Moves)
 local Rigs = require(Shared.Rigs)
@@ -91,15 +92,29 @@ end
 -- PLATFORMS (their parts are moved by ArenaView) -----------------------------------------------------------------------
 
 function ArenaGear.box(base: CFrame, p: Arena.Platform, bottom: number, colors: Colors, parent: Instance, parts: { BasePart })
-	table.insert(parts, plain(Vector3.new(p.half * 2, p.top - bottom, p.halfZ * 2), base * CFrame.new(0, (p.top + bottom) / 2, 0), colors.deck, parent))
+	table.insert(
+		parts,
+		plain(
+			Vector3.new(p.half * 2, p.top - bottom, p.halfZ * 2),
+			base * CFrame.new(0, (p.top + bottom) / 2, 0),
+			GroundColors.shade(colors.deck, p.id),
+			parent
+		)
+	)
 end
 
 function ArenaGear.slab(base: CFrame, p: Arena.Platform, colors: Colors, parent: Instance, parts: { BasePart })
 	local long, wide = math.max(p.half, p.halfZ), math.min(p.half, p.halfZ)
 	local turn = if p.half >= p.halfZ then CFrame.identity else CFrame.Angles(0, math.pi / 2, 0)
-	table.insert(parts, piece("ParkSlab", "Body", base * CFrame.new(0, p.top - 3, 0) * turn, Vector3.new(long / 11, 1, wide / 6), colors.deck, parent))
+	table.insert(
+		parts,
+		piece("ParkSlab", "Body", base * CFrame.new(0, p.top - 3, 0) * turn, Vector3.new(long / 11, 1, wide / 6), GroundColors.shade(colors.deck, p.id), parent)
+	)
 	local tall = p.top - 2 + 1 -- a little into the floor
-	table.insert(parts, plain(Vector3.new(p.half * 2 - 2.4, tall, p.halfZ * 2 - 2.4), base * CFrame.new(0, tall / 2 - 1, 0), colors.side, parent))
+	table.insert(
+		parts,
+		plain(Vector3.new(p.half * 2 - 2.4, tall, p.halfZ * 2 - 2.4), base * CFrame.new(0, tall / 2 - 1, 0), GroundColors.shade(colors.side, p.id), parent)
+	)
 end
 
 function ArenaGear.floater(base: CFrame, p: Arena.Platform, colors: Colors, parent: Instance, parts: { BasePart })

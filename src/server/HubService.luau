@@ -4,6 +4,7 @@
 -- attributes FlyAt (server time of the start), FlyLevel and FlyPortal (true = it ends when they walk out). FlyAt is nil when they stay.
 -- Pad state is broadcast as attributes on workspace.Hub.Pads.Pad1..n: Leader (UserId), Level, Best (the planet that suits everybody),
 -- Players and Guests (csv of UserIds, guests have not reached Level yet), EndsAt (server time, 0 while a player waits alone). 0 or "" when empty.
+-- Power = the strongest on the pad. Nothing starts a planet that is too dangerous for them (RunService.canStart).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,7 @@ local GameConfig = require(Shared.GameConfig)
 local HubLayout = require(Shared.HubLayout)
 local Models = require(Shared.Models)
 local Planets = require(Shared.Planets)
+local Power = require(Shared.Power)
 local Remotes = require(Shared.Remotes)
 local Rigs = require(Shared.Rigs)
 local Worlds = require(Shared.Worlds)
@@ -28,7 +30,7 @@ type Pad = {
 	endsAt: number, -- 0 = nobody to play with yet
 }
 
-type Trip = { level: number, endsAt: number, portal: boolean }
+type Trip = { level: number, endsAt: number, portal: boolean, solo: boolean? }
 
 local COUNTDOWN = 10 -- from the second player on
 local COUNTDOWN_FULL = 5
@@ -57,9 +59,15 @@ local function runService(): any
 	return require(script.Parent:WaitForChild("RunService")) :: any
 end
 
+local function joins(): any
+	return require(script.Parent:WaitForChild("Joins")) :: any
+end
+
 local function dataService(): any
 	return require(script.Parent:WaitForChild("DataService")) :: any
 end
+
+-- in the hub, not on the way anywhere (server/Joins asks before it lets somebody wait)
 
 ---------------------------------------------------------------- building
 
@@ -226,6 +234,7 @@ local function publish(pad: Pad)
 	pad.model:SetAttribute("Best", if leader then pad.best else 0)
 	pad.model:SetAttribute("Guests", table.concat(guests, ","))
 	pad.model:SetAttribute("Players", table.concat(ids, ","))
+	pad.model:SetAttribute("Power", if leader then runService().strongest(pad.members) else 0)
 	pad.model:SetAttribute("EndsAt", if leader then pad.endsAt else 0)
 end
 
@@ -237,7 +246,8 @@ local function settle(pad: Pad)
 		for _, player in pad.members do
 			pad.best = math.min(pad.best, nextPlanet(player))
 		end
-		pad.level = math.min(pad.picked or pad.best, openPlanet(leader))
+		pad.best = runService().pick(pad.members, pad.best)
+		pad.level = runService().pick(pad.members, math.min(pad.picked or pad.best, openPlanet(leader)))
 	end
 	local now = workspace:GetServerTimeNow()
 	if #pad.members < MIN_PARTY then
@@ -257,6 +267,15 @@ end
 
 -- in the hub and not on the way into a run
 local function isFree(player: Player): boolean
+	local started = startedAt[player]
+	if player:GetAttribute("JoinRun") ~= nil then -- waiting for a run (server/Joins): no pad or portal takes them
+		return false
+	end
+	return player.Parent == Players and player:GetAttribute("RunId") == nil and (not started or os.clock() - started > START_GUARD)
+end
+
+-- server/Joins: not waiting for a run is asked there
+function HubService.isFree(player: Player): boolean
 	local started = startedAt[player]
 	return player.Parent == Players and player:GetAttribute("RunId") == nil and (not started or os.clock() - started > START_GUARD)
 end
@@ -335,10 +354,19 @@ end
 local function showTrip(player: Player, trip: Trip?)
 	player:SetAttribute("FlyLevel", if trip then trip.level else nil)
 	player:SetAttribute("FlyPortal", if trip then trip.portal else nil)
+	player:SetAttribute("FlySolo", if trip then trip.solo else nil)
 	player:SetAttribute("FlyAt", if trip then trip.endsAt else nil)
 end
 
+-- every start from the hub comes through here
 local function launch(players: { Player }, level: number)
+	if not runService().canStart(players, level) then
+		for _, player in players do
+			showTrip(player, nil)
+			toast(player, Power.refusal(runService().strongest(players), level))
+		end
+		return
+	end
 	for _, player in players do
 		leave(player)
 		ignored[player] = true
@@ -364,6 +392,13 @@ local function launch(players: { Player }, level: number)
 end
 
 local function launchPad(pad: Pad)
+	local planned = pad.level
+	settle(pad) -- somebody may have changed their gun since they stepped on
+	if pad.level < planned then
+		for _, player in pad.members do
+			toast(player, `{Worlds.level(planned).title} IS TOO DANGEROUS. FLYING TO {Worlds.level(pad.level).title}`)
+		end
+	end
 	launch(table.clone(pad.members), pad.level)
 end
 
@@ -374,6 +409,18 @@ local function inPortal(position: Vector3, wide: boolean): boolean
 	local at = HubLayout.cframe(spec.x, spec.z, 0):PointToObjectSpace(position)
 	local more = if wide then spec.leave else 0
 	return math.abs(at.X) < spec.inside.X + more and at.Z < 1 and at.Z > -spec.inside.Y - more
+end
+
+-- where PLAY and the portal go: the next planet, or the newest one before it that is not too dangerous
+local function safePlanet(player: Player): number
+	local wanted = nextPlanet(player)
+	local level = runService().pick({ player }, wanted)
+	if level < wanted then
+		local toasts = Remotes.event("Toast")
+		toasts:FireClient(player, `{Worlds.level(wanted).title}: {Power.refusal(runService().strongest({ player }), wanted)}`, "info")
+		toasts:FireClient(player, `FLYING TO {Worlds.level(level).title} INSTEAD`, "info")
+	end
+	return level
 end
 
 local function startTrip(player: Player, level: number, portal: boolean)
@@ -390,6 +437,33 @@ local function stopTrip(player: Player)
 	end
 end
 
+-- server/Joins: they are about to fly into a running game, so no pad and no countdown keeps them
+function HubService.claim(player: Player)
+	leave(player)
+	stopTrip(player)
+	staying[player] = true -- calling the join off inside the portal does not start a countdown
+end
+
+-- joining did not work: the countdown stands still until they press SOLO, JOIN or CANCEL
+function HubService.holdTrip(player: Player)
+	local trip = trips[player]
+	if trip then
+		trip.endsAt = math.huge
+		showTrip(player, trip)
+	end
+end
+
+-- the game they wanted could not take them: their own run, on the planet they asked for when they may
+function HubService.flyAlone(player: Player, planet: number)
+	if not HubService.isFree(player) or not dataService().get(player) then
+		return
+	end
+	local level = if planet <= openPlanet(player) and runService().canStart({ player }, planet) then planet else safePlanet(player)
+	startTrip(player, level, false)
+	trips[player].solo = true
+	showTrip(player, trips[player])
+end
+
 local function watchPortal(player: Player, position: Vector3)
 	local trip = trips[player]
 	if not inPortal(position, trip ~= nil or staying[player] == true) then
@@ -398,7 +472,7 @@ local function watchPortal(player: Player, position: Vector3)
 			stopTrip(player)
 		end
 	elseif not trip and not staying[player] and dataService().get(player) then
-		startTrip(player, nextPlanet(player), true)
+		startTrip(player, safePlanet(player), true)
 	end
 end
 
@@ -497,6 +571,9 @@ local function connectActions()
 		if not level then
 			return false, problem
 		end
+		if not runService().canStart(pad.members, level) then
+			return false, Power.refusal(runService().strongest(pad.members), level)
+		end
 		pad.picked = level
 		settle(pad)
 		return true, level
@@ -529,19 +606,41 @@ local function connectActions()
 		return true, nil
 	end)
 	actions.handle("PlaySolo", function(player: Player, data: any): (boolean, any)
+		joins().cancel(player) -- flying on their own means they stop waiting
 		if not isFree(player) then
 			return false, "ALREADY PLAYING"
 		end
-		local level: number?, problem = nextPlanet(player), ""
-		if data.level ~= nil then
-			level, problem = askedLevel(player, data)
-		end
 		local root = rootOf(player)
-		if not level or not root then
+		if not root then
+			return false, ""
+		end
+		local level: number?, problem = nil, ""
+		if data.level == nil then
+			level = safePlanet(player)
+		else
+			level, problem = askedLevel(player, data)
+			if level and not runService().canStart({ player }, level) then
+				return false, Power.refusal(runService().strongest({ player }), level)
+			end
+		end
+		if not level then
 			return false, problem
 		end
 		startTrip(player, level, inPortal(root.Position, true))
+		if data.solo == true then -- SOLO was picked in the planet picker: the countdown does not ask again
+			trips[player].solo = true
+			showTrip(player, trips[player])
+		end
 		return true, level
+	end)
+	-- SOLO on the countdown: no more waiting
+	actions.handle("PlayNow", function(player: Player): (boolean, any)
+		local trip = trips[player]
+		if not trip then
+			return false, ""
+		end
+		trip.endsAt = workspace:GetServerTimeNow()
+		return true, nil
 	end)
 	actions.handle("PlayStop", function(player: Player): (boolean, any)
 		staying[player] = true
@@ -598,6 +697,7 @@ function HubService.returnPlayer(player: Player)
 		humanoid.Health = humanoid.MaxHealth
 	end
 	player:SetAttribute("RunId", nil)
+	player:SetAttribute("RunPlanet", nil)
 end
 
 local function addPlayer(player: Player)
