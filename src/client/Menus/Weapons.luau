@@ -1,5 +1,6 @@
 --!strict
--- The WEAPONS page: every gun, what it is good at, its level, and one big button to buy or upgrade it. Its second part is Menus/Gadgets.
+-- The WEAPONS page: every gun, what it is good at, its level, one big button to buy or upgrade it with coins,
+-- and what it costs with Robux, at level 1 and at max level. Its second part is Menus/Gadgets.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -59,10 +60,6 @@ for _, stat in STATS do
 	for _, gun in Weapons.guns do
 		stat.most = math.max(stat.most, stat.value(gun, Weapons.GUN_LEVELS))
 	end
-end
-
-local function robuxKey(id: string): string
-	return Economy.GUN_PASSES[id] or ""
 end
 
 local function statusOf(gun: Weapons.Gun, profile: any): string
@@ -127,77 +124,99 @@ function Page.build(menu: any, area: Frame, section: string?): any
 	main = menu.priceButton({
 		Name = "Main",
 		TextSize = 38,
-		Position = UDim2.fromOffset(4, 276),
-		Size = UDim2.fromOffset(374, 76),
+		Position = UDim2.fromOffset(4, 274),
+		Size = UDim2.fromOffset(374, 64),
 		OnClick = function()
-			local gun = chosen
-			if profile.guns[gun.id] then
-				menu.act({ button = main.button, label = main.label, name = "UpgradeGun", data = { id = gun.id }, sound = "Purchase" })
-			elseif gun.robux then
-				menu.buy(main.button, main.label, robuxKey(gun.id))
-			else
-				menu.act({ button = main.button, label = main.label, name = "BuyGun", data = { id = gun.id }, sound = "Purchase", quiet = true })
-			end
+			local name = if profile.guns[chosen.id] then "UpgradeGun" else "BuyGun"
+			menu.act({ button = main.button, label = main.label, name = name, data = { id = chosen.id }, sound = "Purchase", quiet = name == "BuyGun" })
 		end,
 		Parent = side,
 	})
 	equip = menu.priceButton({
 		Name = "Equip",
-		TextSize = 30,
-		Position = UDim2.fromOffset(4, 362),
-		Size = UDim2.fromOffset(374, 52),
+		TextSize = 28,
+		Position = UDim2.fromOffset(4, 350),
+		Size = UDim2.fromOffset(374, 64),
 		OnClick = function()
-			if profile.guns[chosen.id] then
-				menu.act({ button = equip.button, label = equip.label, name = "EquipGun", data = { id = chosen.id }, sound = "CardPick" })
-			else
-				menu.buy(equip.button, equip.label, robuxKey(chosen.id))
-			end
+			menu.act({ button = equip.button, label = equip.label, name = "EquipGun", data = { id = chosen.id }, sound = "CardPick" })
 		end,
 		Parent = side,
 	})
 
-	local function paintNext(level: number?)
-		if not level then
-			nextTitle.Text = "GROWS WITH YOU"
-			nextWords.Text = `{Weapons.GUN_LEVELS} LEVELS OF MORE DAMAGE`
-		elseif level >= Weapons.GUN_LEVELS then
+	-- WITH ROBUX: the gun at level 1 next to the gun at max level. A gun you own only has the second one, beside EQUIP
+	local orWords = UI.label({
+		Text = "OR WITH ROBUX",
+		TextSize = 22,
+		Role = "title",
+		Position = UDim2.fromOffset(4, 262),
+		Size = UDim2.fromOffset(374, 26),
+		Parent = side,
+	})
+	local function offer(name: string, title: string, variant: string, x: number, keys: { [string]: string })
+		local button, price
+		button, price = UI.button({
+			Name = name,
+			Variant = variant,
+			TextSize = 32,
+			Position = UDim2.fromOffset(x, 294),
+			Size = UDim2.fromOffset(182, 120),
+			OnClick = function()
+				menu.buy(button, price, keys[chosen.id])
+			end,
+			Parent = side,
+		})
+		local head = UI.label({ Text = title, TextSize = 26, Role = "title", Size = UDim2.new(1, -16, 0, 30), Parent = button })
+		local words = UI.label({ TextSize = 18, Position = UDim2.fromOffset(8, 42), Size = UDim2.new(1, -16, 0, 24), Parent = button })
+		return function(level: number?) -- nil = not on offer
+			button.Visible = level ~= nil
+			if not level then
+				return
+			end
+			local key = keys[chosen.id]
+			local small = profile.guns[chosen.id] ~= nil
+			button.Position = UDim2.fromOffset(x, if small then 350 else 294)
+			button.Size = UDim2.fromOffset(182, if small then 64 else 120)
+			head.Position = UDim2.fromOffset(8, if small then 4 else 10)
+			words.Visible = not small
+			words.Text = `DAMAGE {UI.number(math.floor(power(chosen, level) + 0.5))}`
+			price.Position = UDim2.fromOffset(8, if small then 30 else 70)
+			price.Size = UDim2.new(1, -16, 0, if small then 30 else 40)
+			price.Text = if menu.onSale(key) then robuxPrices[key] or "" else "COMING SOON"
+			UI.setEnabled(button, menu.onSale(key))
+		end
+	end
+	local offerFirst = offer("RobuxFirst", "LEVEL 1", "card", 4, Economy.GUN_PASSES)
+	local offerMax = offer("RobuxMax", "MAX LEVEL", "teal", 196, Economy.GUN_MAX)
+
+	local function paintOwned(level: number)
+		local top = level >= Weapons.GUN_LEVELS
+		if top then
 			nextTitle.Text = "MAX LEVEL"
 			nextWords.Text = "AS STRONG AS IT GETS"
+			main.set("MAX LEVEL", nil, false)
 		else
 			nextTitle.Text = `LEVEL {level + 1} GIVES`
 			nextWords.Text = `DAMAGE {UI.number(math.floor(power(chosen, level) + 0.5))} > {UI.number(math.floor(power(chosen, level + 1) + 0.5))}`
+			local cost = Weapons.gunUpgradeCost(chosen, level)
+			main.set(`UPGRADE {UI.number(cost)}`, "coin", profile.coins >= cost, "yellow")
 		end
+		equip.button.Size = UDim2.fromOffset(if top then 374 else 182, 64)
+		local on = profile.gun == chosen.id
+		equip.set(if on then "EQUIPPED" else "EQUIP", nil, not on, "teal")
+		offerFirst(nil)
+		offerMax(if top then nil else Weapons.GUN_LEVELS)
 	end
 
-	local function paintMain(level: number?)
-		if level then
-			if level >= Weapons.GUN_LEVELS then
-				main.set("MAX LEVEL", nil, false)
-			else
-				local cost = Weapons.gunUpgradeCost(chosen, level)
-				main.set(`UPGRADE {UI.number(cost)}`, "coin", profile.coins >= cost, "yellow")
-			end
-		elseif chosen.robux then
-			main.set(`GET IT {robuxPrices[chosen.id] or ""}`, nil, menu.onSale(robuxKey(chosen.id)), "teal")
+	local function paintNew()
+		if chosen.robux then
+			nextTitle.Text = "SPECIAL GUN"
+			nextWords.Text = "ROBUX ONLY, YOURS FOREVER"
 		else
-			main.set(`BUY {UI.number(chosen.coins)}`, "coin", profile.coins >= chosen.coins, "yellow")
+			local cost = chosen.coins
+			main.set(`BUY {UI.number(cost)}`, "coin", profile.coins >= cost, "yellow")
 		end
-	end
-
-	-- the small button equips a gun you own, and buys one you do not with Robux
-	local function paintEquip(level: number?)
-		if profile.gun == chosen.id then
-			equip.set("EQUIPPED", nil, false)
-		elseif level then
-			equip.set("EQUIP", nil, true, "teal")
-		elseif chosen.robux then
-			equip.set("YOURS FOREVER", nil, false)
-		elseif menu.onSale(robuxKey(chosen.id)) then
-			equip.set(`OR BUY {robuxPrices[chosen.id] or ""}`, nil, true, "teal")
-		else
-			local missing = chosen.coins - profile.coins
-			equip.set(if missing > 0 then `NEED {UI.number(missing)} MORE COINS` else "YOU CAN BUY IT!", nil, false)
-		end
+		offerFirst(1)
+		offerMax(Weapons.GUN_LEVELS)
 	end
 
 	function paint()
@@ -208,18 +227,28 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			bars[i].set(stat.value(chosen, level or 1) / stat.most, 0.25)
 			bars[i].label.Text = if stat.words then stat.words(chosen, level or 1) else ""
 		end
-		paintNext(level)
-		paintMain(level)
-		paintEquip(level)
+		local new = level == nil
+		nextPanel.Visible = not new or chosen.robux == true
+		main.button.Visible = not new or not chosen.robux
+		main.button.Position = UDim2.fromOffset(4, if new then 188 else 274)
+		equip.button.Visible = not new
+		orWords.Visible = new and not chosen.robux
+		if level then
+			paintOwned(level)
+		else
+			paintNew()
+		end
 	end
 
-	for id, key in Economy.GUN_PASSES do
-		menu.price(key, function(text: string)
-			robuxPrices[id] = text
-			if profile and chosen.id == id then
-				paint()
-			end
-		end)
+	for _, keys in { Economy.GUN_PASSES, Economy.GUN_MAX } do
+		for id, key in keys do
+			menu.price(key, function(text: string)
+				robuxPrices[key] = text
+				if profile and chosen.id == id then
+					paint()
+				end
+			end)
+		end
 	end
 
 	return {

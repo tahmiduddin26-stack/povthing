@@ -6,7 +6,7 @@
 export type Reward = { coins: number?, gun: string?, hero: string?, style: string? }
 export type Quest = { id: string, event: string, text: string, goal: number, coins: number, from: number? }
 export type Pass = { id: number, price: number, title: string, blurb: string, order: number }
-export type Product = { id: number, price: number, title: string, blurb: string, order: number, reward: Reward?, ribbon: string? }
+export type Product = { id: number, price: number, title: string, blurb: string, order: number, reward: Reward?, ribbon: string?, maxGun: string? }
 export type Code = { reward: Reward, ends: number? }
 
 local Extras = require(script.Parent.Extras)
@@ -262,24 +262,24 @@ Economy.CODES = {
 -- ROBUX. Id 0 = not created yet: free in Studio, closed in the real game --------------------------------------------
 
 Economy.PASSES = {
-	VIP = { id = 0, price = 299, title = "VIP", blurb = "+25% COINS, DAILY COINS, VIP TAG", order = 1 },
-	DOUBLE_COINS = { id = 0, price = 249, title = "2X COINS", blurb = "DOUBLE COINS FROM EVERY RUN", order = 2 },
-	FOURTH_CARD = { id = 0, price = 199, title = "4TH CARD", blurb = "CHOOSE FROM 4 CARDS", order = 3 },
-	EXTRA_REVIVE = { id = 0, price = 149, title = "EXTRA REVIVE", blurb = "ONE MORE REVIVE EVERY RUN", order = 4 },
-	HERO_NOVA = { id = 0, price = 399, title = "NOVA", blurb = "+18% DAMAGE AND A SUPERNOVA", order = 5 },
-	GUN_STAR = { id = 0, price = 349, title = "STAR CANNON", blurb = "SHOOTING STARS THAT BURST", order = 6 },
-	PREMIUM_PASS = { id = 0, price = 299, title = "PREMIUM PASS", blurb = "30 MORE REWARDS EVERY SEASON", order = 7 },
+	VIP = { id = 2132927869, price = 299, title = "VIP", blurb = "+25% COINS, DAILY COINS, VIP TAG", order = 1 },
+	DOUBLE_COINS = { id = 2133345198, price = 249, title = "2X COINS", blurb = "DOUBLE COINS FROM EVERY RUN", order = 2 },
+	FOURTH_CARD = { id = 2133476884, price = 199, title = "4TH CARD", blurb = "CHOOSE FROM 4 CARDS", order = 3 },
+	EXTRA_REVIVE = { id = 2133051590, price = 149, title = "EXTRA REVIVE", blurb = "ONE MORE REVIVE EVERY RUN", order = 4 },
+	HERO_NOVA = { id = 2133293294, price = 399, title = "NOVA", blurb = "+18% DAMAGE AND A SUPERNOVA", order = 5 },
+	GUN_STAR = { id = 2133097551, price = 130, title = "STAR CANNON", blurb = "SHOOTING STARS THAT BURST", order = 6 },
+	PREMIUM_PASS = { id = 2133373190, price = 299, title = "PREMIUM PASS", blurb = "30 MORE REWARDS EVERY SEASON", order = 7 },
 	-- a shortcut past the coins, sold at the weapons stall only
-	GUN_SCATTER = { id = 0, price = 35, title = "SCATTER", blurb = "YOURS FOREVER", order = 8 },
-	GUN_BUZZ = { id = 0, price = 99, title = "BUZZ", blurb = "YOURS FOREVER", order = 9 },
-	GUN_RANGER = { id = 0, price = 149, title = "RANGER", blurb = "YOURS FOREVER", order = 10 },
-	GUN_FROSTRAY = { id = 0, price = 199, title = "FROST RAY", blurb = "YOURS FOREVER", order = 11 },
-	GUN_BOOMTUBE = { id = 0, price = 249, title = "BOOMTUBE", blurb = "YOURS FOREVER", order = 12 },
-	GUN_ZAPCOIL = { id = 0, price = 299, title = "ZAPCOIL", blurb = "YOURS FOREVER", order = 13 },
+	GUN_SCATTER = { id = 2132883791, price = 5, title = "SCATTER", blurb = "YOURS FOREVER", order = 8 },
+	GUN_BUZZ = { id = 2133435294, price = 15, title = "BUZZ", blurb = "YOURS FOREVER", order = 9 },
+	GUN_RANGER = { id = 2132993440, price = 30, title = "RANGER", blurb = "YOURS FOREVER", order = 10 },
+	GUN_FROSTRAY = { id = 2132869720, price = 50, title = "FROST RAY", blurb = "YOURS FOREVER", order = 11 },
+	GUN_BOOMTUBE = { id = 2132913940, price = 75, title = "BOOMTUBE", blurb = "YOURS FOREVER", order = 12 },
+	GUN_ZAPCOIL = { id = 2133101262, price = 100, title = "ZAPCOIL", blurb = "YOURS FOREVER", order = 13 },
 	-- heroes sold for Robux only, at the heroes stall
-	HERO_SHADE = { id = 0, price = 30, title = "SHADE", blurb = "+12% CRITICAL HITS", order = 14 },
-	HERO_DISCO = { id = 0, price = 30, title = "DJ DISCO", blurb = "+12% MOVE SPEED", order = 15 },
-	HERO_FANG = { id = 0, price = 199, title = "FANG", blurb = "+35% MAX HEALTH", order = 16 },
+	HERO_SHADE = { id = 2132857814, price = 30, title = "SHADE", blurb = "+12% CRITICAL HITS", order = 14 },
+	HERO_DISCO = { id = 2133419187, price = 30, title = "DJ DISCO", blurb = "+12% MOVE SPEED", order = 15 },
+	HERO_FANG = { id = 2132846230, price = 199, title = "FANG", blurb = "+35% MAX HEALTH", order = 16 },
 } :: { [string]: Pass }
 
 -- the pass that sells each gun for Robux
@@ -310,11 +310,11 @@ for gun, pass in Economy.GUN_PASSES do
 end
 
 Economy.PRODUCTS = {
-	COINS_1 = { id = 0, price = 49, title = "COIN BAG", blurb = "A QUICK BOOST", order = 1, reward = { coins = 1200 } },
-	COINS_2 = { id = 0, price = 129, title = "COIN CHEST", blurb = "GOOD VALUE", order = 2, reward = { coins = 4000 }, ribbon = "GOOD VALUE" },
-	COINS_3 = { id = 0, price = 299, title = "COIN VAULT", blurb = "BEST VALUE", order = 3, reward = { coins = 12000 }, ribbon = "BEST VALUE" },
+	COINS_1 = { id = 3752093451, price = 49, title = "COIN BAG", blurb = "A QUICK BOOST", order = 1, reward = { coins = 1200 } },
+	COINS_2 = { id = 3752094219, price = 129, title = "COIN CHEST", blurb = "GOOD VALUE", order = 2, reward = { coins = 4000 }, ribbon = "GOOD VALUE" },
+	COINS_3 = { id = 3752094238, price = 299, title = "COIN VAULT", blurb = "BEST VALUE", order = 3, reward = { coins = 12000 }, ribbon = "BEST VALUE" },
 	STARTER_PACK = {
-		id = 0,
+		id = 3752094282,
 		price = 49,
 		title = "STARTER PACK",
 		blurb = "SCATTER GUN AND COINS",
@@ -322,9 +322,30 @@ Economy.PRODUCTS = {
 		reward = { gun = "GunScatter", coins = 3000 },
 		ribbon = "ONE TIME",
 	},
-	REVIVE = { id = 0, price = 15, title = "REVIVE", blurb = "BACK IN THE FIGHT, FULL HEALTH", order = 9 },
-	SERVER_BOOST = { id = 0, price = 59, title = "SERVER BOOST", blurb = "2X COINS FOR EVERYONE, 15 MINUTES", order = 10 },
+	REVIVE = { id = 3752094302, price = 15, title = "REVIVE", blurb = "BACK IN THE FIGHT, FULL HEALTH", order = 9 },
+	SERVER_BOOST = { id = 3752094322, price = 59, title = "SERVER BOOST", blurb = "2X COINS FOR EVERYONE, 15 MINUTES", order = 10 },
 } :: { [string]: Product }
+
+-- every gun at its highest level, the gun itself included. Always dearer than the pass that sells the gun at level 1
+Economy.GUN_MAX = {} :: { [string]: string }
+for i, offer in
+	{
+		{ gun = "GunPopper", key = "MAX_POPPER", id = 3752098478, price = 10, title = "POPPER MAX" },
+		{ gun = "GunScatter", key = "MAX_SCATTER", id = 3752098506, price = 20, title = "SCATTER MAX" },
+		{ gun = "GunBuzz", key = "MAX_BUZZ", id = 3752098533, price = 35, title = "BUZZ MAX" },
+		{ gun = "GunRanger", key = "MAX_RANGER", id = 3752098561, price = 60, title = "RANGER MAX" },
+		{ gun = "GunFrostray", key = "MAX_FROSTRAY", id = 3752098587, price = 90, title = "FROST RAY MAX" },
+		{ gun = "GunBoomtube", key = "MAX_BOOMTUBE", id = 3752098614, price = 120, title = "BOOMTUBE MAX" },
+		{ gun = "GunZapcoil", key = "MAX_ZAPCOIL", id = 3752098635, price = 160, title = "ZAPCOIL MAX" },
+		{ gun = "GunStarcannon", key = "MAX_STAR", id = 3752098667, price = 200, title = "STAR CANNON MAX" },
+	}
+do
+	Economy.GUN_MAX[offer.gun] = offer.key
+	Economy.PRODUCTS[offer.key] =
+		{ id = offer.id, price = offer.price, title = offer.title, blurb = "THE GUN AT MAX LEVEL", order = 20 + i, maxGun = offer.gun }
+end
+-- a second receipt for a gun that is at max already: level 1 coins for each Robux, as good as the COIN VAULT
+Economy.COINS_PER_ROBUX = 40
 
 Economy.BOOST_SECONDS = 15 * 60
 Economy.UNUSED_REVIVE_COINS = 300 -- when the run is over before a bought revive arrives, level 1 coins

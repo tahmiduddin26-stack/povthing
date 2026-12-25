@@ -15,6 +15,11 @@ local GameConfig = {
 		FirstBoss = 2492027458358234,
 		Planet10 = 1925387203814197,
 		SevenDays = 4394156962356984,
+		Kills1000 = 1849461555810240,
+		Kills10000 = 155798311443524,
+		Planet5 = 1289171723431216,
+		Planet25 = 2011884213843727,
+		FiveGuns = 3850068289599985,
 	} :: { [string]: number },
 
 	-- the notification about the next daily reward (server/Reminders). Empty MessageId = no notifications, no REMIND ME button

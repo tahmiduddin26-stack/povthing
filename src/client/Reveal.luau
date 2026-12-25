@@ -394,7 +394,10 @@ local function onProfile(profile: any)
 	end
 	for id in profile.guns do
 		local gun = Weapons.gunById[id]
-		if gun and not before.guns[id] and id ~= packed then
+		local top = profile.guns[id] >= Weapons.GUN_LEVELS
+		if gun and top and (before.guns[id] or 0) < Weapons.GUN_LEVELS then
+			table.insert(found, { title = "MAX LEVEL!", line = gun.blurb, color = gun.color, parts = { { model = id, text = gun.title } } })
+		elseif gun and not before.guns[id] and id ~= packed then
 			table.insert(found, { title = gun.title, line = gun.blurb, color = gun.color, parts = { { model = id, text = gun.title } } })
 		end
 	end

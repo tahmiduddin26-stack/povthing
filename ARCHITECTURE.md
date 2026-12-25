@@ -227,6 +227,8 @@ Admin command `Power { kind }` puts one in front of you.
   still in nobody's way (`HubHud.showTomorrow`). It claims today's reward first, then shows tomorrow's.
 - Badges are read from the save on every change, ids in `GameConfig.Badges`, pictures from `assets/ui/badge.py`. Roblox gives 5 free
   ones a day and a badge can never be deleted.
+- Passes and products have their ids in `shared/Economy`, pictures in `assets/ui/store` (the same `badge.py`). The game shows the price Roblox has, so change a price on both sides.
+- Every gun is also sold at max level (`Economy.GUN_MAX`, products with `maxGun`, the gun included), always dearer than its pass.
 - Notifications sleep until `GameConfig.Reminder.MessageId` is set. To wake them (the game needs 100 visits first):
   1. Creator Dashboard, the game, Engagement, Notifications: make the text `Your day {day} reward is ready: {reward}`, put its id there.
   2. Make an Open Cloud key with `user.user-notification` read and write, store it as the game's secret `NOTIFY_KEY`.

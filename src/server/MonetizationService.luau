@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local DataService = require(script.Parent.DataService)
 local HubActions = require(script.Parent.HubActions)
 local Progress = require(script.Parent.Progress)
@@ -149,12 +150,26 @@ local function revive(player: Player)
 	end
 end
 
+local function maxGun(player: Player, profile: DataService.Profile, key: string, id: string)
+	if (profile.guns[id] or 0) >= Weapons.GUN_LEVELS then
+		local reward = Economy.scaled({ coins = Economy.PRODUCTS[key].price * Economy.COINS_PER_ROBUX }, profile.unlocked)
+		local got = Progress.grant(player, reward, `Robux:{key}`)
+		DataService.toast(player, `ALREADY MAX: {Progress.describe(got)}`, "info")
+		return
+	end
+	profile.guns[id] = Weapons.GUN_LEVELS
+	profile.gun = id
+	DataService.toast(player, `{Weapons.gunById[id].title} IS MAX LEVEL!`, "good")
+end
+
 -- must not yield: the receipt is noted right after it
 local function giveProduct(player: Player, profile: DataService.Profile, key: string)
 	if key == "REVIVE" then
 		revive(player)
 	elseif key == "SERVER_BOOST" then
 		boostServer(player)
+	elseif Economy.PRODUCTS[key].maxGun then
+		maxGun(player, profile, key, Economy.PRODUCTS[key].maxGun)
 	else
 		if key == "STARTER_PACK" then
 			profile.starterPack = true
@@ -224,6 +239,8 @@ local function buyWithRobux(player: Player, data: any): (boolean, string)
 		return false, "NOT POSSIBLE"
 	elseif profile.passes[key] or (key == "STARTER_PACK" and profile.starterPack) then
 		return false, "ALREADY YOURS"
+	elseif product and product.maxGun and (profile.guns[product.maxGun] or 0) >= Weapons.GUN_LEVELS then
+		return false, "ALREADY MAX LEVEL"
 	elseif key == "REVIVE" and player:GetAttribute("Down") ~= true then
 		return false, "YOU ARE NOT DOWN"
 	elseif key == "REVIVE" and (profile.boosts.Revive or 0) > 0 then

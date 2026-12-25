@@ -25,6 +25,25 @@ local EARNED: { [string]: (DataService.Profile) -> boolean } = {
 	SevenDays = function(profile)
 		return profile.daily.streak >= 7
 	end,
+	Kills1000 = function(profile)
+		return profile.stats.kills >= 1000
+	end,
+	Kills10000 = function(profile)
+		return profile.stats.kills >= 10000
+	end,
+	Planet5 = function(profile)
+		return (profile.levels["5"] or 0) >= 1
+	end,
+	Planet25 = function(profile)
+		return (profile.levels["25"] or 0) >= 1
+	end,
+	FiveGuns = function(profile)
+		local n = 0
+		for _ in profile.guns do
+			n += 1
+		end
+		return n >= 5
+	end,
 }
 
 local Badges = {}
