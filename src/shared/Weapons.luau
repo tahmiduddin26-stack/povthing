@@ -461,7 +461,7 @@ Weapons.passives = {
 	{ id = "Regen", title = "SNACK BREAK", blurb = "+0.8 HEALTH A SECOND", stat = "regen", per = 0.8, color = rgb("8CFF9E"), icon = "flask" },
 	{ id = "Magnet", title = "STICKY GLOVES", blurb = "+30% PICKUP RANGE", stat = "magnet", per = 0.3, color = rgb("5CF2C8"), icon = "gem" },
 	{ id = "Area", title = "BIGGER IS BETTER", blurb = "+12% BLAST SIZE", stat = "area", per = 0.12, color = rgb("FF8A3D"), icon = "star" },
-	{ id = "Armor", title = "BUBBLE WRAP", blurb = "-8% DAMAGE TAKEN", stat = "armor", per = 0.08, color = rgb("C8D0E8"), icon = "crown" },
+	{ id = "Armor", title = "BUBBLE WRAP", blurb = "-8% DAMAGE TAKEN", stat = "armor", per = 0.08, color = rgb("C8D0E8"), icon = "shield" },
 	{ id = "Duration", title = "EXTRA BATTERIES", blurb = "+15% ABILITY TIME", stat = "duration", per = 0.15, color = rgb("B48CFF"), icon = "gear" },
 } :: { Passive }
 

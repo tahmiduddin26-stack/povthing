@@ -15,6 +15,7 @@ local Input = require(script.Parent.Input)
 local Joining = require(script.Parent.Joining)
 local Menus = require(script.Parent.Menus)
 local PlayPage = require(script.Parent.Menus.Play)
+local Reveal = require(script.Parent.Reveal)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
 local Verdict = require(script.Parent.Verdict)
@@ -124,6 +125,7 @@ local function buildWallet()
 	goalBar = UI.bar({ Theme = "Level", Size = UDim2.fromScale(1, 1), Color = C.Teal, TextSize = 21, Value = 0, Parent = goalButton })
 	Input.chip(goalButton, Enum.KeyCode.DPadUp, { Position = UDim2.new(0, -4, 0.5, 0) })
 	goalButton.Activated:Connect(pressGoal)
+	UI.reach(goalButton, pressGoal)
 end
 
 local function buildLevel()
@@ -1128,6 +1130,41 @@ local function buildCursorHint()
 	end)
 end
 
+-- COME BACK TOMORROW ------------------------------------------------------------------------------------------------
+
+local TOMORROW_AFTER = 8 * 60 -- seconds played today: a good stretch, but before most players leave
+local SETTLE = 2 -- seconds in the hub first
+local ranOnce = false -- a run came to its end since they joined
+local hubSince = os.clock()
+local tomorrowAsked = 0 -- day
+
+local function standing(): boolean
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	return humanoid ~= nil and humanoid.FloorMaterial ~= Enum.Material.Air
+end
+
+-- once a day, never over anything else. Whoever came through the notification sees their reward instead
+local function showTomorrow()
+	local profile = State.profile
+	local free = not (flyAt or waitingFor() or pad or guiding or Reveal.busy()) and os.clock() - hubSince > SETTLE and standing()
+	if not profile or not free then
+		return
+	end
+	if player:GetAttribute("OpenRewards") and profile.stats.runs > 0 then
+		player:SetAttribute("OpenRewards", nil)
+		Menus.open("Rewards")
+		return
+	end
+	local today = Menus.today()
+	if ranOnce and profile.tomorrow < today and tomorrowAsked < today and Menus.played() >= TOMORROW_AFTER then
+		tomorrowAsked = today
+		UI.deaf(0.6) -- nothing is pressed by accident
+		Menus.open("Tomorrow")
+		task.spawn(Menus.invoke, "TomorrowSeen")
+	end
+end
+
 -- LIFE --------------------------------------------------------------------------------------------------------------
 
 local function show()
@@ -1161,6 +1198,9 @@ local function tick()
 		end
 		menuSeen = os.clock()
 	end
+	if not root.Visible then
+		hubSince = os.clock()
+	end
 	wasReading = reading
 	countPad()
 	if root.Visible then
@@ -1172,6 +1212,7 @@ local function tick()
 		showBottom()
 		showClock()
 		showBoost()
+		showTomorrow()
 	end
 end
 
@@ -1199,7 +1240,10 @@ function HubHud.init()
 	if State.profile then
 		onProfile(State.profile)
 	end
-	Bus.on("RunStart", show)
+	Bus.on("RunStart", function()
+		ranOnce = true
+		show()
+	end)
 	Bus.on("MenuShown", show)
 	for _, name in { "FlyAt", "FlyLevel", "FlyPortal", "FlySolo", "JoinRun", "JoinWhen" } do
 		player:GetAttributeChangedSignal(name):Connect(onFlight)

@@ -4,7 +4,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local Bosses = require(Shared.Bosses)
 local Protocol = require(Shared.Protocol)
 local Climb = require(script.Parent.Climb)
@@ -196,7 +195,7 @@ end
 local function jump(self: any, e: Enemy, t: Target, left: number)
 	local L = Bosses.Leap
 	self.climb:forget(e)
-	local limit = Arena.PLAY_HALF - 4
+	local limit = self.host.layout.play - 4
 	local fromX, fromY, fromZ = e.x, e.y, e.z
 	local toX, toZ = math.clamp(t.x, -limit, limit), math.clamp(t.z, -limit, limit)
 	local mark = self.host.layout.landmark -- never into the centrepiece
@@ -270,7 +269,7 @@ function MOVES.rain(self, e, _, phase)
 			local t = targets[(i - 1) % #targets + 1]
 			local a, d = math.random() * math.pi * 2, if i <= #targets then 0 else 7 + math.random() * N.Spread
 			local begins = self.host.clock + (i - 1) / count * N.Over
-			local limit = Arena.PLAY_HALF
+			local limit = self.host.layout.play
 			local x, z = math.clamp(t.x + math.sin(a) * d, -limit, limit), math.clamp(t.z + math.cos(a) * d, -limit, limit)
 			circle(self, e, x, z, N.Radius, begins, N.Tell, e.damage * N.Damage)
 		end

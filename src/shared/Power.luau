@@ -6,6 +6,7 @@
 
 local GameConfig = require(script.Parent.GameConfig)
 local Monsters = require(script.Parent.Monsters)
+local Planets = require(script.Parent.Planets)
 local Stats = require(script.Parent.Stats)
 local Weapons = require(script.Parent.Weapons)
 local Worlds = require(script.Parent.Worlds)
@@ -110,6 +111,28 @@ function Power.pick(have: number, wanted: number, exempt: ((number) -> boolean)?
 		end
 	end
 	return 1
+end
+
+-- where PLAY goes: the newest planet up to `wanted` that is TOUGH at most. Nobody is sent to a planet that is NOT SAFE for
+-- them, they have to choose it themselves. A run that was left halfway on `wanted` goes on
+function Power.safest(have: number, wanted: number, saved: (number) -> boolean): number
+	if saved(wanted) then
+		return wanted
+	end
+	for planet = wanted, 2, -1 do
+		local band = Power.band(have, Power.need(planet))
+		if band == "ready" or band == "tough" then
+			return planet
+		end
+	end
+	return 1
+end
+
+-- the same for the profile the client knows
+function Power.play(profile: any): number
+	return Power.safest(Power.ofProfile(profile), Planets.next(profile), function(planet)
+		return Power.saved(profile, planet)
+	end)
 end
 
 return Power

@@ -94,6 +94,7 @@ local BUTTONS = Vector2.new(370, 290) -- the corner of the round buttons
 local BUTTONS_TOUCH = Vector2.new(460, 330)
 local THUMB = Vector2.new(380, 330) -- where the thumb steers
 local COLUMN = 280 -- width of health and team
+local MATE_SIDE = 72 -- the big one with its word
 local COMBO = 252 -- the combo box and its meter
 local health: Pointer
 local power: Pointer
@@ -194,6 +195,10 @@ local function stepPointers(run: State.Run)
 		local dx, dy = outOfSight(camera, friend)
 		if dx and dy then
 			aim(mate, "Mate", "heart", C.Orange, dx, dy)
+			local angle = math.atan2(dy, dx)
+			mate.tip.Position = UDim2.new(0.5, math.cos(angle) * 24, 0.5, math.sin(angle) * 24)
+			local x = if mate.x == size.X - COMBO then mate.x - HALF * 2 else mate.x -- clear of the combo box
+			mate.frame.Position = UDim2.fromOffset(math.clamp(x, MATE_SIDE, size.X - MATE_SIDE), mate.y)
 			return -- one thing at a time: they come first
 		end
 	end
@@ -257,6 +262,21 @@ function PowerHud.init()
 	root = UI.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = UI.root("PowerHud", 9) })
 	buildChips()
 	health, power, mate = buildPointer("HealthArrow"), buildPointer("PowerArrow"), buildPointer("MateArrow")
+	-- a friend who needs help is the biggest thing to run to, and says so: a heart alone looks like a health pack
+	UI.new("UIScale", { Scale = 1.7, Parent = mate.frame })
+	mate.tip.Size = UDim2.fromOffset(28, 28)
+	UI.label({
+		Name = "Word",
+		Text = "HELP!",
+		TextSize = 20,
+		Role = "title",
+		Stroke = 3,
+		ZIndex = 4,
+		AnchorPoint = CENTER,
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.fromOffset(74, 24),
+		Parent = mate.frame,
+	})
 	RunService.RenderStepped:Connect(step)
 end
 

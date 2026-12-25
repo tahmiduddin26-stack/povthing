@@ -8,6 +8,18 @@ local GameConfig = {
 	AdminIds = {} :: { number }, -- group owners and Studio are admins without being listed
 	MaxParty = 4,
 
+	-- Roblox badges by what earns them (server/Badges), 0 = not made yet
+	Badges = {
+		FirstRun = 3363697376796557,
+		FirstWin = 1798951747725792,
+		FirstBoss = 2492027458358234,
+		Planet10 = 1925387203814197,
+		SevenDays = 4394156962356984,
+	} :: { [string]: number },
+
+	-- the notification about the next daily reward (server/Reminders). Empty MessageId = no notifications, no REMIND ME button
+	Reminder = { MessageId = "", Secret = "NOTIFY_KEY" },
+
 	-- what a planet asks for next to your power (needed / yours), see shared/Power. Up to Safe = ready, up to Tough = tough,
 	-- up to Cap = not safe, over Cap = too dangerous: nobody can start it. A party counts its strongest member
 	Danger = { Safe = 1, Tough = 2, Cap = 3 },
@@ -56,6 +68,7 @@ local GameConfig = {
 	Arena = {
 		Tiles = 8, -- 8 x 8 tiles of 32 studs
 		TileSize = 32,
+		BossTileSize = 26, -- the final monster fights in a smaller arena. The walls are 16 long, so 8 * this has to be a multiple of 16
 		Spacing = 1500, -- between two arenas on the X axis
 		OriginZ = 6000,
 		OriginY = 200,
@@ -104,21 +117,25 @@ local GameConfig = {
 	Run = {
 		TickRate = 20, -- server enemy steps per second
 		SnapshotRate = 10,
-		MaxEnemies = 130,
-		EnemiesPerExtraPlayer = 13, -- on top of that
-		MaxEnemiesSurge = 170,
+		MaxEnemies = 130, -- for each player
+		MaxEnemiesSurge = 170, -- for each player
+		MaxEnemiesEver = 340, -- what phones and the network can take, two players in a surge
 		Length = 240, -- seconds until the final monster arrives
 		FirstRunLength = 130, -- level 1-1 for a brand new player
 		SurgeWarning = 3.5,
 		SurgeTime = 15,
 		SurgeSpawn = 2.6, -- spawn rate multiplier
 		SpawnRing = { 58, 78 }, -- studs from a player, just off screen
-		DamageScale = { 0.45, 0.6, 0.75, 0.85 }, -- damage taken: first run ever, then levels 1, 2 and 3. Later levels hit in full
-		HpPerMinute = 0.42,
-		HpPerExtraPlayer = 0.5, -- elites and bosses only
-		SpawnPerExtraPlayer = 0.55,
-		CardTime = 14, -- seconds to choose before one is picked for you
-		CardGap = 7, -- seconds of fighting between two card breaks. Levels earned meanwhile are picked in one go
+		DamageScale = { 0.45, 0.6, 0.75, 1 }, -- damage taken alone: first run ever, then levels 1, 2 and 3. Later levels hit in full
+		DamageScaleCrew = { 0.55, 0.85, 1, 1 }, -- the same with friends
+		HpPerMinute = 0.3,
+		HpPerExtraPlayer = 0.85, -- elites and bosses
+		CrewHp = 0.25, -- everybody else, for each extra player
+		CrewDamage = 0.12, -- monsters hit so much harder for each extra player
+		SpawnPerExtraPlayer = 1, -- two players meet twice as many monsters
+		CardTime = 10.5, -- seconds to choose, then a random one is picked for you
+		CardGap = 10, -- seconds of fighting between two card breaks
+		LevelsPerSector = 3, -- then the experience waits for the next sector. Never two levels at once
 		CardCount = 3,
 		MaxAbilities = 5,
 		MaxPassives = 5,
@@ -129,6 +146,21 @@ local GameConfig = {
 		FallTime = 9, -- the whole crew is down: seconds to use a revive before the run is lost
 		WipeTime = 1.6, -- the same when nobody has one left
 		UltKills = 45, -- kills to fill the ultimate
+	},
+
+	-- the training before the very first fight (server/School, client/Coach)
+	School = {
+		Done = 6, -- profile.tutorial from then on
+		Longest = 240, -- seconds, then the fight begins anyway
+		Speed = 0.6, -- monsters are this slow
+		Steps = { "Film", "Move", "Shoot", "Crystals", "Jump", "Hop", "Slam", "Ult", "Done" }, -- the funnel "Tutorial" in the statistics
+		-- count: monsters that come at once, ring: studs around the hero, keep: never fewer than this while it is
+		-- taught, spare: how many may come after the first ones, gems: how many of them drop a bigger crystal
+		Lessons = {
+			Shoot = { count = 6, ring = 26, keep = 0, spare = 0, gems = 3 },
+			Slam = { count = 9, ring = 20, keep = 7, spare = 60, gems = 0 },
+			Ult = { count = 20, ring = 30, keep = 14, spare = 60, gems = 0 },
+		} :: { [string]: { count: number, ring: number, keep: number, spare: number, gems: number } },
 	},
 
 	-- what guns shoot at (client/Game/Arsenal): the closest monster, but a boss in range comes first
@@ -324,9 +356,9 @@ local GameConfig = {
 	-- Rare cards (Weapons.legendaries) in the draft
 	Legendary = {
 		From = 3, -- the first card break that can have one
-		Chance = 0.015,
-		Pity = 0.006, -- more for every break without one
-		Sure = 18, -- at the latest
+		Chance = 0.025,
+		Pity = 0.011, -- more for every break without one
+		Sure = 10, -- at the latest
 		Most = 2, -- a run
 		StormTargets = 2,
 		StormRange = 14,
@@ -359,7 +391,7 @@ local GameConfig = {
 
 	-- team experience needed for the next level
 	xpFor = function(level: number): number
-		return math.floor(2 + 5 * level + 0.45 * level * level)
+		return if level <= 1 then 7 else 25 * level -- the first one is a lesson and comes at once
 	end,
 
 	Gems = {

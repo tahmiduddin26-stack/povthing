@@ -2,7 +2,7 @@
 --!native
 --!optimize 2
 -- How every monster moves: turns (model, clock, speed, attack, hurt) into one CFrame per rigid piece.
--- Runs for up to 170 monsters a frame, so everything about a model is worked out once, at first use, and kept in a Rig.
+-- Runs for up to 340 monsters a frame, so everything about a model is worked out once, at first use, and kept in a Rig.
 -- pose() keeps no memory between calls and makes no tables: the only garbage is the CFrames themselves.
 --
 -- A model's look = GAITS (how it travels) + TIERS (how heavy) + ATTACKS (by role) + SPECIAL (its own row, always wins).

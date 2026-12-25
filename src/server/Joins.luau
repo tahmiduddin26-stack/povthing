@@ -10,7 +10,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local Draft = require(Shared.Draft)
 local GameConfig = require(Shared.GameConfig)
 local Remotes = require(Shared.Remotes)
@@ -312,7 +311,7 @@ end
 
 -- in front of the crew that stands, or where the newcomer is when nobody does
 local function spot(run: any, who: any): (number, number, number)
-	local limit = Arena.PLAY_HALF - 6
+	local limit = run.host.layout.play - 6
 	local x, y, z, n = 0, 0, 0, 0
 	for _, f in run.fighters do
 		if f ~= who and not f.out and not f.down and not f.arriving then

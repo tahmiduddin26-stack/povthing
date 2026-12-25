@@ -167,6 +167,8 @@ local function buyStyle(player: Player, data: any): (boolean, string)
 		return false, "NOT POSSIBLE"
 	elseif profile.styles[style.id] then
 		return false, "ALREADY YOURS"
+	elseif style.prize then
+		return false, "ONLY FROM DAY 7"
 	end
 	local ok, message = Progress.spend(player, style.coins, `Shop:{style.id}`)
 	if not ok then
@@ -211,10 +213,17 @@ end
 
 local function setSetting(player: Player, data: any): (boolean, string)
 	local profile = DataService.get(player) :: DataService.Profile
-	if typeof(data.key) ~= "string" or profile.settings[data.key] == nil or typeof(data.value) ~= "boolean" then
+	local value: any = data.value
+	if typeof(data.key) ~= "string" or profile.settings[data.key] == nil then
+		return false, "NOT POSSIBLE"
+	elseif data.key == "music" or data.key == "sfx" then -- how loud, 0 to 1
+		if typeof(value) ~= "number" or not (value >= 0 and value <= 1) then
+			return false, "NOT POSSIBLE"
+		end
+	elseif typeof(value) ~= "boolean" then
 		return false, "NOT POSSIBLE"
 	end
-	profile.settings[data.key] = data.value
+	profile.settings[data.key] = value
 	DataService.changed(player)
 	return true, "SAVED"
 end

@@ -81,7 +81,7 @@ local function stepShot(s: Shot, root: BasePart, dt: number, from: Vector3, stee
 	params.FilterDescendantsInstances = s.solids
 	for _, pitch in SHOT.Pitches do
 		local eye = aimShot(target, yaw, pitch, distance + 1).Position
-		local out = (eye - ArenaView.origin).Z > Arena.PLAY_HALF -- behind the fence it has to look over it
+		local out = (eye - ArenaView.origin).Z > (if ArenaView.layout then ArenaView.layout.play else Arena.PLAY_HALF) -- behind the fence it has to look over it
 		if (not out or pitch > 30) and not workspace:Spherecast(target, 1, eye - target, params) then
 			want = pitch
 			break

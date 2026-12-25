@@ -4,6 +4,7 @@
 -- Nothing is created per shot or per kill: emitters, flat pictures, shapes, chunks and beams come from pools.
 -- Listens to the Bus itself. Other code may call the helpers further down (muzzle, explosion, telegraphCircle, ...).
 
+local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -94,7 +95,7 @@ end
 -- LESS FLASHING is switched on
 function Vfx.calm(): boolean
 	local settings = State.profile and State.profile.settings
-	return settings ~= nil and settings.flash == false
+	return settings ~= nil and settings.flash == false or GuiService.ReducedMotionEnabled
 end
 
 local function some(count: number): number
@@ -710,12 +711,17 @@ local function kicked(now: number): CFrame
 	return CFrame.new(kickBy * k) * CFrame.Angles(0, 0, kickRoll * k)
 end
 
+-- SCREEN SHAKE is off, or the player asked Roblox for reduced motion
+local function steady(): boolean
+	local settings = State.profile and State.profile.settings
+	return settings ~= nil and settings.shake == false or GuiService.ReducedMotionEnabled
+end
+
 -- the camera multiplies this in after placing itself
 function Vfx.shakeOffset(): CFrame
 	local now = os.clock()
 	local left = shakeLeft(now)
-	local settings = State.profile and State.profile.settings
-	if settings and settings.shake == false then
+	if steady() then
 		return CFrame.identity
 	end
 	local jolt = kicked(now)
@@ -761,8 +767,7 @@ end
 function Vfx.lens(): number
 	local now = os.clock()
 	local left = lensLeft(now)
-	local settings = State.profile and State.profile.settings
-	if math.abs(left) <= 0.0005 or (settings and settings.shake == false) then
+	if math.abs(left) <= 0.0005 or steady() then
 		return 1
 	end
 	return 1 - left * math.min((now - lensBorn) / 0.05, 1)

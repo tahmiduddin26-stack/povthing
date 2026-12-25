@@ -237,7 +237,7 @@ def solid_polys(a):
     if a["L"]:
         lx, lz, _ = a["L"]
         for n, _, poly, _ in [o for o in out if o[1] == "Solid"]:
-            if any(abs(x - lx) > 23.5 or abs(z - lz) > 23.5 for x, z in poly):
+            if any(abs(x - lx) > 23.5 * SCALE or abs(z - lz) > 23.5 * SCALE for x, z in poly):
                 a["R"].append(f"{n} of the landmark is wider than 44 x 44")
     return out
 
@@ -270,7 +270,9 @@ def air(rise, double=True):
     return t + math.sqrt(2 * (up - rise) / g)
 
 
-STEP = 3
+STEP = 1.5
+EDGE = 96 if AREA == 5 else 120  # Arena.PLAY_HALF, a boss (sector 5) has a smaller arena
+SCALE = EDGE / 120  # Builder.fit
 
 
 # hook anchors: checked apart from the code that hangs them, by sampling the places a swinging body can be -------------
@@ -330,7 +332,7 @@ def check_anchors(a):
                     x, y, z = h["x"] + math.cos(w) * math.cos(e) * r, h["y"] + math.sin(e) * r, h["z"] + math.sin(w) * math.cos(e) * r
                     if y - 3 < 1.9:
                         hits.add("the floor")
-                    if max(abs(x), abs(z)) + 1.5 > 122:
+                    if max(abs(x), abs(z)) + 1.5 > EDGE + 2:
                         hits.add("the wall")
                     for ox, oz, hx, hz, turn, low, top in near:
                         c, s = math.cos(turn), math.sin(turn)
@@ -340,7 +342,7 @@ def check_anchors(a):
         bad += [f"{name} swings into {what}" for what in hits]
         here = (h["x"], h["y"], h["z"])
         spots = [(p["x"], p["top"] + 3.5, p["z"]) for p in a["P"] if p["kind"] not in ("Orbit", "Mover", "Cannon", "Wheel", "Metronome")]
-        ground = [(x, 3.5, z) for x in range(-114, 115, 6) for z in range(-114, 115, 6) if math.dist((x, 3.5, z), here) < REACH - 1]
+        ground = [(x, 3.5, z) for x in range(6 - EDGE, EDGE - 5, 6) for z in range(6 - EDGE, EDGE - 5, 6) if math.dist((x, 3.5, z), here) < REACH - 1]
         ground = [g for g in ground if not any(math.hypot(g[0] - o[0], g[2] - o[1]) < math.hypot(o[2], o[3]) + 1 for o in solid)]
 
         def seen(places):
@@ -377,10 +379,10 @@ def check(a):
     landmark_ids = {p["id"] for p in a["P"][:40] if p["kind"] == "Solid"}
     for i, (n1, k1, p1, id1) in enumerate(solid):
         for x, z in p1:
-            if max(abs(x), abs(z)) > 120.01:
+            if max(abs(x), abs(z)) > EDGE + (0.8 if AREA == 5 else 0.01):
                 bad.append(f"{n1} outside")
                 break
-        if gap(p1, [(-20, 14), (20, 14), (20, 38), (-20, 38)]) < -0.01:
+        if gap(p1, [(x * SCALE, z * SCALE) for x, z in ((-20, 14), (20, 14), (20, 38), (-20, 38))]) < -0.01:
             bad.append(f"{n1} on the start")
         for n2, k2, p2, id2 in solid[i + 1:]:
             if k1 == k2 == "Solid":
@@ -391,7 +393,7 @@ def check(a):
     for p in a["P"]:
         if p["kind"] == "Orbit":
             near, far = p["travel"] - p["half"] * 1.42, p["travel"] + p["half"] * 1.42
-            if max(abs(p["x"]), abs(p["z"])) + far > 120:
+            if max(abs(p["x"]), abs(p["z"])) + far > EDGE:
                 bad.append("Orbit outside")
             for n, _, poly, _ in solid:
                 d = dist_point_poly(p["x"], p["z"], poly)
@@ -400,12 +402,12 @@ def check(a):
                     bad.append(f'Orbit{p["id"]} x {n}')
     # the floor: can a small (1.5) and a bulky (3) monster or player get everywhere?
     walls = [s for s in solid if s[1] != "Fan"]
-    n = int(236 / STEP)
+    n = int((EDGE * 2 - 3) / STEP)
     for r, need in ((1.5, 0.99), (3, 0.97)):
         ok = {}
         for i in range(n + 1):
             for k in range(n + 1):
-                x, z = -118 + i * STEP, -118 + k * STEP
+                x, z = 1.5 - EDGE + i * STEP, 1.5 - EDGE + k * STEP
                 hit = False
                 for _, _, poly, _ in walls:
                     if min(q[0] for q in poly) - r < x < max(q[0] for q in poly) + r and min(q[1] for q in poly) - r < z < max(q[1] for q in poly) + r and dist_point_poly(x, z, poly) < r:
@@ -413,7 +415,7 @@ def check(a):
                         break
                 if not hit:
                     ok[(i, k)] = True
-        start = (int(118 / STEP), int((118 + 26) / STEP))
+        start = (int((EDGE - 1.5) / STEP), int((EDGE - 1.5 + 26) / STEP))
         seen, todo = {start}, [start]
         while todo:
             i, k = todo.pop()
@@ -507,14 +509,14 @@ def check(a):
 def draw(a, size=480):
     im = Image.new("RGB", (size, size + 26), "#20242c")
     d = ImageDraw.Draw(im)
-    s = size / 256
-    X = lambda x: (x + 128) * s
-    Z = lambda z: (z + 128) * s + 26
+    s = size / (EDGE + 8) / 2
+    X = lambda x: (x + EDGE + 8) * s
+    Z = lambda z: (z + EDGE + 8) * s + 26
     font = ImageFont.load_default(14)
-    d.rectangle([X(-120), Z(-120), X(120), Z(120)], fill="#39404d")
+    d.rectangle([X(-EDGE), Z(-EDGE), X(EDGE), Z(EDGE)], fill="#39404d")
     if a["L"]:
         x, z, _ = a["L"]
-        d.rectangle([X(x - 22), Z(z - 22), X(x + 22), Z(z + 22)], fill="#5b4a70")
+        d.rectangle([X(x - 22 * SCALE), Z(z - 22 * SCALE), X(x + 22 * SCALE), Z(z + 22 * SCALE)], fill="#5b4a70")
     for p in a["P"]:
         k = p["kind"]
         level = min(p["top"] / 22, 1)

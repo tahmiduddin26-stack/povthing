@@ -164,7 +164,7 @@ end
 
 local function shakes(): number
 	local settings = State.profile and State.profile.settings
-	return if settings and settings.shake == false then 0 else 1
+	return if settings and settings.shake == false or UI.still() then 0 else 1
 end
 
 local function land()
@@ -393,7 +393,8 @@ function Title.init()
 		TitleCast.hero(heroName())
 	end)
 	-- RunClosed: called off while it was still building. Flight: the trip shows itself
-	for _, message in { "RunStart", "RunClosed", "Flight" } do
+	-- Film: the opening (client/Intro)
+	for _, message in { "RunStart", "RunClosed", "Flight", "Film" } do
 		Bus.on(message, function()
 			building = false
 			if State.run or not joining or message == "Flight" then

@@ -33,6 +33,8 @@ local function statusOf(style: Extras.Style, profile: any): string
 		return `{what}: ON`
 	elseif profile.styles[style.id] then
 		return `{what}: YOURS`
+	elseif style.prize then
+		return `{what}: DAY 7 ONLY`
 	end
 	return `{what}: {UI.number(style.coins)} COINS`
 end
@@ -276,11 +278,16 @@ function Style.build(menu: any, area: Frame): any
 		on = Extras.styleById[profile.burst]
 		burst.Text = if on then on.title else "NORMAL GOO"
 		foot.Text = if chosen.kind == "trail" then "TRAIL" else "KILL EFFECT"
-		missing.Text = if not owned and short > 0 then `NEED {UI.number(short)} MORE COINS` else ""
+		missing.Text = if not owned and chosen.prize
+			then "CLAIM YOUR REWARD EVERY DAY"
+			elseif not owned and short > 0 then `NEED {UI.number(short)} MORE COINS`
+			else ""
 		if wornId(chosen, profile) == chosen.id then
 			main.set("TAKE OFF", nil, true, "plain")
 		elseif owned then
 			main.set("EQUIP", nil, true, "teal")
+		elseif chosen.prize then
+			main.set("DAY 7 REWARD", "gift", false, "yellow")
 		else
 			main.set(`BUY {UI.number(chosen.coins)}`, "coin", short <= 0, "yellow")
 		end

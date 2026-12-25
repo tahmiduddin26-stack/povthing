@@ -478,7 +478,7 @@ function Skills.start()
 			action = "Hook",
 			anchors = layout.anchors,
 			origin = ArenaView.origin,
-			limit = Vector2.new(Arena.PLAY_HALF - 8, Arena.PLAY_HALF - 8),
+			limit = Vector2.new(layout.play - 8, layout.play - 8),
 			solid = arena,
 			view = ArenaView.anchors,
 			range = Swings.Range,

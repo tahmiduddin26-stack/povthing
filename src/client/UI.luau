@@ -47,6 +47,10 @@
 --          UI.toastLane(above?)                            in a fight they sit at the bottom, nil = under the top row
 --          UI.holdToasts(who, on)                          toasts wait while a big moment is on screen
 --          UI.pressed() -> (button?, os.clock() of it)     the kit button that was pressed last
+--          UI.deaf(seconds)                                kit buttons ignore presses that long: a menu came up under the player's finger
+-- TOUCH    a tap beside a button that is smaller than a fingertip counts as a tap on it, see NEAR. UI.reach(button, fn) adds one that is not of the kit
+--          UI.small() -> boolean                           a phone: small words get bigger there, and body text takes the narrow title font
+-- PLAYER   Roblox's own accessibility settings: text size (UI.label), less transparency (UI.dim), UI.still() = reduced motion
 --          UI.sound(name)   UI.Colors   UI.Title, UI.Body (Font)
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -139,6 +143,7 @@ UI.Themes = {
 	Level = theme("FF9F2E FFD23F FFE3B8 FFE3B8 FFD28A E3CDA6 4A2100 7A4210 D13C0C A02A00", "star"),
 	Pad = theme("FF86B4 FFC2D8 FFE3EE FFE3EE FFC9DD DDBFCB 4A0A2C 8A2A58 D81E68 B3124F", "heart"),
 } :: { [string]: Theme }
+UI.Themes.Tomorrow = UI.Themes.Rewards
 local GOOD, BAD = hex("064A35"), hex("8E2200")
 local TINT = 0.77 -- how far a colour goes to white as the face of a card
 local PLATE = 0.4 -- the same behind a picture
@@ -352,6 +357,22 @@ end
 
 -- SCREENS -----------------------------------------------------------------------------------------------------------
 
+local PHONE = 500 -- points. The short side of a phone's screen is less, a tablet's is more
+
+function UI.small(): boolean
+	local camera = workspace.CurrentCamera
+	if not camera or UserInputService.PreferredInput ~= Enum.PreferredInput.Touch then
+		return false
+	end
+	local view = camera.ViewportSize
+	return math.min(view.X, view.Y) < PHONE
+end
+
+-- the player asked Roblox for reduced motion
+function UI.still(): boolean
+	return GuiService.ReducedMotionEnabled
+end
+
 local rootScales: { [UIScale]: boolean } = {} -- strong on purpose: screens live as long as the game
 local fitted: { [UIScale]: { gui: ScreenGui, room: Vector2 } } = {} -- screens with one big window that fills what the device has
 local FIT_MOST = 1.2 -- how much bigger than everything else such a window gets
@@ -444,6 +465,8 @@ function UI.topRow(root: Frame): number
 	return GuiService.TopbarInset.Min.X / UI.scaleOf(root)
 end
 
+local nearPress: (InputObject) -> boolean
+
 function UI.dim(parent: Instance, onTap: (() -> ())?, transparency: number?): TextButton
 	local cover = UI.new("TextButton", {
 		Name = "Dim",
@@ -451,7 +474,7 @@ function UI.dim(parent: Instance, onTap: (() -> ())?, transparency: number?): Te
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.new(1, 600, 1, 600), -- past the safe area, so notch strips are dark too
 		BackgroundColor3 = C.Ink,
-		BackgroundTransparency = transparency or 0.55,
+		BackgroundTransparency = (transparency or 0.55) * GuiService.PreferredTransparency,
 		AutoButtonColor = false,
 		Selectable = false,
 		Text = "",
@@ -459,7 +482,11 @@ function UI.dim(parent: Instance, onTap: (() -> ())?, transparency: number?): Te
 		Parent = parent,
 	})
 	if onTap then
-		cover.Activated:Connect(onTap)
+		cover.Activated:Connect(function(input)
+			if not nearPress(input) then
+				onTap()
+			end
+		end)
 	end
 	return cover
 end
@@ -546,11 +573,34 @@ local function fitText(l: TextLabel, most: number, role: string, stroke: number)
 	l.TextSize = best
 end
 
-local LABEL_WORDS = { Theme = true, Tone = true, Role = true, Color = true, Dark = true, Stroke = true, Align = true, Wrap = true, Fit = true, Parent = true }
+local PHONE_WORDS = 24 -- no words smaller than this on a phone, about 12 points on a small one
+local LARGER: { [Enum.PreferredTextSize]: number } = {
+	[Enum.PreferredTextSize.Large] = 1.15,
+	[Enum.PreferredTextSize.Larger] = 1.3,
+	[Enum.PreferredTextSize.Largest] = 1.45,
+}
+
+-- the size and the font of a label for this screen and this player. Body text is too wide to grow in its box, so small
+-- body text on a phone takes the narrow font of the titles
+local function readable(props: Props): (number, string)
+	local size, role = props.TextSize or 22, props.Role or "body"
+	local least = size
+	if UI.small() and size < PHONE_WORDS then
+		least, role = PHONE_WORDS, "title"
+	end
+	local wanted = least * (LARGER[GuiService.PreferredTextSize] or 1)
+	local box = props.Size
+	if wanted > least and box and box.Y.Scale == 0 and not props.Wrap then
+		wanted = math.clamp(box.Y.Offset, least, wanted)
+	end
+	return math.floor(wanted), role
+end
+
+local LABEL_WORDS =
+	{ Theme = true, Tone = true, Role = true, Color = true, Dark = true, Stroke = true, Align = true, Wrap = true, Fit = true, Parent = true, TextSize = true }
 
 function UI.label(props: Props): TextLabel
-	local textSize = props.TextSize or 22
-	local role = props.Role or "body"
+	local textSize, role = readable(props)
 	local t = themeFor(props)
 	-- deep words on a light face need no outline
 	local bare = props.Dark or t ~= nil and props.Color == nil
@@ -620,7 +670,12 @@ end
 
 -- MOTION ------------------------------------------------------------------------------------------------------------
 
+local LONGEST_MOVE = 1 -- seconds. What takes longer shows time running, not movement
+
 function UI.tween(inst: Instance, time: number, props: Props, style: Enum.EasingStyle?, dir: Enum.EasingDirection?): Tween
+	if UI.still() and time <= LONGEST_MOVE and (props.Position or props.Scale or props.Rotation or props.Size) then
+		time = 0
+	end
 	local tween = TweenService:Create(inst, TweenInfo.new(time, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
 	tween:Play()
 	return tween
@@ -632,6 +687,9 @@ local function popScale(gui: Instance): UIScale
 end
 
 function UI.pop(gui: GuiObject, amount: number?)
+	if UI.still() then
+		return
+	end
 	local target: Instance = gui
 	if gui:IsA("TextLabel") and gui.Parent and gui.Parent:IsA("GuiObject") then
 		target = gui.Parent
@@ -672,7 +730,9 @@ function UI.beckon(box: GuiObject, color: Color3?): (on: boolean) -> ()
 		table.clear(running)
 		wave.Visible = on
 		box.Size = home
-		if on then
+		if on and UI.still() then
+			wave.Size, line.Thickness = times(BECKON.Grow), BECKON.Thick / 2
+		elseif on then
 			wave.Size, line.Thickness = home, BECKON.Thick
 			local beat = TweenInfo.new(BECKON.Beat / 2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 			local out = TweenInfo.new(BECKON.Beat * 2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, -1)
@@ -775,7 +835,7 @@ end
 
 local shaking: { [GuiObject]: number } = setmetatable({}, { __mode = "k" }) :: any
 function UI.shake(gui: GuiObject)
-	if shaking[gui] then
+	if shaking[gui] or UI.still() then
 		return
 	end
 	local rest = gui.Rotation
@@ -862,6 +922,43 @@ function UI.cross(parent: Instance, size: number, color: Color3?): Frame
 	return holder
 end
 
+-- a little house: the way back to the hub. White with a dark rim and a dark door
+function UI.house(parent: Instance, size: number, props: Props?): Frame
+	local holder = UI.new("Frame", {
+		Name = "House",
+		AnchorPoint = CENTER,
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(size, size),
+		BackgroundTransparency = 1,
+		ZIndex = 3,
+		Parent = parent,
+	})
+	for key, value in props or {} do
+		(holder :: any)[key] = value
+	end
+	local function piece(x: number, y: number, w: number, h: number, color: Color3, layer: number, turn: number?, grow: number?)
+		UI.new("Frame", {
+			AnchorPoint = CENTER,
+			Position = UDim2.fromScale(x, y),
+			Size = UDim2.new(w, grow or 0, h, grow or 0),
+			Rotation = turn or 0,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = layer,
+			Parent = holder,
+		}, { UI.new("UICorner", { CornerRadius = UDim.new(0, 3) }) })
+	end
+	for _, layer in { { C.Ink, 8, 1 }, { WHITE, 0, 2 } } do
+		local color, grow, z = layer[1] :: any, layer[2] :: any, layer[3] :: any
+		piece(0.27, 0.33, 0.68, 0.2, color, z, -42, grow) -- the roof
+		piece(0.73, 0.33, 0.68, 0.2, color, z, 42, grow)
+		piece(0.5, 0.68, 0.62, 0.56, color, z, 0, grow)
+	end
+	piece(0.5, 0.42, 0.34, 0.34, WHITE, 2, 45)
+	piece(0.5, 0.8, 0.2, 0.32, C.Ink, 3)
+	return holder
+end
+
 function UI.rays(parent: Instance, color: Color3, size: number, props: Props?): ImageLabel
 	local rays = UI.new(
 		"ImageLabel",
@@ -878,7 +975,9 @@ function UI.rays(parent: Instance, color: Color3, size: number, props: Props?): 
 			Parent = parent,
 		}, props or {}, {})
 	)
-	TweenService:Create(rays, TweenInfo.new(24, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }):Play()
+	if not UI.still() then
+		TweenService:Create(rays, TweenInfo.new(24, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }):Play()
+	end
 	return rays
 end
 
@@ -1206,6 +1305,72 @@ function UI.setEnabled(button: GuiButton, on: boolean)
 	end
 end
 
+local deafUntil = 0
+
+function UI.deaf(seconds: number)
+	deafUntil = os.clock() + seconds
+end
+
+-- NEAR: buttons may look small, but a fingertip covers about a centimetre. A tap that hits no button goes to the closest
+-- one whose centimetre it is in. Buttons never take taps from each other that way.
+local FINGER = 50 -- points, about a centimetre on a phone
+local reaches: { [GuiButton]: () -> () } = {}
+
+function UI.reach(button: GuiButton, fn: () -> ())
+	reaches[button] = fn
+	button.Destroying:Connect(function()
+		reaches[button] = nil
+	end)
+end
+
+-- the button on top at this point of the screen
+local function buttonAt(at: Vector2): GuiObject?
+	for _, object in Players.LocalPlayer.PlayerGui:GetGuiObjectsAtPosition(at.X, at.Y) do
+		if object:IsA("GuiButton") and object.Active or object:IsA("TextBox") then
+			return object
+		end
+	end
+	return nil
+end
+
+local function nearButton(at: Vector2): GuiButton?
+	local hit = buttonAt(at)
+	if hit and hit.Name ~= "Dim" then
+		return nil
+	end
+	local best: GuiButton?, least = nil, 1
+	for button in reaches do
+		local size = button.AbsoluteSize
+		if size.X <= 0 or size.Y <= 0 or size.X >= FINGER and size.Y >= FINGER then
+			continue
+		end
+		local middle = button.AbsolutePosition + size / 2
+		local x = math.abs(at.X - middle.X) / (math.max(size.X, FINGER) / 2)
+		local y = math.abs(at.Y - middle.Y) / (math.max(size.Y, FINGER) / 2)
+		local far = math.max(x, y)
+		if far < least and button:IsDescendantOf(Players.LocalPlayer) and buttonAt(middle) == button then -- not hidden, not under something
+			best, least = button, far
+		end
+	end
+	return best
+end
+
+local nearAt = 0
+
+-- the dark cover around a window asks: was this tap meant for a button at its edge?
+function nearPress(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.Touch and (os.clock() - nearAt < 0.1 or nearButton(Vector2.new(input.Position.X, input.Position.Y)) ~= nil)
+end
+
+UserInputService.TouchTap:Connect(function(touches: { Vector2 })
+	local at = touches[1]
+	local button = at and nearButton(at)
+	if button then
+		nearAt = os.clock()
+		reaches[button]()
+	end
+end)
+
 function UI.pressed(): (GuiButton?, number)
 	return lastPressed, lastPressedAt
 end
@@ -1252,8 +1417,8 @@ local function wire(button: TextButton, parts: ButtonParts, sound: string?, onCl
 		parts.scale.Scale = 1.1
 		to(if parts.hover then 1.06 else 1, 0.3)
 	end)
-	button.Activated:Connect(function()
-		if os.clock() - lastDrag < 0.2 then
+	local function press()
+		if os.clock() - lastDrag < 0.2 or os.clock() < deafUntil then
 			return
 		elseif not parts.enabled then
 			UI.sound("Error")
@@ -1267,7 +1432,9 @@ local function wire(button: TextButton, parts: ButtonParts, sound: string?, onCl
 		if onClick then
 			onClick()
 		end
-	end)
+	end
+	button.Activated:Connect(press)
+	UI.reach(button, press)
 end
 
 local noSelection: Frame? = nil

@@ -52,13 +52,13 @@ local function buildCard(menu: any, area: Frame, perk: Weapons.Perk, i: number):
 	})
 	local now =
 		UI.label({ TextSize = 18, Tone = "soft", Align = "Left", Position = UDim2.fromOffset(80, 44), Size = UDim2.fromOffset(166, 24), Parent = panel })
-	local bar = UI.bar({ Position = UDim2.fromOffset(12, 78), Size = UDim2.fromOffset(230, 24), Color = color, TextSize = 19, Value = 0, Parent = panel })
-	UI.label({ Text = `NEXT: {perk.blurb}`, TextSize = 17, Position = UDim2.fromOffset(8, 106), Size = UDim2.fromOffset(238, 24), Parent = panel })
+	local bar = UI.bar({ Position = UDim2.fromOffset(12, 75), Size = UDim2.fromOffset(230, 26), Color = color, TextSize = 19, Value = 0, Parent = panel })
+	UI.label({ Text = `NEXT: {perk.blurb}`, TextSize = 17, Position = UDim2.fromOffset(8, 104), Size = UDim2.fromOffset(238, 26), Parent = panel })
 	local price: any
 	price = menu.priceButton({
 		TextSize = 38,
-		Position = UDim2.fromOffset(12, 134),
-		Size = UDim2.fromOffset(230, 54),
+		Position = UDim2.fromOffset(12, 136),
+		Size = UDim2.fromOffset(230, 52),
 		OnClick = function()
 			menu.act({ button = price.button, label = price.label, name = "BuyPerk", data = { id = perk.id }, sound = "Purchase" })
 		end,

@@ -4,7 +4,7 @@
 -- One page is alive at a time, it is built when it opens and destroyed when it closes.
 --
 -- FOR EVERYONE   Menus.init()
---                Menus.open(name, section?)       Play Weapons Heroes Perks Store Rewards Quests Pass Index Settings
+--                Menus.open(name, section?)       Play Weapons Heroes Perks Store Rewards Tomorrow Quests Pass Index Settings
 --                                                 Store sections: deals passes coins boost
 --                Menus.close()   Menus.isOpen() -> boolean
 --                Menus.ready(name) -> number      how many things wait to be claimed on Rewards, Quests, Pass or Index
@@ -38,6 +38,7 @@ local State = require(Client.State)
 local Timeline = require(Client.Timeline)
 local UI = require(Client.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
+local Extras = require(ReplicatedStorage.Shared.Extras)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 
@@ -54,12 +55,14 @@ local PAGES: { [string]: PageModule } = {
 	Store = require(script.Store) :: any,
 	Index = require(script.Index) :: any,
 	Rewards = require(script.Rewards) :: any,
+	Tomorrow = require(script.Tomorrow) :: any,
 	Quests = require(script.Quests) :: any,
 	Pass = require(script.Pass) :: any,
 	Settings = require(script.Settings) :: any,
 }
 
 local WIDTH, HEIGHT = 1100, 500
+local WALK_IN = 0.5 -- seconds without an answer after a menu came up by walking to its stand
 local ROOM = Vector2.new(1150, 546) -- with the ribbon, the close button and the shadow
 local BAND = 60 -- height of the coloured header
 local MOTIFS = 7 -- pictures in it
@@ -446,8 +449,12 @@ function Menus.pips(parent: Instance, count: number, props: { [string]: any }): 
 end
 
 -- icon and words of everything inside a reward
-function Menus.rewardParts(reward: any): { { icon: string, text: string } }
-	local parts = {}
+function Menus.rewardParts(reward: any): { { icon: string, text: string, style: string? } }
+	local parts: { { icon: string, text: string, style: string? } } = {}
+	if reward.style then
+		local style = Extras.styleById[reward.style]
+		table.insert(parts, { icon = style.icon, text = style.title, style = style.id })
+	end
 	if reward.hero then
 		table.insert(parts, { icon = "person", text = Weapons.heroById[reward.hero].title })
 	end
@@ -537,9 +544,12 @@ export type Showcase = {
 
 Menus.STAGE_AT, Menus.STAGE_SIZE = Vector2.new(10, 84), Vector2.new(364, 270)
 
+local LIST_FULL = 4 -- more than this do not fit: then MORE BELOW gets a place of its own under the list
+
 -- the list of things to choose from (left) and the chosen one turning on a stage (middle)
 function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()): Showcase
-	local list = UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(276, 430), Padding = 12, Parent = area })
+	local list =
+		UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(276, if #items > LIST_FULL then 384 else 430), Padding = 12, Parent = area })
 	local stage = UI.panel({ Name = "Stage", Position = UDim2.fromOffset(282, 0), Size = UDim2.fromOffset(384, 418), Parent = area })
 	local plate = UI.plate({
 		Color = C.White,
@@ -566,6 +576,17 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			end
 		end
 		onPick(id)
+	end
+
+	-- the chosen one is on screen when the page comes up
+	local shown = false
+	local function reveal(id: string)
+		local button = cells[id].button
+		if not shown and list.AbsoluteWindowSize.Y > 0 and button.AbsoluteSize.Y > 0 then
+			shown = true
+			local top = button.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y
+			list.CanvasPosition = Vector2.new(0, math.max(0, top + button.AbsoluteSize.Y / 2 - list.AbsoluteWindowSize.Y / 2))
+		end
 	end
 
 	for i, entry in items do
@@ -609,8 +630,8 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 		Text = "MORE BELOW",
 		TextSize = 24,
 		Variant = "teal",
-		Position = UDim2.fromOffset(34, 382),
-		Size = UDim2.fromOffset(196, 40),
+		Position = UDim2.fromOffset(12, 382),
+		Size = UDim2.fromOffset(240, 38),
 		ZIndex = 10,
 		Selectable = false,
 		OnClick = function()
@@ -646,7 +667,10 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			BackgroundTransparency = 1,
 			Parent = area,
 		}),
-		pick = pick,
+		pick = function(id: string)
+			pick(id)
+			task.defer(reveal, id)
+		end,
 		status = function(id: string, text: string, equipped: boolean)
 			local words = cells[id].words
 			words.Text = text
@@ -693,6 +717,13 @@ local function showShoulders()
 	local current = page
 	local handle = current and current.handle
 	local there = Input.mode() == "Gamepad" and (next(tabButtons) ~= nil or (handle ~= nil and handle.shoulder ~= nil))
+	local last = 0 -- right end of the tabs
+	for _, button in tabButtons do
+		last = math.max(last, button.Position.X.Offset + button.Size.X.Offset)
+	end
+	if #shoulderKeys == 2 then
+		shoulderKeys[2].Position = UDim2.fromOffset(if last > 0 then last else TABS_LEFT + TABS_WIDTH - 14, 4)
+	end
 	for _, key in shoulderKeys do
 		key.Visible = there
 	end
@@ -1162,6 +1193,7 @@ function Menus.init()
 		if not page and PAGES[name] then
 			Menus.open(name)
 			openedByWalking = page ~= nil
+			UI.deaf(WALK_IN) -- a jump must not buy what lies under the cursor
 		end
 	end)
 	Bus.on("CloseMenu", function()

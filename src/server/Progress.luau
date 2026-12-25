@@ -79,6 +79,13 @@ function Progress.step(player: Player, name: string)
 	end
 end
 
+-- where players leave the training. A funnel of its own: the onboarding funnel may only grow at its end
+function Progress.tutorial(player: Player, session: string, step: number)
+	pcall(function()
+		AnalyticsService:LogFunnelStepEvent(player, "Tutorial", session, step, GameConfig.School.Steps[step])
+	end)
+end
+
 -- CURRENCY --------------------------------------------------------------------------------------------------------
 
 local function add(player: Player, profile: Profile, amount: number, why: string)
@@ -111,6 +118,20 @@ function Progress.grant(player: Player, reward: Economy.Reward, why: string): Ec
 		else
 			profile.heroes[reward.hero] = true
 			got.hero = reward.hero
+		end
+	end
+	local style = if reward.style then Extras.styleById[reward.style] else nil
+	if style then
+		if profile.styles[style.id] then
+			got.coins = (got.coins or 0) + Economy.duplicateCoins(profile.unlocked)
+		else
+			profile.styles[style.id] = true
+			got.style = style.id
+			if style.kind == "trail" then -- worn right away, like a bought one
+				profile.trail = style.id
+			else
+				profile.burst = style.id
+			end
 		end
 	end
 	add(player, profile, got.coins or 0, why)
@@ -159,6 +180,9 @@ function Progress.describe(reward: Economy.Reward): string
 	end
 	if reward.hero then
 		table.insert(words, Weapons.heroById[reward.hero].title)
+	end
+	if reward.style then
+		table.insert(words, Extras.styleById[reward.style].title)
 	end
 	if (reward.coins or 0) > 0 then
 		table.insert(words, `+{reward.coins} COINS`)
@@ -385,7 +409,7 @@ function Progress.finishRun(player: Player, result: RunResult): RunRewards
 	end
 	rewards.unlocked = Planets.advance(profile, carried)
 	local nextPlanet = Planets.open(profile) + 1
-	if not rewards.unlocked and counts(result) and nextPlanet <= Worlds.COUNT then
+	if not rewards.unlocked and counts(result) and nextPlanet <= Worlds.COUNT and Planets.fuelNeed(nextPlanet) > 0 then
 		local title = Worlds.level(nextPlanet).title
 		DataService.toast(player, `ROCKET FUEL {Planets.fuelShare(profile)}% FOR {title}`, "info")
 	end
@@ -413,7 +437,8 @@ function Progress.finishRun(player: Player, result: RunResult): RunRewards
 end
 
 function Progress.init()
-	DataService.onLoaded(function(player)
+	DataService.onLoaded(function(player, profile)
+		Planets.advance(profile, false) -- the wait for a planet got shorter since they last played
 		Progress.step(player, "Joined")
 	end)
 end

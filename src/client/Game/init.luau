@@ -20,6 +20,7 @@ local Worlds = require(Shared.Worlds)
 local Bus = require(script.Parent.Bus)
 local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
+local Intro = require(script.Parent.Intro)
 local Rescue = require(script.Parent.Rescue)
 local SectorTrip = require(script.Parent.SectorTrip)
 local State = require(script.Parent.State)
@@ -162,6 +163,8 @@ local function newRun(data: any, level: Worlds.Level, owner: Arsenal.Owner, skil
 		level = level,
 		time = data.clock,
 		length = data.length,
+		lead = data.lead,
+		school = data.school,
 		kills = 0,
 		combo = 0,
 		coins = 0,
@@ -310,6 +313,12 @@ local function build(data: any, current: () -> boolean): boolean
 		return false
 	end
 	light(world, data.sector)
+	if data.school and not data.from then
+		Intro.play({ origin = data.origin, spot = spot, level = level })
+		if not current() then
+			return false
+		end
+	end
 	stand(spot, false)
 	State.run = newRun(data, level, me :: Arsenal.Owner, skills)
 	return true
@@ -323,6 +332,7 @@ local function abort()
 	table.clear(waiting)
 	Flight.stop()
 	SectorTrip.stop()
+	Intro.stop()
 	clear()
 	if wasBuilding then -- we held the character ourselves, so the server could not move it
 		stand(Vector3.new(HubLayout.spawn.x, HubLayout.FLOOR + 3.5, HubLayout.spawn.z), false)
@@ -346,6 +356,7 @@ local function begin(data: any)
 	table.clear(missed)
 	Flight.stop()
 	SectorTrip.stop()
+	Intro.stop()
 	Movement.stop()
 	State.run = nil -- the HUD goes away, the old world stays until the flight or the curtain hides it
 	clock, serverClock, heardAt, lastMilestone, ahead = data.clock, data.clock, os.clock(), 0, nil
@@ -545,9 +556,14 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Go = function(d)
 		hear(d.clock)
 	end,
+	-- the training is over, the first sector begins
+	SchoolOver = function(d, run)
+		run.school, run.lead = nil, d.lead
+		Bus.fire("SchoolOver")
+	end,
 	Sync = function(d, run)
 		hear(d.clock)
-		run.xp, run.xpNeed = d.xp, d.need
+		run.xp, run.xpNeed, run.levelFull = d.xp, d.need, d.full == true
 		if d.level > run.playerLevel then
 			run.playerLevel = d.level
 		end
@@ -596,7 +612,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Camp = function(d, run)
 		local before = run.camp or 0
 		run.camp = d.heat
-		if before == 0 and d.heat > 0 then
+		if before == 0 and d.heat > 0 and not run.school then
 			UI.toast("THEY ARE CLIMBING UP! MOVE!", "bad")
 			Bus.fire("CampWarning")
 		end

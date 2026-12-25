@@ -31,6 +31,7 @@ local Powerups = require(script.Parent.Powerups)
 local Helper = require(script.Parent.Helper)
 local Progress = require(script.Parent.Progress)
 local Rampage = require(script.Parent.Rampage)
+local School = require(script.Parent.School)
 local Skills = require(script.Parent.Skills)
 local Swings = require(script.Parent.Swings)
 local Geysers = require(script.Parent.Geysers)
@@ -39,6 +40,7 @@ local FLY_AFTER = 20 -- seconds on the results before a winning crew flies on by
 local HOME_AFTER = 25 -- and before anybody else is taken home
 local LOAD_TIME = 20 -- longest wait for slow devices
 local TRIP_TIME = 28 -- the same, with a flight on top
+local FILM_TIME = 12 -- and with the opening film
 
 local R = GameConfig.Run
 local P = GameConfig.Player
@@ -100,6 +102,8 @@ type Run = {
 	powerups: Powerups.Powerups,
 	state: "loading" | "playing" | "cards" | "gate" | "ending",
 	startedAt: number, -- clock at the start, more than 0 when a saved planet goes on
+	lead: number, -- seconds of training before the first sector: its plan begins there
+	school: School.School?, -- the training is on
 	gate: { x: number, z: number, opens: number, ends: number }?, -- real time, the run clock stands still
 	clock: number,
 	length: number,
@@ -123,6 +127,7 @@ type Run = {
 	xp: number,
 	playerLevel: number,
 	pendingLevels: number,
+	gained: number, -- levels of this sector, see R.LevelsPerSector
 	cardsEnd: number,
 	cardsAt: number, -- clock of the last card break
 	loadBy: number,
@@ -131,7 +136,8 @@ type Run = {
 	won: boolean?, -- nil until the results are up
 	next: number?, -- where a winning crew goes
 	leaving: boolean, -- the crew is on its way to the next planet
-	hurtScale: number,
+	hurtScale: number, -- alone
+	hurtScaleCrew: number,
 	rng: Random,
 	seed: number, -- of the arena that stands
 	waitSince: number?, -- loading: somebody is missing since then, and whether the crew was told
@@ -184,6 +190,11 @@ local function present(run: Run): number
 	return n
 end
 
+-- monsters at the same time
+local function mostEnemies(run: Run): number
+	return math.min(R.MaxEnemiesSurge * math.max(present(run), 1), R.MaxEnemiesEver)
+end
+
 -- PLAYERS -----------------------------------------------------------------------------------------------------
 
 local function setHp(f: Fighter, hp: number)
@@ -227,6 +238,7 @@ local function hurt(run: Run, target: Horde.Target, amount: number)
 	local f: Fighter = target.key
 	if
 		run.state ~= "playing"
+		or run.school
 		or (not f.loaded and os.clock() < run.loadBy + 15) -- who never says so is no longer spared
 		or f.down
 		or f.out
@@ -239,7 +251,9 @@ local function hurt(run: Run, target: Horde.Target, amount: number)
 		return
 	end
 	f.hurtAt = run.clock -- "Unhurt" is only ever set by hand while testing
-	local dealt = amount * run.hurtScale * (1 - f.stats.armor)
+	local crew = present(run)
+	local scale = if crew > 1 then run.hurtScaleCrew else run.hurtScale
+	local dealt = amount * scale * (1 + (crew - 1) * R.CrewDamage) * (1 - f.stats.armor)
 	setHp(f, f.hp - dealt)
 	RunEvent:FireClient(f.player, "Hurt", { amount = math.ceil(dealt) })
 	run.rampage:hurt(f, f.hp <= 0)
@@ -278,7 +292,7 @@ local function kill(run: Run, e: Horde.Enemy, f: Fighter?)
 		if f.ult < 1 and not f.ultAt then
 			f.ult = math.min(f.ult + (if tier == "regular" then 1 else 8) / R.UltKills, 1)
 		end
-		if not e.final then
+		if not e.final and not run.school then
 			run.rampage:killed(f, e)
 			run.legends:killed(f, e, run.rampage:overdrive(f))
 		end
@@ -456,13 +470,9 @@ local function pick(run: Run, f: Fighter, i: number)
 	end
 end
 
--- time is up: the first card, or the legendary one
+-- time is up: any of them
 local function pickFor(run: Run, f: Fighter)
-	local best = 1
-	for i, card in f.offer or {} do
-		best = if card.legendary then i else best
-	end
-	pick(run, f, best)
+	pick(run, f, run.rng:NextInteger(1, math.max(#(f.offer or {}), 1)))
 end
 
 local function resume(run: Run)
@@ -497,12 +507,32 @@ local function stepCards(run: Run)
 	end
 end
 
-local function addXp(run: Run, amount: number)
-	run.xp += amount
-	while run.xp >= GameConfig.xpFor(run.playerLevel + run.pendingLevels) do
-		run.xp -= GameConfig.xpFor(run.playerLevel + run.pendingLevels)
-		run.pendingLevels += 1
+-- somebody lies on the floor: nobody gains experience and no cards come until they are up again
+local function anyDown(run: Run): boolean
+	for _, f in run.fighters do
+		if f.down and not f.out then
+			return true
+		end
 	end
+	return false
+end
+
+-- one level at a time and only so many in a sector: the bar stays almost full until the next one may come
+local function addXp(run: Run, amount: number)
+	if anyDown(run) then
+		return
+	end
+	local need = GameConfig.xpFor(run.playerLevel + run.pendingLevels)
+	run.xp += amount / (1 + (present(run) - 1) * R.SpawnPerExtraPlayer) -- a crew meets more monsters, not more levels
+	if run.xp < need then
+		return
+	elseif run.pendingLevels > 0 or run.gained >= R.LevelsPerSector then
+		run.xp = need - 1
+		return
+	end
+	run.xp = math.min(run.xp - need, GameConfig.xpFor(run.playerLevel + 1) * 0.5)
+	run.pendingLevels += 1
+	run.gained += 1
 end
 
 local function onPickups(player: Player, data: any)
@@ -555,7 +585,7 @@ local function spawnSpot(run: Run): (number, number, Horde.Target?)
 	local crew = upright(run)
 	local meant = run.horde:idlest(crew)
 	local t = meant or { x = 0, z = 0 }
-	local limit = Arena.PLAY_HALF
+	local limit = run.host.layout.play
 	for _ = 1, 8 * math.max(#crew, 1) do
 		local a = run.rng:NextNumber() * math.pi * 2
 		local d = run.rng:NextNumber(R.SpawnRing[1], R.SpawnRing[2])
@@ -588,13 +618,13 @@ local function pickModel(run: Run, twist: Sectors.Twist): string
 			return wanted[run.rng:NextInteger(1, #wanted)]
 		end
 	end
-	local open = math.clamp(2 + math.floor(run.clock / run.length * #regulars * 1.3), 2, #regulars)
+	local open = math.clamp(2 + math.floor((run.clock - run.lead) / run.length * #regulars * 1.3), 2, #regulars)
 	return regulars[run.rng:NextInteger(1, open)]
 end
 
 -- a regular monster the way the sector wants it
 local function spawnFor(run: Run, twist: Sectors.Twist, model: string, x: number, z: number)
-	local hp = (1 + run.clock / 60 * R.HpPerMinute) * twist.hp
+	local hp = (1 + (run.clock - run.lead) / 60 * R.HpPerMinute) * (1 + (present(run) - 1) * R.CrewHp) * twist.hp
 	local e = run.horde:spawn(model, x, z, { hpScale = hp, scale = if twist.size ~= 1 then twist.size else nil })
 	e.speed *= twist.speed
 	e.gem = math.min(e.gem + twist.gem, 3)
@@ -621,10 +651,9 @@ local function group(run: Run, count: number, near: number?)
 	end
 end
 
--- closes in on somebody from all sides
+-- closes in from all sides, on everybody who stands
 local function closeRing(run: Run, twist: Sectors.Twist)
-	local t = run.horde:idlest(upright(run))
-	if t then
+	for _, t in upright(run) do
 		local model = pickModel(run, twist)
 		for i = 1, Sectors.RingSize do
 			local a = i / Sectors.RingSize * math.pi * 2
@@ -635,7 +664,7 @@ end
 
 local function callBig(run: Run, model: string, final: boolean)
 	local x, z = spawnSpot(run)
-	local hp = (1 + (present(run) - 1) * R.HpPerExtraPlayer) * (1 + run.clock / 60 * R.HpPerMinute * 0.5)
+	local hp = (1 + (present(run) - 1) * R.HpPerExtraPlayer) * (1 + (run.clock - run.lead) / 60 * R.HpPerMinute * 0.5)
 	local e = run.horde:spawn(model, x, z, { final = final, hpScale = hp })
 	local boss = e.monster.tier == "boss"
 	if final then
@@ -645,7 +674,7 @@ local function callBig(run: Run, model: string, final: boolean)
 end
 
 local function sectorEnd(run: Run, n: number): number
-	return run.length * n / Sectors.FIGHTS
+	return run.lead + run.length * n / Sectors.FIGHTS
 end
 
 -- when the big ones of a sector come, and its surge: that one always ends together with the sector
@@ -678,7 +707,7 @@ local function gateSpot(run: Run): (number, number)
 		end
 	end
 	cx, cz = cx / math.max(n, 1), cz / math.max(n, 1)
-	local limit = Arena.PLAY_HALF - G.Room
+	local limit = run.host.layout.play - G.Room
 	local function free(x: number, z: number): boolean
 		if math.abs(x) > limit or math.abs(z) > limit then
 			return false
@@ -804,6 +833,7 @@ local function nextSector(run: Run)
 	end
 	sweep(run)
 	run.sector += 1
+	run.gained = run.pendingLevels
 	saveSector(run)
 	local G, now = GameConfig.Gate, os.clock()
 	local x, z = gateSpot(run)
@@ -818,6 +848,9 @@ local function beginSector(run: Run)
 	run.state = "playing"
 	run.waitSince, run.waitTold = nil, nil
 	send(run, "Go", { clock = run.clock })
+	if run.school then
+		return -- the first monsters come with the lessons
+	end
 	local twist = run.twists[run.sector]
 	if run.sector > 1 then
 		send(run, "Sector", { n = run.sector, title = if twist then twist.title else nil })
@@ -833,12 +866,32 @@ local function beginSector(run: Run)
 	end
 end
 
+-- the training is over: from here on it is the first sector, as if the clock began now
+local function endSchool(run: Run)
+	run.school = nil
+	run.lead, run.startedAt = run.clock, run.clock
+	run.golden.part += run.lead / run.length
+	run.lairs:reset()
+	for _, f in run.fighters do
+		f.kills, f.coins = 0, 0
+		f.byMonster = {}
+		f.safeUntil = run.clock + 3
+		local profile = DataService.get(f.player)
+		if profile then
+			profile.tutorial = math.max(profile.tutorial, GameConfig.School.Done)
+			DataService.changed(f.player)
+		end
+	end
+	send(run, "SchoolOver", { lead = run.lead })
+	beginSector(run)
+end
+
 local function stepWaves(run: Run, dt: number)
-	local minutes = run.clock / 60
+	local minutes = (run.clock - run.lead) / 60
 	-- sleepers do not count, but there are never more than in a surge
-	local cap = if run.surge == "on"
-		then R.MaxEnemiesSurge
-		else math.min(R.MaxEnemies + (present(run) - 1) * R.EnemiesPerExtraPlayer + run.lairs.asleep, R.MaxEnemiesSurge)
+	local crew = math.max(present(run), 1)
+	local most = mostEnemies(run)
+	local cap = if run.surge == "on" then most else math.min(R.MaxEnemies * crew + run.lairs.asleep, most)
 
 	if not run.bossCalled then
 		-- the surge: a warning, then the floor fills up from every side
@@ -850,7 +903,7 @@ local function stepWaves(run: Run, dt: number)
 			run.surge = "on"
 			run.surgeAt = sectorEnd(run, run.sector)
 			send(run, "Surge", { phase = "on", seconds = run.surgeAt - run.clock })
-			for _ = 1, 6 do
+			for _ = 1, 6 * crew do
 				group(run, 6)
 			end
 		end
@@ -866,12 +919,12 @@ local function stepWaves(run: Run, dt: number)
 		end
 	end
 	local twist = run.twists[run.sector] or Sectors.plain
-	if twist.ring and run.clock >= run.ringAt and #run.horde.list + Sectors.RingSize <= cap then
+	if twist.ring and run.clock >= run.ringAt and #run.horde.list + Sectors.RingSize * #upright(run) <= cap then
 		run.ringAt = run.clock + twist.ring
 		closeRing(run, twist)
 	end
 
-	local rate = (2.6 + minutes * 1.45) * (1 + run.horde.camp.hottest * GameConfig.Camp.Spawn) * (1 + (present(run) - 1) * R.SpawnPerExtraPlayer)
+	local rate = (2.6 + minutes * 1.45) * (1 + run.horde.camp.hottest * GameConfig.Camp.Spawn) * (1 + (crew - 1) * R.SpawnPerExtraPlayer)
 	rate *= twist.spawn
 	if run.surge == "on" then
 		rate *= R.SurgeSpawn
@@ -1073,7 +1126,7 @@ end
 local function resultFor(run: Run, f: Fighter, win: boolean): any
 	local stars = 0
 	if win then
-		stars = 1 + (if f.revives == f.startRevives and run.startedAt == 0 then 1 else 0) + (if f.hp >= f.stats.maxHp * 0.5 then 1 else 0)
+		stars = 1 + (if f.revives == f.startRevives and run.startedAt == run.lead then 1 else 0) + (if f.hp >= f.stats.maxHp * 0.5 then 1 else 0)
 	end
 	local joined = f.joinedAt -- who came later is paid from then on
 	return {
@@ -1226,6 +1279,13 @@ function RunService.pick(players: { Player }, wanted: number): number
 	end)
 end
 
+-- where PLAY takes them, never to a planet that is NOT SAFE
+function RunService.safest(players: { Player }, wanted: number): number
+	return Power.safest(RunService.strongest(players), wanted, function(planet)
+		return resumes(players, planet)
+	end)
+end
+
 function RunService.finish(run: Run, win: boolean)
 	if not runs[run.id] or run.won ~= nil then
 		return
@@ -1300,7 +1360,7 @@ local function rescale(run: Run, before: number, after: number)
 end
 
 local function leave(run: Run, f: Fighter, _: any?)
-	if run.won == nil and (run.state ~= "loading" or run.clock > run.startedAt) then
+	if not run.school and run.won == nil and (run.state ~= "loading" or run.clock > run.startedAt) then
 		-- leaving early still pays for what was done, and a beaten boss stays beaten
 		pcall(Progress.finishRun, f.player, resultFor(run, f, run.state == "ending"))
 	end
@@ -1416,6 +1476,7 @@ local function sync(run: Run)
 		xp = run.xp,
 		need = GameConfig.xpFor(run.playerLevel + run.pendingLevels),
 		level = run.playerLevel,
+		full = run.gained >= R.LevelsPerSector and run.pendingLevels == 0,
 		surge = run.surge,
 		sector = run.sector,
 		boss = if boss then boss.hp / boss.maxHp else nil,
@@ -1479,12 +1540,19 @@ local function step(run: Run, dt: number)
 			flush(run)
 			return -- everyone is down: the world waits for a revive
 		end
-		stepWaves(run, dt)
+		local school = run.school
+		if not school then
+			stepWaves(run, dt)
+		elseif school:step() and not school.again then
+			endSchool(run)
+		end
 		if run.gate then -- the sector ended in this very step
 			flush(run)
 			return
 		end
-		run.lairs:step(dt, not run.bossCalled)
+		if not run.school then
+			run.lairs:step(dt, not run.bossCalled)
+		end
 	end
 	run.clock += dt
 	run.host.clock = run.clock
@@ -1500,10 +1568,12 @@ local function step(run: Run, dt: number)
 		run.skills:step(dt)
 		run.swings:step(dt)
 		Geysers.step(run.horde, run.host, dt, run.wake)
-		run.golden:step(run.bossCalled)
+		if not run.school then
+			run.golden:step(run.bossCalled)
+			run.powerups:step()
+		end
 		run.legends:step()
 		run.rampage:step(dt)
-		run.powerups:step()
 	else
 		run.skills:clear()
 		run.swings:clear()
@@ -1531,7 +1601,8 @@ local function step(run: Run, dt: number)
 		recycle(run)
 	end
 	local wait = R.CardGap + (if run.rampage:anyOverdrive() then GameConfig.Rampage.HoldCards else 0)
-	if fighting and not ultComing and run.pendingLevels > 0 and run.clock - run.cardsAt > wait then
+	local allowed = not run.school or run.playerLevel == 1 -- one card break is a lesson, the next ones wait
+	if fighting and allowed and not ultComing and not anyDown(run) and run.pendingLevels > 0 and run.clock - run.cardsAt > wait then
 		openCards(run)
 	end
 end
@@ -1640,6 +1711,8 @@ local function startData(run: Run, from: number?): { [string]: any }
 		sector = run.sector,
 		clock = run.clock,
 		playerLevel = run.playerLevel,
+		lead = run.lead,
+		school = if run.school then (if run.school.again then "again" else "first") else nil,
 	}
 end
 
@@ -1763,7 +1836,8 @@ function RunService.isPlaying(player: Player): boolean
 end
 
 -- `from` = the planet they stand on (0 = the hub): the clients play the flight while the arena builds. Nil = no trip.
-function RunService.start(players: { Player }, levelIndex: number, from: number?)
+-- `again` = one player wants to see the film and the training once more
+function RunService.start(players: { Player }, levelIndex: number, from: number?, again: boolean?)
 	nextRun += 1
 	local slot = 1
 	local used = {}
@@ -1780,7 +1854,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 	for _, player in players do
 		table.insert(crew, { player = player })
 	end
-	local sector = savedSector(crew, levelIndex)
+	local sector = if again then 1 else savedSector(crew, levelIndex)
 	local run = {
 		id = nextRun,
 		slot = slot,
@@ -1795,6 +1869,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		syncAt = 0,
 		spawnDebt = 0,
 		startedAt = 0,
+		lead = 0,
 		sector = sector,
 		twists = Sectors.plan(level.index, level.regulars),
 		bigs = {},
@@ -1808,6 +1883,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		xp = 0,
 		playerLevel = 1,
 		pendingLevels = 0,
+		gained = 0,
 		cardsEnd = 0,
 		cardsAt = -100,
 		loadBy = os.clock() + (if from then TRIP_TIME else LOAD_TIME),
@@ -1831,7 +1907,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 			return dropOf(run, id)
 		end,
 		ambush = function(x, z)
-			if #run.horde.list >= R.MaxEnemiesSurge then
+			if #run.horde.list >= mostEnemies(run) then
 				return nil
 			end
 			local regulars = run.level.regulars
@@ -1839,7 +1915,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 				local model = regulars[run.rng:NextInteger(1, #regulars)]
 				local role = Monsters.byName[model].role
 				if role ~= "flyer" and role ~= "leaper" and role ~= "shooter" then
-					return run.horde:spawn(model, x, z, { hpScale = 1 + run.clock / 60 * R.HpPerMinute })
+					return run.horde:spawn(model, x, z, { hpScale = 1 + (run.clock - run.lead) / 60 * R.HpPerMinute })
 				end
 			end
 			return nil
@@ -1860,9 +1936,9 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 			end
 		end,
 		summon = function(count, x, z)
-			for _ = 1, count do
+			for _ = 1, count * math.max(present(run), 1) do
 				local model = level.regulars[math.random(1, #level.regulars)]
-				run.horde:spawn(model, x + math.random(-12, 12), z + math.random(-12, 12), { hpScale = 1 + run.clock / 60 * R.HpPerMinute })
+				run.horde:spawn(model, x + math.random(-12, 12), z + math.random(-12, 12), { hpScale = 1 + (run.clock - run.lead) / 60 * R.HpPerMinute })
 			end
 		end,
 	} :: Horde.Host
@@ -1873,6 +1949,9 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		host = host,
 		regulars = level.regulars,
 		length = run.length,
+		crew = function()
+			return math.max(present(run), 1)
+		end,
 		pay = function(coins)
 			for _, f in run.fighters do
 				if not f.out then
@@ -2016,7 +2095,8 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 	end
 	run.floor = buildFloor(run)
 	runs[run.id] = run
-	run.hurtScale = if firstTime then R.DamageScale[1] else R.DamageScale[level.index + 1] or 1
+	local gentle = if firstTime then 1 else level.index + 1
+	run.hurtScale, run.hurtScaleCrew = R.DamageScale[gentle] or 1, R.DamageScaleCrew[gentle] or 1
 	if firstTime then
 		run.length = R.FirstRunLength
 		run.lairs.world.length = run.length
@@ -2029,6 +2109,15 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		run.golden.done = at >= run.golden.part * run.length
 		for _, f in run.fighters do
 			f.safeUntil = at + 2
+		end
+	end
+
+	local pupil = DataService.get(run.fighters[1].player)
+	if again or (firstTime and level.index == 1 and sector == 1 and pupil and pupil.tutorial < GameConfig.School.Done) then
+		run.school = School.new({ horde = run.horde, host = host, regulars = level.regulars }, again == true)
+		run.loadBy += FILM_TIME
+		if not again then
+			Progress.tutorial(run.fighters[1].player, run.school.id, 1)
 		end
 	end
 
@@ -2060,6 +2149,27 @@ local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 		end
 	end,
 	Ult = useUlt,
+	-- client/Coach begins a lesson, or says that the training is over
+	Lesson = function(run, f, name)
+		local school = run.school
+		if not school or run.state ~= "playing" then
+			return
+		elseif name == "Over" then
+			if not school.again then -- the other way it ends is Leave
+				endSchool(run)
+			end
+		elseif school:teach(name) and name == "Ult" and not f.ultAt then
+			f.ult = 1
+		end
+	end,
+	-- how far the first training is: 1 = the film, 2 = the first lesson ... the last = all of it was done, nothing skipped
+	Taught = function(run, f, at)
+		local school = run.school
+		if school and not school.again and at == school.reached + 1 and GameConfig.School.Steps[at] then
+			school.reached = at
+			Progress.tutorial(f.player, school.id, at)
+		end
+	end,
 	Hook = function(run, f, data)
 		if run.state == "playing" then
 			run.skills:hook(f, data)

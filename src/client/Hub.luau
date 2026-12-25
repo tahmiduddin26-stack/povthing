@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local Bus = require(script.Parent.Bus)
 local State = require(script.Parent.State)
+local Swinger = require(script.Parent.Game.Swinger)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local HubLayout = require(Shared:WaitForChild("HubLayout"))
@@ -360,12 +361,7 @@ local function refreshPlanet()
 	local level = player:GetAttribute("FlyLevel")
 	local have = Power.ofProfile(profile)
 	local testing = player:GetAttribute("TestPower") == true -- admin: fits every planet
-	local planet = if type(level) == "number"
-		then level
-		elseif testing then Planets.next(profile)
-		else Power.pick(have, Planets.next(profile), function(i)
-			return Power.saved(profile, i)
-		end)
+	local planet = if type(level) == "number" then level elseif testing then Planets.next(profile) else Power.play(profile)
 	local band = if testing then "ready" else Power.band(have, Power.need(planet))
 	planetLabel.Text = `{levelTitle(planet)}  -  {Power.looks[if band == "danger" then "unsafe" else band].title}`
 	if not Models.ready() or planet == globeFor then
@@ -772,14 +768,23 @@ local function standAt(position: Vector3): string?
 end
 
 local STAND_EVERY = 0.1 -- seconds
+local STAND_HIGH = 6 -- studs from the ground to the middle of the hero, more = up on something
 local standAgain = 0
 
-local function checkStand(position: Vector3)
+-- both feet on the ground: not on a rope, in a jump or on a roof
+local function grounded(position: Vector3, humanoid: Humanoid): boolean
+	return humanoid.FloorMaterial ~= Enum.Material.Air and not Swinger.busy() and position.Y - HubLayout.FLOOR < STAND_HIGH
+end
+
+local function checkStand(position: Vector3, humanoid: Humanoid)
 	if os.clock() < standAgain then
 		return
 	end
 	standAgain = os.clock() + STAND_EVERY
 	local stand = standAt(position)
+	if stand ~= menuOpen and stand and not grounded(position, humanoid) then
+		stand = nil -- only passing over it
+	end
 	if stand == menuOpen then
 		return
 	end
@@ -814,7 +819,7 @@ local function step(dt: number)
 	workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	if root and humanoid and humanoid.Health > 0 then
 		bounce(root, humanoid)
-		checkStand(position)
+		checkStand(position, humanoid)
 	end
 end
 

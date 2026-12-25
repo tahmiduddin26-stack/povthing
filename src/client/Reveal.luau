@@ -17,13 +17,15 @@ local Input = require(script.Parent.Input)
 local PackShow = require(script.Parent.PackShow)
 local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
+local StylePicture = require(script.Parent.StylePicture)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
+local Extras = require(ReplicatedStorage.Shared.Extras)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 
-export type Part = { icon: string?, model: string?, text: string }
+export type Part = { icon: string?, model: string?, style: string?, text: string }
 -- one part with a model is shown big. Several parts come out of a gift, side by side
 export type Pack = { spec: PackShow.Spec, productId: number } -- productId 0 = no Roblox window to wait for
 export type Prize = { title: string, line: string?, color: Color3, parts: { Part }, pack: Pack? }
@@ -63,6 +65,12 @@ local function buildParts(stage: Frame, prize: Prize): { Frame }
 		})
 		if part.model then
 			UI.viewport({ Model = part.model, Position = UDim2.fromOffset(14, 6), Size = UDim2.fromOffset(TILE - 28, TILE - 34), Parent = tile })
+		elseif part.style and State.profile then
+			StylePicture.new(Extras.styleById[part.style], State.profile.hero, Vector2.new(TILE - 16, TILE - 40), {
+				Position = UDim2.fromOffset(8, 8),
+				ZIndex = 3,
+				Parent = tile,
+			})
 		else
 			UI.icon(part.icon or "star", 116, { AnchorPoint = CENTER, Position = UDim2.new(0.5, 0, 0.5, -20), Parent = tile })
 		end

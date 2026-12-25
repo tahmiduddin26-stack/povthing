@@ -5,7 +5,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
@@ -17,6 +16,7 @@ export type World = {
 	host: Horde.Host,
 	regulars: { string },
 	length: number, -- seconds until the final monster
+	crew: () -> number, -- every player brings their own dens and patrols
 	pay: (coins: number) -> (), -- everybody gets them
 	gone: (e: Enemy) -> (), -- it left without being beaten
 }
@@ -35,7 +35,6 @@ type Lair = {
 
 local L = GameConfig.Lairs
 local STATE = Protocol.STATE
-local LIMIT = Arena.PLAY_HALF
 
 local Lairs = {}
 Lairs.__index = Lairs
@@ -78,7 +77,7 @@ end
 local function freeSpot(self: Lairs, room: number): (number?, number?)
 	local layout = self.world.host.layout
 	for _ = 1, 40 do
-		local reach = LIMIT - room - 4
+		local reach = self.world.host.layout.play - room - 4
 		local x, z = (math.random() * 2 - 1) * reach, (math.random() * 2 - 1) * reach
 		local _, away = nearest(self, x, z)
 		local free = away > L.Away
@@ -126,8 +125,8 @@ local function walk(self: Lairs, e: Enemy, dx: number, dz: number, speed: number
 	local ease = math.min(6 * dt, 1)
 	e.mx += (wx * speed - e.mx) * ease
 	e.mz += (wz * speed - e.mz) * ease
-	e.x = math.clamp(e.x + e.mx * dt, -LIMIT, LIMIT)
-	e.z = math.clamp(e.z + e.mz * dt, -LIMIT, LIMIT)
+	e.x = math.clamp(e.x + e.mx * dt, -self.world.host.layout.play, self.world.host.layout.play)
+	e.z = math.clamp(e.z + e.mz * dt, -self.world.host.layout.play, self.world.host.layout.play)
 	self.world.horde.climb:avoid(e, wx, wz, speed * 0.7 * dt)
 	self.world.horde.climb:stand(e)
 end
@@ -170,7 +169,7 @@ end
 
 local function patrol(self: Lairs)
 	local a = math.random() * math.pi * 2
-	local x, z = math.cos(a) * LIMIT * 0.9, math.sin(a) * LIMIT * 0.9
+	local x, z = math.cos(a) * self.world.host.layout.play * 0.9, math.sin(a) * self.world.host.layout.play * 0.9
 	local _, away = nearest(self, x, z)
 	if away < L.Away then
 		x, z = -x, -z
@@ -216,12 +215,12 @@ local function thief(self: Lairs)
 		-- hooks left and right, and turns away from the edge of the planet
 		local sway = math.sin(self.world.host.clock * 1.7) * 0.7
 		dx, dz = dx - dz * sway, dz + dx * sway
-		local edge = LIMIT * 0.72
+		local edge = self.world.host.layout.play * 0.72
 		if math.abs(e.x) > edge then
-			dx -= math.sign(e.x) * (math.abs(e.x) - edge) / (LIMIT - edge) * 3
+			dx -= math.sign(e.x) * (math.abs(e.x) - edge) / (self.world.host.layout.play - edge) * 3
 		end
 		if math.abs(e.z) > edge then
-			dz -= math.sign(e.z) * (math.abs(e.z) - edge) / (LIMIT - edge) * 3
+			dz -= math.sign(e.z) * (math.abs(e.z) - edge) / (self.world.host.layout.play - edge) * 3
 		end
 		e.state = STATE.Walk
 		walk(self, e, dx, dz, L.ThiefSpeed * (if self.world.host.clock < e.slowUntil then 1 - e.slow else 1), dt)
@@ -270,7 +269,7 @@ local function close(self: Lairs, lair: Lair)
 		table.remove(self.list, i)
 	end
 	if lair.kind == "den" then
-		self.denAt = self.world.host.clock + L.DenEvery
+		self.denAt = self.world.host.clock + L.DenEvery / self.world.crew()
 	elseif lair.kind == "patrol" then
 		self.patrolAt = self.world.host.clock + L.PatrolEvery
 	end
@@ -292,25 +291,28 @@ function Lairs.killed(self: Lairs, e: Enemy)
 	end
 	close(self, lair)
 	local coins = L.Coins[lair.kind]
+	if lair.kind ~= "thief" then
+		coins = math.ceil(coins / self.world.crew()) -- a crew finds more of them
+	end
 	e.gem = 3
 	self.world.pay(coins)
 	self.world.host.send("Lair", { what = "clear", id = lair.id, kind = lair.kind, coins = coins, x = e.x, z = e.z })
 end
 
 function Lairs.step(self: Lairs, dt: number, calm: boolean)
-	local clock, planet = self.world.host.clock, self.world.host.planet
+	local clock, planet, crew = self.world.host.clock, self.world.host.planet, self.world.crew()
 	if calm then -- not while the final monster is here
 		local dens, patrols = 0, 0
 		for _, lair in self.list do
 			dens += if lair.kind == "den" then 1 else 0
 			patrols += if lair.kind == "patrol" then 1 else 0
 		end
-		if clock >= self.denAt and dens < (if planet <= 1 then 1 else L.Dens) then
-			self.denAt = clock + L.DenGap
+		if clock >= self.denAt and dens < (if planet <= 1 then 1 else L.Dens) * crew then
+			self.denAt = clock + L.DenGap / crew
 			den(self)
 		end
-		if planet >= L.PatrolFrom and clock >= self.patrolAt and patrols == 0 then
-			self.patrolAt = clock + L.PatrolEvery
+		if planet >= L.PatrolFrom and clock >= self.patrolAt and patrols < crew then
+			self.patrolAt = clock + (if patrols + 1 < crew then L.DenGap / crew else L.PatrolEvery)
 			patrol(self)
 		end
 		local when = L.ThiefTimes[self.thieves + 1]
@@ -326,7 +328,7 @@ function Lairs.step(self: Lairs, dt: number, calm: boolean)
 		if lair.kind == "patrol" then
 			lair.x += lair.wx * L.PatrolSpeed * dt
 			lair.z += lair.wz * L.PatrolSpeed * dt
-			if math.abs(lair.x) > LIMIT or math.abs(lair.z) > LIMIT then -- at the edge: back through the middle
+			if math.abs(lair.x) > self.world.host.layout.play or math.abs(lair.z) > self.world.host.layout.play then -- at the edge: back through the middle
 				local a = math.atan2(-lair.z, -lair.x) + (math.random() - 0.5) * 0.9
 				lair.wx, lair.wz = math.cos(a), math.sin(a)
 			end

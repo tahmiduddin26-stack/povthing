@@ -41,6 +41,7 @@ export type Profile = {
 	stats: { kills: number, runs: number, wins: number, best: number, bosses: number },
 	week: { id: number, kills: number },
 	daily: { streak: number, last: number },
+	tomorrow: number, -- day the COME BACK TOMORROW page was last shown
 	vipDay: number,
 	gifts: { day: number, claimed: { boolean }, played: number },
 	quests: { day: number, list: { QuestState } },
@@ -49,7 +50,7 @@ export type Profile = {
 	passes: { [string]: boolean },
 	receipts: { string },
 	starterPack: boolean,
-	settings: { [string]: boolean },
+	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), the others on or off
 	tutorial: number,
 	funnel: { [string]: boolean },
 }
@@ -100,6 +101,7 @@ local function newProfile(): Profile
 		stats = { kills = 0, runs = 0, wins = 0, best = 0, bosses = 0 },
 		week = { id = 0, kills = 0 },
 		daily = { streak = 0, last = 0 },
+		tomorrow = 0,
 		vipDay = 0,
 		gifts = { day = 0, claimed = flags(#Economy.GIFTS), played = 0 },
 		quests = { day = 0, list = {} },
@@ -114,10 +116,21 @@ local function newProfile(): Profile
 		passes = {},
 		receipts = {},
 		starterPack = false,
-		settings = { music = true, sfx = true, shake = true, flash = true }, -- flash = false: LESS FLASHING
+		settings = { music = 1, sfx = 1, shake = true, flash = true }, -- flash = false: LESS FLASHING
 		tutorial = 0,
 		funnel = {},
 	}
+end
+
+-- music and sounds were on or off once, now they are 0 to 1
+local function volumes(data: any)
+	local settings = type(data) == "table" and data.settings
+	for _, key in { "music", "sfx" } do
+		if type(settings) == "table" and type(settings[key]) == "boolean" then
+			settings[key] = if settings[key] then 1 else 0
+		end
+	end
+	return data
 end
 
 -- fills in whatever an older save does not have yet
@@ -377,7 +390,7 @@ local function open(player: Player)
 	end
 	local saved: any = if typeof(data) == "table" then data else {}
 	convertGems(saved)
-	local profile = reconcile(saved, newProfile()) :: Profile
+	local profile = reconcile(volumes(saved), newProfile()) :: Profile
 	clampPlanets(profile)
 	checkGadgets(profile)
 	checkExtras(profile)

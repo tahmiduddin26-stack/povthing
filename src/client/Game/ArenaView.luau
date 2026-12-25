@@ -109,9 +109,11 @@ local function goOn(mine: Folder): boolean
 end
 
 -- false when the arena was cleared again while it was being built
-local function buildGround(world: Worlds.World, origin: CFrame, parent: Folder): boolean
+local function buildGround(world: Worlds.World, layout: Arena.Layout, origin: CFrame, parent: Folder): boolean
 	buildLand(world, origin, parent)
-	local size = GameConfig.Arena.TileSize
+	local half = layout.half
+	local size = half * 2 / GameConfig.Arena.Tiles
+	local wide = if size == GameConfig.Arena.TileSize then nil else Vector3.new(size / GameConfig.Arena.TileSize, 1, size / GameConfig.Arena.TileSize)
 	local tiles = GameConfig.Arena.Tiles + 4 -- two extra rows outside the walls
 	for x = 1, tiles do
 		for z = 1, tiles do
@@ -119,10 +121,9 @@ local function buildGround(world: Worlds.World, origin: CFrame, parent: Folder):
 				return false
 			end
 			local at = Vector3.new((x - tiles / 2 - 0.5) * size, -2, (z - tiles / 2 - 0.5) * size)
-			put(`{world.kit}Tile`, origin * CFrame.new(at) * CFrame.Angles(0, math.pi / 2 * ((x * 3 + z * 5 + x * z) % 4), 0), parent)
+			put(`{world.kit}Tile`, origin * CFrame.new(at) * CFrame.Angles(0, math.pi / 2 * ((x * 3 + z * 5 + x * z) % 4), 0), parent, nil, nil, wide)
 		end
 	end
-	local half = Arena.HALF
 	for side = 0, 3 do
 		local turn = CFrame.Angles(0, side * math.pi / 2, 0)
 		for i = 0, half * 2 / 16 - 1 do
@@ -132,7 +133,7 @@ local function buildGround(world: Worlds.World, origin: CFrame, parent: Folder):
 			put(`{world.kit}Wall`, origin * turn * CFrame.new(-half + 8 + i * 16, 0, -half - 2), parent)
 		end
 		-- 3 studs behind the last place for a platform: a hero fits through there
-		collider(Vector3.new(half * 2 + 20, 90, 4), origin * turn * CFrame.new(0, 40, -Arena.PLAY_HALF - 5), parent).Name = "Edge"
+		collider(Vector3.new(half * 2 + 20, 90, 4), origin * turn * CFrame.new(0, 40, -layout.play - 5), parent).Name = "Edge"
 	end
 	collider(Vector3.new(half * 2 + 160, 6, half * 2 + 160), origin * CFrame.new(0, -3, 0), parent).Name = "Floor"
 	return true
@@ -237,7 +238,14 @@ end
 local function buildLandmark(layout: Arena.Layout, colors: ArenaGear.Colors, origin: CFrame, bare: boolean, parent: Folder)
 	local mark = layout.landmark
 	if mark and not bare then
-		put(mark.model, origin * CFrame.new(mark.x, 0, mark.z) * CFrame.Angles(0, math.rad(mark.turn), 0), parent)
+		put(
+			mark.model,
+			origin * CFrame.new(mark.x, 0, mark.z) * CFrame.Angles(0, math.rad(mark.turn), 0),
+			parent,
+			nil,
+			nil,
+			if layout.scale == 1 then nil else Vector3.new(layout.scale, 1, layout.scale)
+		)
 	end
 	for _, b in layout.scenery do
 		local size = Vector3.new(b.half * 2, b.top - b.bottom, b.halfZ * 2)
@@ -264,10 +272,10 @@ function ArenaView.build(worldIndex: number, seed: number, origin: Vector3, area
 	local layout = Arena.make(seed, worldIndex, area)
 	ArenaView.layout = layout
 	local at = CFrame.new(origin)
-	if not buildGround(world, at, f) then
+	if not buildGround(world, layout, at, f) then
 		return
 	end
-	GroundTones.build(worldIndex, area, at, f)
+	GroundTones.build(worldIndex, area, at, f, layout.half / Arena.HALF)
 	local colors = ArenaGear.colors(world, worldIndex)
 	local bare = layout.landmark ~= nil and Rigs.models[layout.landmark.model] == nil -- its mesh is not there yet: plain boxes
 	buildLandmark(layout, colors, at, bare, f)

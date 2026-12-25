@@ -1,5 +1,5 @@
 --!strict
--- The hook anchors on the rooftop hub: free for everybody, no HOOK skill needed. Only this client sees and uses them, the server has no part in it.
+-- The hook anchors on the rooftop hub: free for everybody, no HOOK skill needed. The server only tells the others whose rope hangs where (server/MoveRelay).
 -- Hangs them up once, switches Swinger over to them whenever the player is in the hub, and shows a button for thumbs while one is in reach.
 
 local Players = game:GetService("Players")
@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage.Shared
 local HubLayout = require(Shared.HubLayout)
 local Models = require(Shared.Models)
+local Remotes = require(Shared.Remotes)
 local Swings = require(Shared.Swings)
 local Anchors = require(script.Parent.Game.Anchors)
 local Bus = require(script.Parent.Bus)
@@ -66,6 +67,7 @@ end
 
 -- the same count as in a run, just for fun: no coins up here
 local function count(id: number)
+	Remotes.event("HubSwing"):FireServer(id)
 	if id ~= last and id ~= before then
 		before, last = last, id
 		chain += 1
@@ -92,12 +94,46 @@ local function build()
 		grabbed = count,
 		released = function()
 			used = clock
+			Remotes.event("HubSwing"):FireServer(0)
 		end,
 	}
 end
 
 local function here(): boolean
 	return player:GetAttribute("RunId") == nil and State.run == nil
+end
+
+-- somebody else throws a rope, or lets go
+local function other(who: Player, id: number)
+	local a = HubLayout.swings[id]
+	if not here() then
+		return
+	elseif not a then
+		Ropes.free(who)
+		return
+	end
+	local at = Vector3.new(a.x, HubLayout.FLOOR + a.y, a.z)
+	Ropes.throw(who, function()
+		return at
+	end, Swings.Swing.Time + 1) -- lets go by itself, should the word get lost
+end
+
+-- on a phone it stands over Roblox's own jump button, where a run has its buttons too: the lower middle belongs to PLAY
+local function place()
+	local at = UDim2.new(1, -240, 1, -96)
+	local gui = if Input.mode() == "Touch" then player.PlayerGui:FindFirstChild("TouchGui") else nil
+	local jump = gui and gui:FindFirstChild("JumpButton", true)
+	local parent = button.Parent :: ScreenGui
+	if jump and jump:IsA("GuiObject") and jump.AbsoluteSize.X > 0 then
+		local s = UI.scale()
+		local far = parent.AbsolutePosition + parent.AbsoluteSize
+		local mid = (far - jump.AbsolutePosition - jump.AbsoluteSize / 2) / s
+		local high = jump.AbsoluteSize.Y / 2 / s + 14 + SIZE / 2
+		at = UDim2.new(1, -math.max(mid.X, SIZE / 2 + 8), 1, -(mid.Y + high))
+	end
+	if button.Position ~= at then
+		button.Position = at
+	end
 end
 
 local function step(dt: number)
@@ -122,6 +158,9 @@ local function step(dt: number)
 	end
 	local text = if reading then nil else Swinger.word()
 	button.Visible = text ~= nil
+	if text then
+		place()
+	end
 	beckon(text ~= nil and not Swinger.busy())
 	if text and word.Text ~= text then
 		word.Text = text
@@ -135,6 +174,7 @@ local function leave()
 	button.Visible = false
 	Input.setContext("Roof", false)
 	local s = site
+	Remotes.event("HubSwing"):FireServer(0)
 	if s and Swinger.isAt(s) then
 		Swinger.close()
 		Ropes.clear()
@@ -153,6 +193,7 @@ function HubSwing.init()
 			Swinger.press()
 		end
 	end)
+	Remotes.event("HubSwing").OnClientEvent:Connect(other)
 	Bus.on("MenuShown", function(open)
 		reading = open == true
 	end)

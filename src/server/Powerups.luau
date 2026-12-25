@@ -5,7 +5,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
 local Horde = require(script.Parent.Horde)
 local Lairs = require(script.Parent.Lairs)
@@ -25,7 +24,6 @@ type Item = { id: number, kind: string, x: number, z: number, ends: number }
 
 local P = GameConfig.Powerups
 local KINDS = P.Kinds
-local LIMIT = Arena.PLAY_HALF - P.Room
 local TRIES = 60
 local RETRY = 2 -- seconds, when there was no free spot
 
@@ -51,10 +49,11 @@ export type Powerups = typeof(Powerups.new(nil :: any))
 
 -- open floor: nothing solid, nothing that swings over it, no other pickup and no sleeping horde
 local function isFree(self: Powerups, x: number, z: number): boolean
-	if math.abs(x) > LIMIT or math.abs(z) > LIMIT then
+	local layout = self.world.host.layout
+	local limit = layout.play - P.Room
+	if math.abs(x) > limit or math.abs(z) > limit then
 		return false
 	end
-	local layout = self.world.host.layout
 	for _, p in layout.platforms do
 		local wide = P.Room + (if p.kind == "Lift" then 0 else p.travel)
 		if math.abs(p.x - x) < p.half + wide and math.abs(p.z - z) < p.halfZ + wide then

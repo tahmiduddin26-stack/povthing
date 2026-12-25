@@ -1,21 +1,29 @@
 --!strict
--- Teaches the game during the very first run: one short line at a time, each gone as soon as it was done.
+-- Teaches the game: one short line at a time, each gone as soon as it was done. The very first run begins with a training
+-- (server/School): seven lessons without waves, in which nothing hurts. SETTINGS plays it again.
 -- The skill buttons get theirs in the first run that has them.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Bus = require(script.Parent.Bus)
 local Input = require(script.Parent.Input)
 local Hud = require(script.Parent.Hud)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
-local Vfx = require(script.Parent.Vfx)
+local Waymark = require(script.Parent.Waymark)
 local ArenaView = require(script.Parent.Game.ArenaView)
+local MonsterView = require(script.Parent.Game.MonsterView)
+local Pickups = require(script.Parent.Game.Pickups)
 
 local Coach = {}
-local LAST = 6 -- tutorial steps, saved in profile.tutorial
+local LAST = GameConfig.School.Done -- saved in profile.tutorial
+local WALK = 24 -- studs to the first mark
+local ULT_SHOW = 2.4 -- seconds to enjoy the ultimate
+local FLAT = Vector3.new(1, 0, 1)
+local LOW = 2.5 -- a platform down there counts as this much further away, squared
 -- hints that come later, in this order
 local SKILLS = {
 	{ step = 7, name = "hook", action = "Hook", done = "HookThrown", touch = "TAP HOOK TO SWING UP", key = "%s = HOOK. SWING TO A TOWER" },
@@ -31,6 +39,9 @@ local card: Frame
 local line: TextLabel
 local tap: TextButton -- lies over the card while a tap on it does something
 local onTap: (() -> ())? = nil
+local leading = false -- a lesson of the training is on
+local head: Frame -- how far the training is, and SKIP
+local progress: UI.Bar
 local token = 0
 local flying = false -- on the trip to the planet, nothing to teach yet
 
@@ -93,26 +104,60 @@ local function feet(): Vector3?
 	return if root then root.Position - ArenaView.origin - Vector3.new(0, 3, 0) else nil
 end
 
-local function nearestPlatform(): Vector3?
+type Spot = { x: number, z: number, half: number, halfZ: number, top: number, id: number, kind: string }
+
+-- the closest low platform, except the one called `but`. Nil when there is none within `most` studs
+local function nearestPlatform(but: number?, most: number?): (Spot?, Vector3?)
 	local at, layout = feet(), ArenaView.layout
 	if not at or not layout then
-		return nil
+		return nil, nil
 	end
-	local best, bestD = nil, math.huge
-	for _, p in layout.platforms do
+	local best: Spot?, bestD = nil, math.huge
+	local reach = (most or math.huge) ^ 2
+	for _, p in layout.platforms :: { any } do
 		local d = (p.x - at.X) ^ 2 + (p.z - at.Z) ^ 2
-		if (p.kind == "Pillar" or p.kind == "Crumble") and p.top < 11 and d < bestD then
-			best, bestD = ArenaView.origin + Vector3.new(p.x, p.top + 0.3, p.z), d
+		-- one further down the picture lies behind the card with the words
+		local cost = if p.z > at.Z + p.halfZ then d * LOW else d
+		if (p.kind == "Pillar" or p.kind == "Crumble") and p.top < 11 and d < reach and cost < bestD and p.id ~= but then
+			best, bestD = p, cost
 		end
 	end
-	return best
+	return best, if best then ArenaView.origin + Vector3.new(best.x, best.top, best.z) else nil
+end
+
+-- stands with both feet on something
+local function standing(): Vector3?
+	local at = feet()
+	local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	return if at and h and h.FloorMaterial ~= Enum.Material.Air then at else nil
+end
+
+-- open floor a few steps away, towards the middle of the arena if that is free
+local function walkTo(): Vector3
+	local at, layout = feet() or Vector3.zero, ArenaView.layout
+	for _, degrees in { -25, 25, 0, -60, 60, -90, 90, 130, -130, 180 } do
+		local angle = math.rad(degrees)
+		local x, z = at.X + math.sin(angle) * WALK, at.Z - math.cos(angle) * WALK
+		local clear = math.abs(x) < 110 and math.abs(z) < 110
+		if layout then
+			for _, list in { layout.platforms, layout.scenery } :: { { any } } do
+				for _, p in list do
+					clear = clear and (math.abs(p.x - x) > p.half + 6 or math.abs(p.z - z) > p.halfZ + 6)
+				end
+			end
+		end
+		if clear then
+			return ArenaView.origin + Vector3.new(x, 0, z)
+		end
+	end
+	return ArenaView.origin + Vector3.new(at.X, 0, at.Z - WALK)
 end
 
 -- waits until `test` says yes. False when the run ended (stop() below) or the time is up.
-local function until_(mine: number, seconds: number, test: () -> boolean, each: (() -> ())?): boolean
+local function until_(mine: number, seconds: number, test: () -> boolean): boolean
 	local left = seconds
-	local pulse = 0
 	while token == mine do
+		head.Visible = leading and not busy()
 		if busy() then
 			card.Visible = false
 		else
@@ -127,10 +172,6 @@ local function until_(mine: number, seconds: number, test: () -> boolean, each: 
 			if left <= 0 then
 				return false
 			end
-			if each and os.clock() > pulse then
-				pulse = os.clock() + 0.7
-				each()
-			end
 		end
 		local passed = task.wait(0.1)
 		left -= if busy() then 0 else passed
@@ -138,59 +179,96 @@ local function until_(mine: number, seconds: number, test: () -> boolean, each: 
 	return false
 end
 
-local function teach(mine: number)
-	while flying and token == mine do
-		task.wait(0.1)
-	end
-	local start = feet() or Vector3.zero
-	say(byMode("MOVE WITH W A S D", "MOVE WITH THE LEFT STICK", "DRAG TO MOVE"))
-	until_(mine, 12, function()
-		local at = feet()
-		return at ~= nil and ((at - start) * Vector3.new(1, 0, 1)).Magnitude > 14
+-- THE LESSONS. Each one says something and waits until it was done, or until its time is up. In the training
+-- (run.school) the server sends the monsters for it, in any other run the player learns in the middle of the fight.
+
+local function tellServer(name: string)
+	Remotes.event("RunAction"):FireServer("Lesson", name)
+end
+
+local function hears(message: string): (() -> boolean, () -> ())
+	local heard = false
+	local stop = Bus.on(message, function()
+		heard = true
 	end)
-	if token ~= mine then
+	return function()
+		return heard
+	end, stop
+end
+
+local function learnMove(mine: number, school: boolean)
+	local start, goal = feet() or Vector3.zero, walkTo()
+	say(byMode("MOVE WITH W A S D", "MOVE WITH THE LEFT STICK", "DRAG LEFT TO MOVE"))
+	Waymark.set(if school then goal else nil, 5)
+	until_(mine, if school then 40 else 12, function()
+		local at = feet()
+		if not at then
+			return false
+		elseif not school then
+			return ((at - start) * FLAT).Magnitude > 14
+		end
+		return ((at + ArenaView.origin - goal) * FLAT).Magnitude < 5.5
+	end)
+end
+
+local function learnShoot(mine: number, school: boolean)
+	if not school then
 		return
 	end
-	done()
+	tellServer("Shoot")
+	say("MONSTERS! YOU SHOOT BY YOURSELF")
+	local came = false
+	local from = os.clock()
+	until_(mine, 25, function()
+		came = came or #MonsterView.list > 0
+		return came and #MonsterView.list == 0 and os.clock() - from > 2.5
+	end)
+end
 
-	say("YOU SHOOT BY YOURSELF. GRAB THE XP!")
-	until_(mine, 7, function()
+local function learnXp(mine: number)
+	local function grown(): boolean
 		local run = State.run
 		return run ~= nil and run.playerLevel > 1
-	end)
-	if token ~= mine then
-		return
 	end
-	done()
+	if not grown() then
+		say("GRAB THE CRYSTALS TO LEVEL UP!")
+		until_(mine, 30, function()
+			Waymark.set(Pickups.nearest(), 3)
+			return grown()
+		end)
+	end
+end
 
-	say(byMode("JUMP ON A PLATFORM: SPACE", "JUMP ON A PLATFORM: A", "JUMP ON A PLATFORM"))
-	until_(mine, 25, function()
-		local at = feet()
-		return at ~= nil and at.Y > 5 and player.Character ~= nil and (player.Character :: any).Humanoid.FloorMaterial ~= Enum.Material.Air
-	end, function()
-		local spot = nearestPlatform()
-		if spot then
-			Vfx.ring(spot, 7, UI.Colors.Yellow, 0.7)
+local function learnJump(mine: number)
+	local _, top = nearestPlatform()
+	say(byMode("JUMP ON THE PLATFORM: SPACE", "JUMP ON THE PLATFORM: A", "JUMP ON THE PLATFORM"))
+	Waymark.set(top, 4)
+	until_(mine, 40, function()
+		local at = standing()
+		return at ~= nil and at.Y > 5
+	end)
+end
+
+local function learnHop(mine: number)
+	local under = nearestPlatform(nil, 14)
+	local _, top = nearestPlatform(if under then under.id else nil, 60)
+	say("PLATFORMS SINK! HOP TO THE NEXT ONE")
+	Waymark.set(top, 4)
+	until_(mine, 14, function()
+		local at = standing()
+		if not at or at.Y < 5 then
+			return false
 		end
+		local now = nearestPlatform(nil, 14)
+		return now ~= nil and (under == nil or now.id ~= under.id)
 	end)
-	if token ~= mine then
-		return
-	end
-	done()
+end
 
-	say("PLATFORMS SINK. KEEP HOPPING!")
-	until_(mine, 5, function()
-		return false
-	end)
-	if token ~= mine then
-		return
+local function learnSlam(mine: number, school: boolean)
+	if school then
+		tellServer("Slam")
 	end
-	done()
-
-	local slammed = false
-	local stop = Bus.on("Slam", function()
-		slammed = true
-	end)
+	local slammed, stop = hears("Slam")
 	local key = Input.glyph("Smart")
 	say(if key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
 	-- many tap the hint itself: the first tap jumps, the next one slams
@@ -206,22 +284,102 @@ local function teach(mine: number)
 	end
 	tap.Visible = true
 	Bus.fire("TeachSlam", true)
-	until_(mine, 30, function()
+	until_(mine, 40, function()
 		local run = State.run
 		if wanted and run and run.airborne then
 			wanted = false
 			Bus.fire("Smart")
 		end
-		return slammed
+		return slammed()
 	end)
 	stop()
 	tap.Visible, onTap = false, nil
 	Bus.fire("TeachSlam", false)
-	if token ~= mine then
+end
+
+local function learnUlt(mine: number, school: boolean)
+	if not school then
 		return
 	end
-	done()
-	if token == mine then
+	tellServer("Ult")
+	local used, stop = hears("Ult")
+	local key = Input.glyph("Ult")
+	say(if key == "" then "SURROUNDED! TAP ULT!" else `SURROUNDED! PRESS {key} FOR YOUR ULT!`)
+	onTap = function()
+		Bus.fire("UltPressed")
+	end
+	tap.Visible = true
+	Bus.fire("TeachUlt", true)
+	until_(mine, 30, used)
+	stop()
+	tap.Visible, onTap = false, nil
+	Bus.fire("TeachUlt", false)
+	if used() and token == mine then
+		card.Visible = false
+		task.wait(ULT_SHOW)
+	end
+end
+
+local LESSONS: { (number, boolean) -> () } = { learnMove, learnShoot, learnXp, learnJump, learnHop, learnSlam, learnUlt }
+
+local function showProgress(n: number?)
+	leading = n ~= nil
+	head.Visible = leading
+	Input.setContext("School", leading)
+	if n then
+		progress.set((n - 1) / #LESSONS, 0.25)
+		progress.label.Text = `TUTORIAL {n}/{#LESSONS}`
+	end
+end
+
+-- everything a lesson may have left on the screen
+local function tidy()
+	card.Visible, tap.Visible, onTap = false, false, nil
+	Waymark.set(nil)
+	Bus.fire("TeachSlam", false)
+	Bus.fire("TeachUlt", false)
+	showProgress(nil)
+end
+
+-- the training ends: the first one goes on as a fight, watched once more it leads back to the hub
+local function graduate(run: State.Run)
+	token += 1
+	tidy()
+	if run.school == "again" then
+		Bus.fire("ResultsClosed")
+	elseif run.school then
+		tellServer("Over")
+	end
+end
+
+local function teach(mine: number)
+	while flying and token == mine do
+		task.wait(0.1)
+	end
+	local run = State.run
+	if not run or token ~= mine then
+		return
+	end
+	local school = run.school ~= nil
+	for i, lesson in LESSONS do
+		if school then
+			showProgress(i)
+			Remotes.event("RunAction"):FireServer("Taught", i + 1) -- 1 was the film
+		end
+		lesson(mine, school)
+		if token ~= mine then
+			return
+		end
+		Waymark.set(nil)
+		done()
+		if token ~= mine then
+			return
+		end
+	end
+	if school then
+		Remotes.event("RunAction"):FireServer("Taught", #LESSONS + 2)
+		graduate(run)
+	else
 		Remotes.func("HubAction"):InvokeServer("SetTutorial", { step = LAST })
 	end
 end
@@ -295,9 +453,37 @@ function Coach.init()
 			onTap()
 		end
 	end)
-	Bus.on("RunStart", function()
+	head = UI.new("Frame", {
+		Name = "Head",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 30),
+		Size = UDim2.fromOffset(406, 48),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = gui,
+	})
+	progress =
+		UI.bar({ Size = UDim2.fromOffset(290, 44), Position = UDim2.fromOffset(0, 2), Color = UI.Colors.Yellow, Value = 0, TextSize = 26, Parent = head })
+	local function skip()
+		local run = State.run
+		if run and run.school and not busy() then
+			graduate(run)
+		end
+	end
+	local button = UI.button({
+		Text = "SKIP",
+		Variant = "plain",
+		TextSize = 24,
+		Position = UDim2.fromOffset(306, 0),
+		Size = UDim2.fromOffset(100, 48),
+		OnClick = skip,
+		Parent = head,
+	})
+	Input.chip(button, "Skip", { Position = UDim2.new(1, -4, 1, -2) })
+	Input.on("Skip", skip)
+	Bus.on("RunStart", function(run: State.Run)
 		local profile = State.profile
-		if profile and (profile.tutorial or 0) < LAST then
+		if run.school or (profile and (profile.tutorial or 0) < LAST) then
 			token += 1
 			task.spawn(teach, token)
 		elseif profile and profile.tutorial < SKILLS[#SKILLS].step then
@@ -307,8 +493,9 @@ function Coach.init()
 	end)
 	local function stop()
 		token += 1
-		card.Visible = false
+		tidy()
 	end
+	Bus.on("SchoolOver", stop) -- also when the server had waited long enough
 	Bus.on("Flight", function()
 		flying = true
 	end)

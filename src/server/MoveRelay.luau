@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local HubLayout = require(Shared.HubLayout)
 local Moves = require(Shared.Moves)
 local Remotes = require(Shared.Remotes)
 
@@ -50,6 +51,24 @@ local function onMove(player: Player, id: any, heading: any)
 	end
 end
 
+-- the rope of a hub anchor, only for the eyes of the others. Letting go counts at any time
+local swings: { [Player]: { id: number, at: number } } = {}
+local function onSwing(player: Player, id: any)
+	if type(id) ~= "number" or id ~= 0 and (player:GetAttribute("RunId") ~= nil or not HubLayout.swings[id]) then
+		return
+	end
+	local last, now = swings[player], os.clock()
+	if (last and last.id or 0) == id or id ~= 0 and last and now - last.at < 0.15 then
+		return
+	end
+	swings[player] = { id = id, at = now }
+	for _, other in Players:GetPlayers() do
+		if other ~= player and other:GetAttribute("RunId") == nil then
+			Remotes.event("HubSwing"):FireClient(other, player, id)
+		end
+	end
+end
+
 -- damage multiplier. height = feet above the monsters' floor, as the server sees it
 function MoveRelay.bonus(player: Player, height: number): number
 	local mover = movers[player]
@@ -66,7 +85,9 @@ end
 
 function MoveRelay.init()
 	Remotes.event("Move").OnServerEvent:Connect(onMove)
+	Remotes.event("HubSwing").OnServerEvent:Connect(onSwing)
 	Players.PlayerRemoving:Connect(function(player)
+		swings[player] = nil
 		movers[player] = nil
 	end)
 end

@@ -4,11 +4,10 @@ TRAP = closed in and roofed over, JUMP = open above but no way out on foot, SLOT
 Works on a grid with the invisible boxes of the layout. Platforms that move are left out, Builder keeps 3 studs round them and Movement handles being hit by one."""
 import math
 import numpy as np
-from check_layouts import run
+from check_layouts import AREA, run
 
 CELL = 0.5
-HALF = 123
-EDGE = 123  # the invisible wall round the arena, ArenaView.buildGround
+HALF = EDGE = 99 if AREA == 5 else 123  # the invisible wall round the arena, ArenaView.buildGround
 N = int(HALF * 2 / CELL) + 1
 AXIS = np.linspace(-HALF, HALF, N)
 STEP_UP, TALL = 1.8, 5.2  # what the legs walk over, the head

@@ -24,13 +24,19 @@ export type Layout = {
 	scenery: { Scenery },
 	props: { Prop },
 	half: number,
+	play: number, -- half a width that can be walked on
+	scale: number, -- how much smaller than drawn it is, on x and z
 }
 
 local Arena = {}
 
 local HALF = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2
 Arena.HALF = HALF
-Arena.PLAY_HALF = HALF - 8 -- nobody gets closer to the wall than this
+Arena.PLAY_HALF = HALF - 8 -- nobody gets closer to the wall than this. In a boss arena it is less: `half` and `play` of the layout count
+
+local EDGE = 8
+local BOSS_AREA = 5
+local BOSS_HALF = GameConfig.Arena.Tiles * GameConfig.Arena.BossTileSize / 2
 
 -- the shape of a planet's centrepiece, nil while it has not been built
 local function centrepiece(id: string): Builder.Centrepiece?
@@ -40,11 +46,11 @@ local function centrepiece(id: string): Builder.Centrepiece?
 end
 
 -- decoration outside the walls
-local function scatterProps(rng: Random): { Prop }
+local function scatterProps(rng: Random, half: number): { Prop }
 	local props: { Prop } = {}
 	for i = 1, 34 do
-		local along = rng:NextNumber(-HALF - 20, HALF + 20)
-		local out = HALF + rng:NextNumber(12, 40)
+		local along = rng:NextNumber(-half - 20, half + 20)
+		local out = half + rng:NextNumber(12, 40)
 		local side = i % 4
 		local x = if side == 0 then along elseif side == 1 then along elseif side == 2 then out else -out
 		local z = if side == 0 then out elseif side == 1 then -out else along
@@ -70,17 +76,22 @@ function Arena.make(seed: number, planet: number?, area: number?): Layout
 	local away = AWAY[area or 1]
 	local recipe = if away then Recipes[(home - 1 + away) % #Recipes + 1] else recipeOf(home)
 	local piece = if away then nil else centrepiece(recipe.id)
-	local builder = Builder.new(rng, piece)
+	local half = if area == BOSS_AREA then BOSS_HALF else HALF
+	local scale = (half - EDGE) / Arena.PLAY_HALF
+	local builder = Builder.new(rng, piece, scale)
 	recipe.draw(builder)
+	builder:fit()
 	local mark = builder.mark
 	return {
 		platforms = builder.platforms,
 		features = builder.features,
-		anchors = Anchors.place(seed, builder.platforms, builder.features, builder.scenery),
+		anchors = Anchors.place(seed, builder.platforms, builder.features, builder.scenery, half - EDGE),
 		landmark = if mark and piece then { model = `Landmark{recipe.id}`, x = mark.x, z = mark.z, turn = mark.turn } else nil,
 		scenery = builder.scenery,
-		props = scatterProps(rng),
-		half = HALF,
+		props = scatterProps(rng, half),
+		half = half,
+		play = half - EDGE,
+		scale = scale,
 	}
 end
 

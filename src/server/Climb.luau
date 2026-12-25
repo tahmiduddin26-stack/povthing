@@ -214,7 +214,7 @@ local function columnsOf(self: Climb, to: number, from: number): ({ Column }, nu
 			local ok = moves(p)
 			if not ok then
 				local under = self:supportAt(p.x + x, p.z + z, p.top - 0.8, to)
-				ok = math.abs(under - floor) < 0.6 and math.max(math.abs(p.x + x), math.abs(p.z + z)) < Arena.PLAY_HALF + 4
+				ok = math.abs(under - floor) < 0.6 and math.max(math.abs(p.x + x), math.abs(p.z + z)) < self.host.layout.play + 4
 			end
 			local inner = list[#list]
 			if row > 0 and not inner.ok then

@@ -15,6 +15,7 @@ local Rigs = require(Shared.Rigs)
 local Shows = require(Shared.Gates)
 local Worlds = require(Shared.Worlds)
 
+local Bus = require(script.Parent.Bus)
 local CameraRig = require(script.Parent.Game.CameraRig)
 local Flight = require(script.Parent.Flight)
 local Gates = require(script.Parent.Game.Gates)
@@ -873,6 +874,7 @@ local function finish()
 	end
 	plan, thread = nil, nil
 	SectorTrip.active = false
+	Bus.fire("Trip", false)
 	skipContext.Enabled = false
 	GuiService.TouchControlsEnabled = true
 	screen.Enabled, hint.Visible = false, false
@@ -946,6 +948,7 @@ function SectorTrip.begin(new: Plan)
 	SectorTrip.stop()
 	plan = new
 	SectorTrip.active = true
+	Bus.fire("Trip", true)
 	arenaReady, hurry, canSkip, landed = false, false, false, false
 	screen.Enabled = true
 	wipe(0)

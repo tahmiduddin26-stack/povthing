@@ -136,7 +136,7 @@ local function claimDaily(player: Player): (boolean, string, Economy.Reward?)
 	end
 	streak = math.max(streak, 1)
 	profile.daily = { streak = streak, last = today }
-	return pay(player, profile, Economy.DAILY[Economy.dailyIndex(streak)], "Daily")
+	return pay(player, profile, Economy.dailyReward(streak), "Daily")
 end
 
 local function claimGift(player: Player, data: any): (boolean, string, Economy.Reward?)
@@ -258,6 +258,11 @@ local function redeemCode(player: Player, data: any): (boolean, string, Economy.
 end
 
 function RewardService.init()
+	HubActions.handle("TomorrowSeen", function(player)
+		(DataService.get(player) :: Profile).tomorrow = Economy.day(os.time())
+		DataService.changed(player)
+		return true, ""
+	end)
 	HubActions.handle("ClaimDaily", claimDaily)
 	HubActions.handle("ClaimGift", claimGift)
 	HubActions.handle("ClaimQuest", claimQuest)

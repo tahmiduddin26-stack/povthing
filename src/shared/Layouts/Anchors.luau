@@ -27,7 +27,7 @@ Anchors.Count = 10
 Anchors.Launches = 3
 Anchors.Apart = 29 -- from anchor to anchor
 Anchors.Hop = 50 -- and never farther than this from the next one
-Anchors.WALL = 122 -- where the invisible walls begin
+Anchors.WALL = 2 -- behind the last place for a platform the invisible walls begin
 
 local START = { x = 0, z = 26 } -- where players land
 local HEIGHTS = { 19, 21, 23, 26, 29, 32 } -- low ones stay on the screen of somebody on the floor
@@ -95,8 +95,8 @@ end
 Anchors.distance = distance
 
 -- the longest rope at a point that keeps the whole ball around it free, 0 or less = none. gaps = how far away each solid is
-function Anchors.rope(solids: { Solid }, gaps: { number }, x: number, y: number, z: number): number
-	local rope = math.min(Anchors.Longest, y - Anchors.Feet - Anchors.Floor, Anchors.WALL - Anchors.Body - math.max(math.abs(x), math.abs(z)))
+function Anchors.rope(solids: { Solid }, gaps: { number }, x: number, y: number, z: number, play: number): number
+	local rope = math.min(Anchors.Longest, y - Anchors.Feet - Anchors.Floor, play + Anchors.WALL - Anchors.Body - math.max(math.abs(x), math.abs(z)))
 	for i, o in solids do
 		local d = math.max(gaps[i] - Anchors.Body, 0)
 		if d < rope then
@@ -170,7 +170,7 @@ local function charm(near: { Solid }, gaps: { number }, x: number, z: number): n
 end
 
 -- every spot of the arena where an anchor could hang
-local function spots(rng: Random, solids: { Solid }, features: { Builder.Feature }): { Spot }
+local function spots(rng: Random, solids: { Solid }, features: { Builder.Feature }, play: number): { Spot }
 	local list: { Spot } = {}
 	local near: { Solid }, gaps: { number } = {}, {}
 	local tubes = beads(features)
@@ -191,7 +191,7 @@ local function spots(rng: Random, solids: { Solid }, features: { Builder.Feature
 			local extra = charm(near, gaps, x, z) + luck
 			local best, launch = nil :: Spot?, nil :: Spot?
 			for _, y in HEIGHTS do
-				local rope = math.floor(Anchors.rope(near, gaps, x, y, z) * 8) / 8
+				local rope = math.floor(Anchors.rope(near, gaps, x, y, z, play) * 8) / 8
 				-- a long rope is the fun part, hanging low makes it easier to see and to reach
 				local value = rope * 1.2 - (y - 19) * 0.7 + extra
 				if rope >= Anchors.Shortest and (not best or value > best.value) and not tangled(features, tubes, x, y, z) then
@@ -199,7 +199,7 @@ local function spots(rng: Random, solids: { Solid }, features: { Builder.Feature
 				end
 			end
 			for _, y in LAUNCH_HEIGHTS do
-				local rope = math.floor(Anchors.rope(near, gaps, x, y, z) * 8) / 8
+				local rope = math.floor(Anchors.rope(near, gaps, x, y, z, play) * 8) / 8
 				if rope >= Anchors.LaunchRoom and not tangled(features, tubes, x, y, z) then
 					launch = { x = x, z = z, y = y, rope = rope, value = extra + 8 - (y - 15) * 0.5, kind = "Launch" }
 					break
@@ -216,10 +216,10 @@ local function spots(rng: Random, solids: { Solid }, features: { Builder.Feature
 	return list
 end
 
-function Anchors.place(seed: number, platforms: { Builder.Platform }, features: { Builder.Feature }, scenery: { Builder.Scenery }): { Anchor }
+function Anchors.place(seed: number, platforms: { Builder.Platform }, features: { Builder.Feature }, scenery: { Builder.Scenery }, play: number): { Anchor }
 	local rng = Random.new(seed + 4177)
 	local solids = Anchors.solids(platforms, features, scenery)
-	local list = spots(rng, solids, features)
+	local list = spots(rng, solids, features, play)
 	local chosen: { Anchor } = {}
 	local launches = 0
 	while #chosen < Anchors.Count do

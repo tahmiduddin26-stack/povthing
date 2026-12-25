@@ -5,7 +5,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
+local Bosses = require(Shared.Bosses)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
@@ -70,12 +70,15 @@ function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: Opt
 	local rig = Rigs.models[model]
 	local s = Monsters.stats(m, self.host.power)
 	local o = opts or {}
-	local scale = if o.scale then o.scale elseif o.small then 0.62 elseif o.final and m.tier == "elite" then 1.35 else 1
+	local scale = if o.scale then o.scale elseif o.small then 0.62 else 1
+	if o.final and not o.scale then
+		scale = Bosses.Size * (if m.tier == "elite" then Bosses.Guardian else 1)
+	end
 	local hp = s.hp * (o.hpScale or 1) * (if o.small then 0.4 else 1) * (if o.final and m.tier == "elite" then 2.6 else 1)
 	repeat
 		self.nextId = self.nextId % 65000 + 1
 	until not self.byId[self.nextId]
-	local limit = Arena.PLAY_HALF + 4
+	local limit = self.host.layout.play + 4
 	local e: Enemy = {
 		id = self.nextId,
 		kind = m.kind,
@@ -325,7 +328,7 @@ local function charge(self: Horde, e: Enemy, t: Target, delay: number, speed: nu
 		local ends = self.host.clock + seconds
 		e.state = STATE.Charge
 		e.action = function(_, dt)
-			local limit = Arena.PLAY_HALF + 4
+			local limit = self.host.layout.play + 4
 			e.x = math.clamp(e.x + dx * speed * dt, -limit, limit)
 			e.z = math.clamp(e.z + dz * speed * dt, -limit, limit)
 			if self.host.clock >= ends then
@@ -623,7 +626,7 @@ local function moveEnemy(self: Horde, e: Enemy, dt: number)
 	if role ~= "flyer" then
 		climb:avoid(e, wx, wz, speed * 0.7 * dt)
 	end
-	local limit = Arena.PLAY_HALF + 4
+	local limit = self.host.layout.play + 4
 	e.x = math.clamp(e.x, -limit, limit)
 	e.z = math.clamp(e.z, -limit, limit)
 

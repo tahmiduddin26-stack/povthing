@@ -304,6 +304,7 @@ end
 
 local musicSetting = 1
 local surge, boss, cardsOpen = false, false, false
+local trip = false -- between two sectors: the music sounds as behind the cards
 local duckLevel, duckEnds = 1, 0
 local level, speed, high = 0, 1, 0
 local fighting = false -- a run is on and not over
@@ -343,9 +344,10 @@ end
 
 local function musicFrame(dt: number, now: number)
 	local ducked = now < duckEnds
-	local wantLevel = (if ducked then duckLevel else 1) * (if boss or Heat.over then 1.25 elseif surge then 1.18 else 1) * (if cardsOpen then 0.7 else 1)
+	local calm = cardsOpen or trip
+	local wantLevel = (if ducked then duckLevel else 1) * (if boss or Heat.over then 1.25 elseif surge then 1.18 else 1) * (if calm then 0.7 else 1)
 	local wantSpeed = if surge then 1.07 elseif boss then 1.04 else 1
-	local wantHigh = if cardsOpen then -26 elseif ducked then -10 else 0
+	local wantHigh = if calm then -26 elseif ducked then -10 else 0
 	level += (wantLevel - level) * math.min(1, dt * (if ducked then 12 else 1.6))
 	speed += (wantSpeed - speed) * math.min(1, dt * 2)
 	high += (wantHigh - high) * math.min(1, dt * 5)
@@ -359,6 +361,15 @@ end
 -- Bus
 ---------------------------------------------------------------------------
 
+-- 0 to 1, heard at once. The settings page uses it while a finger is still on the slider
+function Sound.setVolume(key: string, value: number)
+	if key == "music" then
+		musicSetting = value
+	else
+		TweenService:Create(effects, TweenInfo.new(0.15), { Volume = value }):Play()
+	end
+end
+
 local function asVolume(value: any, default: number): number
 	if type(value) == "number" then
 		return math.clamp(value, 0, 1)
@@ -369,8 +380,8 @@ end
 local function readSettings(profile: any)
 	local settings = profile and profile.settings
 	if settings then
-		musicSetting = asVolume(settings.music, 1)
-		TweenService:Create(effects, TweenInfo.new(0.15), { Volume = asVolume(settings.sfx, 1) }):Play()
+		Sound.setVolume("music", asVolume(settings.music, 1))
+		Sound.setVolume("sfx", asVolume(settings.sfx, 1))
 	end
 end
 
@@ -836,6 +847,9 @@ local function listen()
 		Sound.play("LevelUp")
 	end)
 	Bus.on("Cards", onCards)
+	Bus.on("Trip", function(on)
+		trip = on == true
+	end)
 	Bus.on("PickCard", onPickCard)
 	Bus.on("ComboMilestone", function(count)
 		if count < 25 then
@@ -885,6 +899,9 @@ local function listen()
 		Sound.play("Revive")
 	end)
 	Bus.on("RunStart", startRun)
+	Bus.on("Film", function(seconds: number) -- the opening has the sounds for itself
+		duck(0.2, seconds)
+	end)
 	Bus.on("Launch", function()
 		duck(0.4, 1.5)
 		Sound.play("Cannon")

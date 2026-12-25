@@ -4,7 +4,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
@@ -23,7 +22,6 @@ export type World = {
 }
 
 local G = GameConfig.Golden
-local LIMIT = Arena.PLAY_HALF
 local BAD = { flyer = true, leaper = true, shooter = true, exploder = true, splitter = true } :: { [string]: boolean }
 
 local Golden = {}
@@ -77,11 +75,12 @@ local function spot(self: Golden, t: Horde.Target): (number, number)
 		local a = math.random() * math.pi * 2
 		x, z = t.x + math.cos(a) * G.At, t.z + math.sin(a) * G.At
 		local blocked = mark and math.abs(x - mark.x) < 24 and math.abs(z - mark.z) < 24
-		if not blocked and math.abs(x) < LIMIT * 0.85 and math.abs(z) < LIMIT * 0.85 then
+		if not blocked and math.abs(x) < self.world.host.layout.play * 0.85 and math.abs(z) < self.world.host.layout.play * 0.85 then
 			return x, z
 		end
 	end
-	return math.clamp(x, -LIMIT * 0.85, LIMIT * 0.85), math.clamp(z, -LIMIT * 0.85, LIMIT * 0.85)
+	return math.clamp(x, -self.world.host.layout.play * 0.85, self.world.host.layout.play * 0.85),
+		math.clamp(z, -self.world.host.layout.play * 0.85, self.world.host.layout.play * 0.85)
 end
 
 local function flee(self: Golden, born: number): (Enemy, number) -> ()
@@ -100,12 +99,12 @@ local function flee(self: Golden, born: number): (Enemy, number) -> ()
 			end
 		end
 		-- turns away from the edge of the planet
-		local edge = LIMIT * 0.72
+		local edge = self.world.host.layout.play * 0.72
 		if math.abs(e.x) > edge then
-			wx -= math.sign(e.x) * (math.abs(e.x) - edge) / (LIMIT - edge) * 3
+			wx -= math.sign(e.x) * (math.abs(e.x) - edge) / (self.world.host.layout.play - edge) * 3
 		end
 		if math.abs(e.z) > edge then
-			wz -= math.sign(e.z) * (math.abs(e.z) - edge) / (LIMIT - edge) * 3
+			wz -= math.sign(e.z) * (math.abs(e.z) - edge) / (self.world.host.layout.play - edge) * 3
 		end
 		local d = math.max(math.sqrt(wx * wx + wz * wz), 0.01)
 		wx, wz = wx / d, wz / d
@@ -113,8 +112,8 @@ local function flee(self: Golden, born: number): (Enemy, number) -> ()
 		local ease = math.min(6 * dt, 1)
 		e.mx += (wx * speed - e.mx) * ease
 		e.mz += (wz * speed - e.mz) * ease
-		e.x = math.clamp(e.x + e.mx * dt, -LIMIT, LIMIT)
-		e.z = math.clamp(e.z + e.mz * dt, -LIMIT, LIMIT)
+		e.x = math.clamp(e.x + e.mx * dt, -self.world.host.layout.play, self.world.host.layout.play)
+		e.z = math.clamp(e.z + e.mz * dt, -self.world.host.layout.play, self.world.host.layout.play)
 		e.state = Protocol.STATE.Walk
 		horde.climb:avoid(e, wx, wz, speed * 0.7 * dt)
 		horde.climb:stand(e)

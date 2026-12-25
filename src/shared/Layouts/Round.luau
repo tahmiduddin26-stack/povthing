@@ -154,7 +154,8 @@ function Round.waves(b: Builder, o: { arcs: { number }, gap: number, low: number
 			local x, z = spot(at, at, radius, angle)
 			if math.max(x, z) < 113 and math.min(x, z) > -113 then
 				local swell = math.sin(math.rad(angle * 6 + n * 70))
-				b:step(x, z, o.low + (o.high - o.low) * swell * swell, if n % 2 == 0 then 5.6 else 4.8, true)
+				local thin = if b.scale < 1 then 1 else 0 -- keeps the lanes open
+				b:step(x, z, o.low + (o.high - o.low) * swell * swell, if n % 2 == 0 then 5.6 - thin * 0.6 else 4.8 - thin * 0.4, true)
 			end
 			angle += math.deg(o.gap / radius)
 		end

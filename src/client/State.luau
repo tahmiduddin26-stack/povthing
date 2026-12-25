@@ -12,11 +12,14 @@ export type Run = {
 	level: any, -- Worlds.Level
 	time: number, -- seconds played
 	length: number, -- seconds until the final monster
+	lead: number, -- seconds of training that came first, they do not count
+	school: string?, -- "first" or "again" while the training is on (client/Coach leads through it)
 	kills: number,
 	combo: number, -- kills in a row, resets after 2.5 s without one
 	coins: number,
 	xp: number,
 	xpNeed: number,
+	levelFull: boolean?, -- no more levels in this sector
 	playerLevel: number,
 	hp: number,
 	maxHp: number,

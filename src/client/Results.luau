@@ -4,12 +4,15 @@
 -- the big button works as soon as the window is there. The times are in WIN and LOSS.
 -- Opens on Bus "RunEnd". The big button fires "FlyPressed" (on to the next planet, or the same one again after a loss) and waits
 -- for the trip to start, HUB fires "ResultsClosed". Whoever does nothing is taken along by the server.
+-- Lost on a planet that is NOT SAFE, with coins for something better: then the big button is UPGRADE, which goes home and opens that menu.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Bus = require(script.Parent.Bus)
 local Input = require(script.Parent.Input)
+local Menus = require(script.Parent.Menus)
 local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
 local Timeline = require(script.Parent.Timeline)
@@ -17,6 +20,7 @@ local UI = require(script.Parent.UI)
 local Verdict = require(script.Parent.Verdict)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Power = require(ReplicatedStorage.Shared.Power)
 local Rigs = require(ReplicatedStorage.Shared.Rigs)
@@ -30,6 +34,7 @@ local COLUMN = 420
 local HOME = UDim2.new(0.5, 0, 0.5, 4)
 local AWAY = UDim2.fromOffset(0, 4000)
 local RIGHT = WIDTH - COLUMN - 34 -- where the rewards start
+local HOME_AFTER = 1.2 -- seconds: the picture between the planet and the hub
 local DEAF = 0.4 -- seconds without an answer to a tap: buttons are still being mashed from the fight
 
 -- seconds after the end of the run
@@ -51,8 +56,9 @@ local hurry = false
 local waiting = false -- the crew was called, the server has not answered yet
 local onward = false -- the big button goes on, otherwise it goes home
 local refusal: string? = nil -- why the big button is locked: the planet is too dangerous for the crew
+local upgrade: string? = nil -- the menu behind UPGRADE, when that is the big button. The small one is TRY AGAIN then
 local mainButton: TextButton? = nil
-local hubButton: TextButton? = nil
+local sideButton: TextButton? = nil -- HUB or TRY AGAIN
 local finishers: { () -> () } = {}
 
 local function levelTitle(level: any): string
@@ -199,7 +205,7 @@ local function buildTeam(panel: Frame, team: { any })
 			Parent = row,
 		})
 		UI.label({
-			Text = `{UI.number(mate.kills)} KILLS`,
+			Text = if mate.kills == 1 then "1 KILL" else `{UI.number(mate.kills)} KILLS`,
 			TextSize = 24,
 			Role = "title",
 			Align = "Right",
@@ -493,7 +499,7 @@ end
 
 local function remove(): boolean
 	local old, running = screen, show
-	screen, show, mainButton, hubButton = nil, nil, nil, nil
+	screen, show, mainButton, sideButton = nil, nil, nil, nil
 	if running then
 		running:cancel()
 	end
@@ -528,8 +534,41 @@ local function skip()
 	table.clear(finishers)
 end
 
+-- back in the hub this menu comes up, unless they are already doing something else
+local function openAtHome(menu: string)
+	task.spawn(function()
+		local player, from = Players.LocalPlayer, os.clock()
+		while player:GetAttribute("RunId") ~= nil and os.clock() - from < 20 do
+			task.wait(0.1)
+		end
+		task.wait(HOME_AFTER)
+		if not Menus.isOpen() and player:GetAttribute("FlyAt") == nil then
+			Menus.open(menu)
+		end
+	end)
+end
+
+-- the first menu with something they can pay for that makes them stronger
+local function whereToUpgrade(): string?
+	local profile = State.profile
+	if not profile then
+		return nil
+	end
+	local level = profile.guns[profile.gun] or 1
+	if level < Weapons.GUN_LEVELS and profile.coins >= Weapons.gunUpgradeCost(Weapons.gunById[profile.gun], level) then
+		return "Weapons"
+	end
+	for _, perk in Weapons.perks do
+		local has = profile.perks[perk.id] or 0
+		if has < perk.max and profile.coins >= Economy.perkCost(perk, has) then
+			return "Perks"
+		end
+	end
+	return nil
+end
+
 -- a key or pad button may still be meant for the fight, so the first press only ends the show. A press on the button itself counts
-local function press(home: boolean, direct: boolean?)
+local function press(button: "main" | "side" | "home", direct: boolean?)
 	if not screen or os.clock() < deafUntil then
 		return
 	elseif not finished then
@@ -539,26 +578,31 @@ local function press(home: boolean, direct: boolean?)
 			return
 		end
 	end
-	if home or not onward then
+	local onMain = button == "main"
+	if onMain and upgrade then
+		close()
+		openAtHome(upgrade)
+	elseif button == "home" or not onward or (not onMain and not upgrade) then
 		close()
 	elseif refusal then
 		UI.sound("Error")
-		if mainButton then
-			UI.shake(mainButton)
+		local locked = if upgrade then sideButton else mainButton
+		if locked then
+			UI.shake(locked)
 		end
 		UI.toast(refusal, "info")
 	elseif not waiting then
 		waiting = true
-		local button, asked = mainButton, screen
-		if button then
-			UI.setEnabled(button, false)
+		local pressed, asked = if onMain then mainButton else sideButton, screen
+		if pressed then
+			UI.setEnabled(pressed, false)
 		end
 		Bus.fire("FlyPressed")
 		-- the screen goes away when the trip starts. No answer: let them press again
 		task.delay(4, function()
-			if button and screen == asked then
+			if pressed and screen == asked then
 				waiting = false
-				UI.setEnabled(button, true)
+				UI.setEnabled(pressed, true)
 			end
 		end)
 	end
@@ -566,11 +610,11 @@ end
 
 -- E, ENTER or A: the button the pad has selected, or the big one
 local function continue()
-	press(hubButton ~= nil and GuiService.SelectedObject == hubButton)
+	press(if sideButton ~= nil and GuiService.SelectedObject == sideButton then "side" else "main")
 end
 
 local function goHome()
-	press(true)
+	press("home")
 end
 
 local function direct(): boolean
@@ -587,7 +631,7 @@ end
 
 -- the danger of that planet, over the button. `power` = the strongest of the crew, as the server counts it
 local function buildVerdict(panel: Frame, data: any)
-	refusal = nil
+	refusal, upgrade = nil, nil
 	local planet = destination(data)
 	if not planet or type(data.power) ~= "number" then
 		return
@@ -596,6 +640,9 @@ local function buildVerdict(panel: Frame, data: any)
 	local band = Power.band(data.power, need)
 	if band == "danger" and not data.locked then
 		band = "unsafe" -- a saved planet, which can always be gone on with
+	end
+	if not data.win and (band == "unsafe" or band == "danger") then
+		upgrade = whereToUpgrade()
 	end
 	local words = Power.looks[band].title
 	if data.locked then
@@ -617,21 +664,25 @@ local function buildButtons(panel: Frame, data: any)
 		elseif onward and (data.sector or 1) > 1 then `BACK TO SECTOR {data.sector}`
 		elseif onward then "TRY AGAIN"
 		else "HUB"
-	if refusal then
+	local again = word
+	if upgrade then
+		word = "UPGRADE"
+	elseif refusal then
 		word = "LOCKED"
 	end
+	local gray = refusal ~= nil and not upgrade
 	local main = UI.button({
 		Text = word,
-		Icon = if refusal then "lock" else nil,
-		Variant = if refusal then "gray" else "yellow",
-		Sound = if refusal then false else nil,
+		Icon = if gray then "lock" else nil,
+		Variant = if gray then "gray" else "yellow",
+		Sound = if gray then false else nil,
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, if alone then 0 else 30, 1, 2),
-		Size = UDim2.fromOffset(if alone then 330 else 440, 84),
+		Position = UDim2.new(0.5, if alone then 0 elseif upgrade then 6 else 30, 1, 2),
+		Size = UDim2.fromOffset(if alone then 330 elseif upgrade then 390 else 440, 84),
 		TextSize = 50,
 		ZIndex = 8,
 		OnClick = function()
-			press(false, direct())
+			press("main", direct())
 		end,
 		Parent = panel,
 	})
@@ -640,23 +691,25 @@ local function buildButtons(panel: Frame, data: any)
 	if alone then
 		return
 	end
-	local home = UI.button({
-		Text = "HUB",
+	local side = UI.button({
+		Text = if not upgrade then "HUB" elseif refusal then "LOCKED" else again,
 		Variant = "navy",
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 360, 1, 2),
-		Size = UDim2.fromOffset(170, 68),
-		TextSize = 38,
+		Position = UDim2.new(0.5, if upgrade then 338 else 360, 1, 2),
+		Size = UDim2.fromOffset(if upgrade then 230 else 170, 68),
+		TextSize = if upgrade then 34 else 38,
 		ZIndex = 8,
 		OnClick = function()
-			press(true, direct())
+			press("side", direct())
 		end,
 		Parent = panel,
 	})
-	hubButton = home
-	Input.chip(home, "Close", { Position = UDim2.new(1, -4, 0, 4) })
-	main.NextSelectionRight = home
-	home.NextSelectionLeft = main
+	sideButton = side
+	if not upgrade then
+		Input.chip(side, "Close", { Position = UDim2.new(1, -4, 0, 4) })
+	end
+	main.NextSelectionRight = side
+	side.NextSelectionLeft = main
 end
 
 -- what happens by itself, second by second

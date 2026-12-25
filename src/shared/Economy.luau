@@ -3,11 +3,13 @@
 -- Pure numbers and functions. The server pays with it, the menus show the same numbers.
 -- `coins` in a reward are level 1 coins: always run a reward through Economy.scaled() before showing or paying it.
 
-export type Reward = { coins: number?, gun: string?, hero: string? }
+export type Reward = { coins: number?, gun: string?, hero: string?, style: string? }
 export type Quest = { id: string, event: string, text: string, goal: number, coins: number, from: number? }
 export type Pass = { id: number, price: number, title: string, blurb: string, order: number }
 export type Product = { id: number, price: number, title: string, blurb: string, order: number, reward: Reward?, ribbon: string? }
 export type Code = { reward: Reward, ends: number? }
+
+local Extras = require(script.Parent.Extras)
 
 local Economy = {}
 
@@ -45,6 +47,7 @@ function Economy.scaled(reward: Reward, unlocked: number): Reward
 		coins = if reward.coins then Economy.scaledCoins(reward.coins, unlocked) else nil,
 		gun = reward.gun,
 		hero = reward.hero,
+		style = reward.style,
 	}
 end
 
@@ -184,6 +187,17 @@ end
 -- which of the 7 rewards belongs to a streak
 function Economy.dailyIndex(streak: number): number
 	return (streak - 1) % #Economy.DAILY + 1
+end
+
+-- what the streak pays: the first day 7 adds a trail, the second a kill effect, both never for sale. Later ones pay coins
+function Economy.dailyReward(streak: number): Reward
+	local i = Economy.dailyIndex(streak)
+	local reward = table.clone(Economy.DAILY[i])
+	if i == #Economy.DAILY then
+		local prize = Extras.prizes[streak // #Economy.DAILY]
+		reward.style = if prize then prize.id else nil
+	end
+	return reward
 end
 
 -- PLAYTIME GIFTS, reset every day ---------------------------------------------------------------------------------

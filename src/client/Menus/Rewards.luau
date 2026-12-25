@@ -7,8 +7,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Reveal = require(script.Parent.Parent.Reveal)
+local StylePicture = require(script.Parent.Parent.StylePicture)
 local UI = require(script.Parent.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
+local Extras = require(ReplicatedStorage.Shared.Extras)
 
 type State = "ready" | "done" | "soon" | "locked"
 type Card = {
@@ -22,6 +24,7 @@ type Card = {
 	strip: Frame, -- the word at the bottom lies on it
 	word: TextLabel,
 	reward: Frame?,
+	prize: Frame?, -- the picture of a trail or kill effect, in place of `art`
 	state: State?,
 }
 type Look = { model: string, fill: number } -- fill: how much of the picture's place it takes
@@ -71,6 +74,12 @@ local function daily(menu: any, profile: any): (number?, number)
 		return i, i - 1
 	end
 	return nil, Economy.dailyIndex(math.max(profile.daily.streak, 1))
+end
+
+-- the days of the week that is shown come after this streak
+local function weekStart(menu: any, profile: any): number
+	local streak = Economy.nextStreak(profile.daily.streak, profile.daily.last, menu.today()) or profile.daily.streak
+	return (math.max(streak, 1) - 1) // #Economy.DAILY * #Economy.DAILY
 end
 
 function Page.ready(menu: any, profile: any): number
@@ -205,6 +214,21 @@ local function setReward(menu: any, card: Card, reward: any)
 	})
 end
 
+local function setPrize(card: Card, id: string?, hero: string)
+	if card.prize then
+		card.prize:Destroy()
+		card.prize = nil
+	end
+	card.art.Visible = id == nil
+	if id then
+		card.prize = StylePicture.new(Extras.styleById[id], hero, Vector2.new(card.size.X - 32, PLATE_HIGH - 8), {
+			Position = UDim2.fromOffset(16, PLATE_TOP + 4),
+			ZIndex = 2,
+			Parent = card.art.Parent,
+		})
+	end
+end
+
 -- share: how far the bar behind the word is, only while it waits
 local function paint(card: Card, state: State, word: string, share: number?)
 	card.word.Text = word
@@ -250,7 +274,7 @@ function Page.build(menu: any, window: Frame): any
 	local area = UI.new("Frame", { Name = "Cards", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, Parent = list })
 	local profile: any = nil
 	local days: { Card }, gifts: { Card } = {}, {}
-	local scaledFor = 0
+	local scaledFor, shownFor = 0, ""
 	local streakWords, tomorrow = line(area, 0, "Left"), line(area, 0, "Right")
 	local giftWords, nextGift = line(area, GIFTS_TOP, "Left"), line(area, GIFTS_TOP, "Right")
 	giftWords.Text = "GIFTS FOR PLAYING TODAY"
@@ -384,11 +408,18 @@ function Page.build(menu: any, window: Frame): any
 			profile = new
 			if scaledFor ~= new.unlocked then -- coins grow with the levels you opened
 				scaledFor = new.unlocked
-				for i, card in days do
-					setReward(menu, card, Economy.scaled(Economy.DAILY[i], scaledFor))
-				end
 				for i, card in gifts do
 					setReward(menu, card, Economy.scaled(Economy.GIFTS[i].reward, scaledFor))
+				end
+			end
+			local start = weekStart(menu, new)
+			local key = `{start} {new.unlocked} {new.hero}`
+			if shownFor ~= key then
+				shownFor = key
+				for i, card in days do
+					local reward = Economy.scaled(Economy.dailyReward(start + i), new.unlocked)
+					setReward(menu, card, reward)
+					setPrize(card, reward.style, new.hero)
 				end
 			end
 			paintDays()

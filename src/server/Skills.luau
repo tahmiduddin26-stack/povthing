@@ -5,7 +5,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
-local Arena = require(Shared.Arena)
 local Protocol = require(Shared.Protocol)
 local Rules = require(Shared.Skills)
 local Horde = require(script.Parent.Horde)
@@ -201,7 +200,7 @@ function Skills.gadget(self: Skills, hero: Hero, data: any)
 		local dx, dz = direction(data)
 		x, y, z = t.x + dx * 14, t.y, t.z + dz * 14
 	end
-	local limit = Arena.PLAY_HALF
+	local limit = host.layout.play
 	local gx, gz = math.clamp(x :: number, -limit, limit), math.clamp(z, -limit, limit)
 	local gy = horde.climb:supportAt(gx, gz, y + 2)
 	self.count += 1

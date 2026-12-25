@@ -246,7 +246,7 @@ local function settle(pad: Pad)
 		for _, player in pad.members do
 			pad.best = math.min(pad.best, nextPlanet(player))
 		end
-		pad.best = runService().pick(pad.members, pad.best)
+		pad.best = runService().safest(pad.members, pad.best)
 		pad.level = runService().pick(pad.members, math.min(pad.picked or pad.best, openPlanet(leader)))
 	end
 	local now = workspace:GetServerTimeNow()
@@ -411,13 +411,13 @@ local function inPortal(position: Vector3, wide: boolean): boolean
 	return math.abs(at.X) < spec.inside.X + more and at.Z < 1 and at.Z > -spec.inside.Y - more
 end
 
--- where PLAY and the portal go: the next planet, or the newest one before it that is not too dangerous
+-- where PLAY and the portal go: the next planet, or the newest one before it that is safe enough
 local function safePlanet(player: Player): number
 	local wanted = nextPlanet(player)
-	local level = runService().pick({ player }, wanted)
+	local level = runService().safest({ player }, wanted)
 	if level < wanted then
 		local toasts = Remotes.event("Toast")
-		toasts:FireClient(player, `{Worlds.level(wanted).title}: {Power.refusal(runService().strongest({ player }), wanted)}`, "info")
+		toasts:FireClient(player, `{Worlds.level(wanted).title} IS NOT SAFE YET`, "info")
 		toasts:FireClient(player, `FLYING TO {Worlds.level(level).title} INSTEAD`, "info")
 	end
 	return level
@@ -634,6 +634,17 @@ local function connectActions()
 		return true, level
 	end)
 	-- SOLO on the countdown: no more waiting
+	-- the opening film and the training once more (SETTINGS). Costs and pays nothing
+	actions.handle("Training", function(player: Player): (boolean, any)
+		joins().cancel(player)
+		if not isFree(player) or not rootOf(player) then
+			return false, "ALREADY PLAYING"
+		end
+		HubService.claim(player)
+		staying[player] = nil
+		runService().start({ player }, 1, nil, true)
+		return true, ""
+	end)
 	actions.handle("PlayNow", function(player: Player): (boolean, any)
 		local trip = trips[player]
 		if not trip then

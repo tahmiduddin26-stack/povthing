@@ -30,6 +30,8 @@ local SERVICES = {
 	"ShopService",
 	"MonetizationService",
 	"RewardService",
+	"Badges",
+	"Reminders",
 	"LeaderboardService",
 	"AdminService",
 	"MoveRelay",

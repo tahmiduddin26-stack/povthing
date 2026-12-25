@@ -76,7 +76,7 @@ function Rows.ribs(
 )
 	for i = 0, o.count - 1 do
 		local x = o.from + i * o.every
-		b:add("Pillar", x, o.z, if i % 2 == 0 then 14 else 11, 5.4, 6.5)
+		b:add("Pillar", x, o.z, if i % 2 == 0 then 14 else 11, if b.scale < 1 then 5 else 5.4, if b.scale < 1 then 5.8 else 6.5) -- keeps the lanes open
 		if i % 2 == 0 then
 			for side, list in { o.north, o.south } do
 				for k, z in list do

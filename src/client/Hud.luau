@@ -73,10 +73,16 @@ local function stepXp(run: State.Run, dt: number)
 	if run.playerLevel ~= shownLevel then
 		shownXp = 0
 		shownLevel = run.playerLevel
-		levelLabel.Text = `LV {shownLevel}`
 		UI.pop(levelBadge, 1.3)
 	end
-	local want = if run.xpNeed > 0 then run.xp / run.xpNeed else 0
+	local full = run.levelFull == true -- no more in this sector
+	local text = if full then `LV {shownLevel} MAX` else `LV {shownLevel}`
+	if levelLabel.Text ~= text then
+		levelLabel.Text = text
+		levelBadge.Size = UDim2.fromOffset(if full then 132 else 84, 34)
+		xpBar.color(if full then C.Yellow else C.Teal)
+	end
+	local want = if full then 1 elseif run.xpNeed > 0 then run.xp / run.xpNeed else 0
 	shownXp += (want - shownXp) * math.min(dt * 12, 1)
 	xpBar.set(shownXp)
 end
@@ -87,6 +93,7 @@ local surge: Frame
 local surgeLabel: TextLabel
 local bossBar: UI.Bar
 local pipRow: Frame
+local sectorLabel: TextLabel
 local pips: { { box: Frame, fill: Frame } } = {} -- one for each sector
 local PIP, PIP_GAP = 26, 5 -- together as wide as the timer
 local shownBoss: string? = nil
@@ -96,7 +103,7 @@ local function buildTimer()
 	timer, timerLabel =
 		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 30), Size = UDim2.fromOffset(150, 44), TextSize = 34, Parent = root })
 	surge, surgeLabel =
-		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 98), Size = UDim2.fromOffset(170, 28), TextSize = 20, Parent = root })
+		UI.pill({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 122), Size = UDim2.fromOffset(170, 28), TextSize = 20, Parent = root })
 	local surgeBox = surge:FindFirstChild("Box") :: Frame
 	surgeBox.BackgroundColor3 = C.Orange
 	bossBar = UI.bar({
@@ -114,9 +121,19 @@ local function buildPips()
 	pipRow = UI.new("Frame", {
 		Name = "Sectors",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 80),
+		Position = UDim2.new(0.5, 0, 0, 106),
 		Size = UDim2.fromOffset(Sectors.COUNT * (PIP + PIP_GAP) - PIP_GAP, 10),
 		BackgroundTransparency = 1,
+		Parent = root,
+	})
+	sectorLabel = UI.label({
+		Name = "Sector",
+		TextSize = 26,
+		Role = "title",
+		Stroke = 4,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 75),
+		Size = UDim2.fromOffset(260, 28),
 		Parent = root,
 	})
 	for i = 1, Sectors.COUNT do
@@ -155,7 +172,7 @@ end
 local function stepPips(run: State.Run)
 	local long = run.length / Sectors.FIGHTS
 	for i, pip in pips do
-		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp((run.time - (i - 1) * long) / long, 0, 1)
+		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp((run.time - run.lead - (i - 1) * long) / long, 0, 1)
 		share = math.floor(share * PIP) / PIP -- only when a pixel changes
 		if pip.fill.Size.X.Scale ~= share then
 			pip.fill.Size = UDim2.fromScale(share, 1)
@@ -183,9 +200,14 @@ end
 local function stepTimer(run: State.Run)
 	stepPips(run)
 	local boss = run.boss
-	timer.Visible = boss == nil
+	timer.Visible = boss == nil and not run.school -- no hurry while learning
 	bossBar.frame.Visible = boss ~= nil
-	pipRow.Visible = boss == nil
+	pipRow.Visible = boss == nil and not run.school
+	sectorLabel.Visible = pipRow.Visible
+	local where = `SECTOR {run.sector} OF {Sectors.COUNT}`
+	if sectorLabel.Text ~= where then
+		sectorLabel.Text = where
+	end
 	if boss then
 		bossBar.set(boss.hp)
 		if boss.title ~= shownBoss then
@@ -196,7 +218,7 @@ local function stepTimer(run: State.Run)
 		end
 	else
 		shownBoss = nil
-		write(timerLabel, math.max(math.ceil(run.length - run.time), 0), countdown)
+		write(timerLabel, math.max(math.ceil(run.length + run.lead - run.time), 0), countdown)
 	end
 	local on, gate = run.surge ~= nil, run.gate
 	surge.Visible = on or gate ~= nil and not hush
@@ -271,7 +293,7 @@ local leaveArmed = 0
 local function disarmLeave()
 	leaveArmed = 0
 	leaveHint.Visible = false
-	UI.setVariant(leaveButton, "navy")
+	UI.setVariant(leaveButton, "teal")
 end
 
 local function pressLeave()
@@ -288,19 +310,28 @@ end
 local function buildScore()
 	local corner = Vector2.new(1, 0)
 	coinPill, coinLabel =
-		UI.pill({ Icon = "coin", Text = "0", AnchorPoint = corner, Position = UDim2.new(1, -88, 0, 32), Size = UDim2.fromOffset(136, 34), Parent = root })
-	_, killLabel =
-		UI.pill({ Text = "0 KILLS", AnchorPoint = corner, Position = UDim2.new(1, -88, 0, 74), Size = UDim2.fromOffset(136, 34), TextSize = 23, Parent = root })
+		UI.pill({ Icon = "coin", Text = "0", AnchorPoint = corner, Position = UDim2.new(1, -106, 0, 32), Size = UDim2.fromOffset(136, 34), Parent = root })
+	_, killLabel = UI.pill({
+		Text = "0 KILLS",
+		AnchorPoint = corner,
+		Position = UDim2.new(1, -106, 0, 74),
+		Size = UDim2.fromOffset(136, 34),
+		TextSize = 23,
+		Parent = root,
+	})
 	leaveButton = UI.iconButton({
 		Name = "Leave",
 		AnchorPoint = corner,
 		Position = UDim2.new(1, -14, 0, 32),
-		Size = UDim2.fromOffset(60, 60),
+		Size = UDim2.fromOffset(78, 76),
+		Variant = "teal",
 		OnClick = pressLeave,
 		Parent = root,
 	})
-	UI.cross(leaveButton:FindFirstChild("Box") :: Frame, 24)
-	Input.chip(leaveButton, "Leave", { Position = UDim2.new(0.5, 0, 1, 4) })
+	local box = leaveButton:FindFirstChild("Box") :: Frame
+	UI.house(box, 32, { Position = UDim2.fromScale(0.5, 0.34) })
+	UI.label({ Text = "HUB", TextSize = 26, Role = "title", Stroke = 4, Position = UDim2.fromScale(0, 0.62), Size = UDim2.fromScale(1, 0.36), Parent = box })
+	Input.chip(leaveButton, "Leave", { Position = UDim2.new(0.5, 0, 1, 18) })
 	Input.on("Leave", function()
 		if State.run then
 			pressLeave()
@@ -317,7 +348,7 @@ local function buildScore()
 		ZIndex = 6,
 		Parent = root,
 	})
-	UI.label({ Text = "PRESS AGAIN TO LEAVE", TextSize = 26, Role = "title", Parent = leaveHint })
+	UI.label({ Text = "PRESS AGAIN FOR HUB", TextSize = 26, Role = "title", Parent = leaveHint })
 end
 
 local function killText(kills: number): string
@@ -509,7 +540,9 @@ local hook: Round
 local gadget: Round
 local hookBeckon: (boolean) -> ()
 local smartBeckon: (boolean) -> ()
+local ultBeckon: (boolean) -> ()
 local teachSlam = false -- client/Coach is explaining it: the button calls while it says SLAM
+local teachUlt = false -- the same for the ultimate
 local jump: Round -- only on a controller, a phone has Roblox's own
 local ultGlow: ImageLabel
 local ultReady = false
@@ -572,6 +605,7 @@ local function buildButtons()
 	smart = roundButton("Smart", "Smart", 124, C.Teal)
 	smartBeckon = UI.beckon(smart.disc)
 	ult = roundButton("Ult", "Ult", 104, C.Line)
+	ultBeckon = UI.beckon(ult.disc)
 	hook = roundButton("Hook", "Hook", SKILL_SIZE, HOOK_COLOR, SKILL_FACE)
 	hookBeckon = UI.beckon(hook.disc)
 	gadget = roundButton("Gadget", "Gadget", SKILL_SIZE, C.Pink, SKILL_FACE)
@@ -614,6 +648,7 @@ local function stepButtons(run: State.Run)
 	smartBeckon(teachSlam and run.airborne and not run.down)
 	setCharge(smart, run.dash)
 	setCharge(ult, run.ult)
+	ultBeckon(teachUlt and run.ult >= 1 and not run.down)
 	local ready = run.ult >= 1
 	if ready ~= ultReady then
 		ultReady = ready
@@ -687,7 +722,7 @@ local queue: { Banner } = {}
 local showing = false
 local bannerWord = 0
 local BANNER_SIZE = Vector2.new(500, 54) -- wider than the screen by this much, and its height
-local BANNER_Y = 140 -- from the top: under the timer, over the hero's head
+local BANNER_Y = 156 -- from the top: under the timer, over the hero's head
 local BANNER_IN, BANNER_OUT = 0.14, 0.12
 local BANNER_LEAST = 0.8 -- a surge warning waits this long for another banner
 local SPLASHES = { -0.36, 0.36 } -- where goo flies off the band
@@ -1299,6 +1334,8 @@ local function placeTop()
 	xpBar.frame.Position, xpBar.frame.Size = UDim2.new(0.5, by / 2, 0, 8), UDim2.new(1, -32 - by, 0, 14)
 	levelBadge.Position = UDim2.fromOffset(12 + by, 2)
 	hpBar.frame.Position = UDim2.fromOffset(34 + by, 48)
+	local free = root.AbsoluteSize.X / UI.scaleOf(root) / 2 - 75 - 14 - (34 + by) -- up to the timer
+	hpBar.frame.Size = UDim2.fromOffset(math.clamp(free, 150, 240), 32)
 	heart.Position = UDim2.fromOffset(32 + by, 64)
 	local room = 2 * (root.AbsoluteSize.X / UI.scaleOf(root) / 2 - (34 + by + 240) - 18)
 	local beside = room >= BOSS_LEAST
@@ -1363,6 +1400,12 @@ local function listen()
 	end)
 	Bus.on("TeachSlam", function(on: boolean)
 		teachSlam = on
+	end)
+	Bus.on("TeachUlt", function(on: boolean)
+		teachUlt = on
+	end)
+	Bus.on("SchoolOver", function()
+		announce("NOW IT'S REAL!", "THE FLOOR IS MONSTERS", C.Orange, 1.7, "hazard")
 	end)
 	Bus.on("Hit", onHit)
 	Bus.on("Hurt", function()

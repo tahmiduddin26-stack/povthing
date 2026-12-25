@@ -11,6 +11,7 @@ local EVENTS = {
 	"Kills", -- (buffer): dead enemies and what they drop, see Protocol
 	"Profile", -- (profile): the player's whole save after a change
 	"Toast", -- (text, kind): "good", "bad" or "info"
+	"HubSwing", -- hub anchors, both ways. client -> server (anchor id, 0 = let go), server -> everybody else in the hub (player, id)
 	"HubEvent", -- (name, data): lobby pads, gifts ready, server boosts
 	-- client -> server
 	"Hits", -- (buffer): enemies this player's weapons touched, see Protocol

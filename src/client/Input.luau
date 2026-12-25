@@ -4,7 +4,7 @@
 -- Input.init()                               call once, after UI.init()
 -- Input.on(action, fn) -> disconnect         actions: Smart, Ult, Hook, Gadget / Grab / Card1..Card4, Left, Right, Confirm, Reroll / Continue / Close / Next, Wear / GiveUp
 -- Input.held(action) -> boolean              for everything that is held down
--- Input.setContext(name, on)                 contexts: Play, Roof, Cards, Results, Menu, Show, Title. Whoever opens a screen turns its context on and off
+-- Input.setContext(name, on)                 contexts: Play, School, Roof, Cards, Results, Menu, Show, Title. Whoever opens a screen turns its context on and off
 -- Input.bindButton(action, guiButton)        pressing that button counts as the action, at the moment of the touch
 -- Input.mode() -> "Keyboard"|"Gamepad"|"Touch"     Input.onMode(fn(mode)) runs now, on every change and when another controller is plugged in
 -- Input.glyph(action) -> string              "E", "X", "SQUARE"..., "" on touch
@@ -41,6 +41,12 @@ local CONTEXTS: { [string]: { priority: number, sink: boolean, actions: { [strin
 			Leave = { keys = {}, pad = { K.ButtonSelect } },
 			Jump = { keys = { K.Space }, pad = { K.ButtonA } }, -- only for its sticker, the jump itself is Roblox's
 		},
+	},
+	-- the training, client/Coach
+	School = {
+		priority = 2100,
+		sink = false,
+		actions = { Skip = { keys = {}, pad = { K.DPadUp } } },
 	},
 	-- a sector is done: CONTINUE or HUB
 	Gate = {

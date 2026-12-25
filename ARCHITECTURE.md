@@ -55,7 +55,7 @@ HOOK and GADGET: numbers and target picking in `shared/Skills`, what they do in 
 `RunAction` "Hook" `{ kind, id, dx, dz }` and "Gadget" `{ dx, dz }`; answers to everybody by `RunEvent`: `HookUsed`, `GadgetUsed` (both with `wait` = cooldown), `GadgetBang` (spring box), `GadgetOver` (gone without a pop).
 The pull itself is a parkour move (`Parkour.hook`), so it counts for FLOW and chains into the others.
 HOOK ANCHORS (rings to swing on and launch from, free, for everybody): numbers and physics in `shared/Swings`, places in `shared/Layouts/Anchors` (part of the layout, checked by `tools/check_layouts.py`),
-looks in `Game/Anchors`, aiming, camera and chain counter in `Game/Swinger`, ropes in `Game/Ropes`, knock-overs and chain rewards in `server/Swings`. The hub's are `HubLayout.swings`, run by `client/HubSwing` without the server.
+looks in `Game/Anchors`, aiming, camera and chain counter in `Game/Swinger`, ropes in `Game/Ropes`, knock-overs and chain rewards in `server/Swings`. The hub's are `HubLayout.swings`, run by `client/HubSwing` without the server. It only tells the server which hook it holds (`HubSwing`, relayed by `server/MoveRelay`), so others see the rope.
 `RunAction` "Swing" `{ id }` (0 = let go); `RunEvent` `Swing` `{ userId, id }` to everybody, `SwingChain` `{ count, coins }` to the player.
 Numbers and geometry of the moves: `shared/Moves`. Clips are made in `assets/blender/parkour_anim.py`. Team mates see moves through the unreliable `Move` remote (`server/MoveRelay`, which also keeps the FLOW damage bonus).
 
@@ -91,6 +91,9 @@ Fired by the run code, for HUD, sound and effects:
 | `SwingStarted`, `SwingLow`, `SwingLaunch`, `SwingChain` | nothing, position of the lowest point, position, count of anchors in a row |
 | `ComboMilestone` | count (10, 25, 50, 100, 150, 200, ...) |
 | `TeachSlam` | true while the tutorial explains the slam: the SLAM button beats |
+| `TeachUlt` | the same for the ultimate |
+| `Film` | seconds: the opening film begins (the curtain leaves, the music goes down). `FilmEnd` when it is over |
+| `SchoolOver` | the training is over, the first sector begins |
 | `PowerSpawn`, `PowerTaken`, `PowerEnd` | something on the floor: `{ kind, position }`, `{ kind, position, mine }`, `{ kind }` (my own effect ran out). Kinds: `GameConfig.Powerups.Kinds` |
 | `Toast` | text, kind |
 Fired by the UI, for the run code: `PickCard` (i), `Reroll`, `Smart` (dash or slam), `UltPressed`, `HookPressed`, `GadgetPressed`, `RevivePressed`, `LeavePressed`, `ResultsClosed`.
@@ -156,9 +159,15 @@ Monsters belong to 10 `Worlds.families`; `finalIsBoss` is true on the ten planet
 GET UP (`Revive`) or GIVE UP (`GiveUp`) end it earlier. With none left the results come after `Run.WipeTime`, nobody waits for nothing.
 **Toasts:** `UI.toastLane(above)`: at the bottom of the screen in a fight, never over the hero; under the top row in the hub.
 
+## Fingers, eyes and settings (client/UI)
+- **Near taps:** on touch a button that is drawn smaller than about 1 cm (`FINGER`) also answers to a tap just beside it. `UI.wire` buttons do it by themselves, others call `UI.reach(button, press)`. The drawing stays small.
+- **Text on phones:** `UI.label` never goes below 24 design pixels when `UI.small()` (about 12 points). Leave enough height for it.
+- **Roblox settings:** text size makes labels bigger as far as the box allows, transparency darkens `UI.dim`, reduced motion (`UI.still()`, `Vfx.calm`) takes away shake, zoom, spinning and bouncing. New effects must ask it.
+- **Stands:** menus only open with both feet on the ground (`Hub.grounded`) and ignore presses for `WALK_IN` seconds (`UI.deaf`), so a jump never buys something.
+
 ## Picking up a team mate (client/Rescue, the look only)
 
-The server counts (`Down`, `Reviving`, `Player.ReviveRange`, `ReviveTime`). A hero who is down sits on the floor with stars around the head, inside a circle of exactly `ReviveRange` that fills up while somebody helps. The helper's left hand reaches out on a line of light, the gun goes on shooting. `Revived` calls `Rescue.up`: pull, spin, fists up. Poses go through `Outfit.overlays`, client/Cheer goes first. R15 heroes stay upright while down (no PlatformStand), old R6 avatars still fall over. client/PowerHud points an arrow at whoever is down out of sight.
+The server counts (`Down`, `Reviving`, `Player.ReviveRange`, `ReviveTime`). A hero who is down sits on the floor with stars around the head, inside a circle of exactly `ReviveRange` that fills up while somebody helps. The helper's left hand reaches out on a line of light, the gun goes on shooting. `Revived` calls `Rescue.up`: pull, spin, fists up. Poses go through `Outfit.overlays`, client/Cheer goes first. R15 heroes stay upright while down (no PlatformStand), old R6 avatars still fall over. client/PowerHud points an arrow at whoever is down out of sight. `client/NameTags` puts names over all other players and a DOWN! HELP! sign over whoever is down. While anybody is down the crew gets no XP and no cards open.
 
 ## Who the monsters go for (server/Horde `choose`, `hunt`, `idlest`, GameConfig.Crowd)
 
@@ -199,6 +208,30 @@ RunEvent `Power`, to everybody: `{ what = "spawn", id, kind, x, z, seconds }`, `
 Models `Power<Kind>`, a coloured ball while one is missing. `PowerHud` shows what is running under the health, and at most two arrows on the edge of the screen: to a health pack below 60% health, and to the nearest power-up.
 Admin command `Power { kind }` puts one in front of you.
 
+## The first run: opening film and training (client/Intro, client/Coach, client/Waymark, server/School)
+
+- **Who:** a player with no runs and `profile.tutorial` below `GameConfig.School.Done`, planet 1, sector 1. Everybody can see it again: SETTINGS, PLAY THE TUTORIAL (`HubAction "Training"`), which pays nothing, touches no saved planet and ends in the hub.
+- **Start:** `data.school` in `Start` is "first" or "again". `Game.build` then plays `Intro.play` (8 s) in the finished arena, before `RunStart`. The film is worked out from its clock, a skip sets the clock to 7.3 s. In Studio the player attribute `IntroSpeed` slows it down (0 = stands still).
+- **Training:** `run.school` is there: no waves, lairs, golden monsters or powerups, nobody is hurt, one card break. `Coach` leads through seven lessons and sends `RunAction "Lesson"` ("Shoot", "Slam", "Ult" bring monsters once, `GameConfig.School.Lessons`; "Over" ends it). After `School.Longest` seconds the server ends it by itself.
+- **After it:** `RunEvent` `SchoolOver` `{ lead }`. The clock never goes back: `run.lead` = seconds of training, and sectors, difficulty and the timer count from there. Leaving during the first training saves nothing, it comes again.
+- **Skip:** the SKIP chip, or D-pad up on a controller (input context `School`, on only during the training).
+- **Funnel:** `RunAction "Taught"` and the film log `GameConfig.School.Steps` in order as the funnel "Tutorial" (`Progress.tutorial`), first training only. `School.reached` is the last step logged; do not call it `step`, that is the method.
+
+## Coming back (server/Reminders, server/Badges, client/Menus/Tomorrow, client/StylePicture)
+
+- Planet 3 opens the moment planet 2 is beaten. Planets 4 to 6 need 5, 8 and 11 minutes of runs, later ones 15 to 50
+  (`shared/Planets`, the same numbers in `tools/balance.py`: 4 planets in 30 minutes, the whole game in 37 hours).
+- Day 7 pays coins and something never for sale: `prize = true` in `shared/Extras`, one for each week in that order
+  (`Economy.dailyReward(streak)`). After the last one it pays only coins. A new prize is a new entry with `prize`, nothing else.
+- The DAILY page comes up by itself once a day (`profile.tomorrow`): back in the hub after a run, 8 minutes played today, standing
+  still in nobody's way (`HubHud.showTomorrow`). It claims today's reward first, then shows tomorrow's.
+- Badges are read from the save on every change, ids in `GameConfig.Badges`, pictures from `assets/ui/badge.py`. Roblox gives 5 free
+  ones a day and a badge can never be deleted.
+- Notifications sleep until `GameConfig.Reminder.MessageId` is set. To wake them (the game needs 100 visits first):
+  1. Creator Dashboard, the game, Engagement, Notifications: make the text `Your day {day} reward is ready: {reward}`, put its id there.
+  2. Make an Open Cloud key with `user.user-notification` read and write, store it as the game's secret `NOTIFY_KEY`.
+  3. Game Settings, Security: Allow HTTP Requests.
+
 ## RAMPAGE and the rare moments (server/Rampage, server/Legends, server/Golden, numbers in GameConfig)
 The server decides all of it. One object of each per run, on the run clock (stands still during cards), gone with the run.
 - **Meter** (`GameConfig.Rampage`): own kills fill it, after a pause it drains, a hit costs part of a tier, going down empties it. Kills while camping count less.
@@ -227,7 +260,21 @@ Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i 
 ## Power, gun cards and planets 26 to 30
 - `shared/Power`: one number for how strong a player is (new player = 100) and what a planet asks for. Bands needed / yours (`GameConfig.Danger`): up to 1 ready, up to 2 tough, up to 3 not safe, above 3 too dangerous = cannot be started. `client/Verdict` draws them (picker, countdown, results; the portal sign and party pad lines use `Power.looks`).
   The server enforces it: `RunService.canStart / pick / strongest` (a crew counts its strongest; a saved run and TEST POWER are always allowed), used by every start in `HubService.launch` and `flyOn`. Pads carry the attribute `Power`, the run's `End` message `power` and `locked`. The curve lives in `Worlds`, `tools/gen_worlds.py` and `tools/balance.py`: change all three.
+- PLAY never picks a NOT SAFE planet: `Power.safest` steps back to the hardest one that is ready or tough (a saved run on the wanted planet stays). The picker still lets players choose NOT SAFE. After a loss there the main button of the results is UPGRADE, which opens weapons or perks in the hub.
 - Gun cards (`Weapons.gunCards`, at most `GameConfig.Run.MaxGunCards`) change the shots of the gun in hand. One at level 5 plus a second one offers the gun's own evolution (`Weapons.gunEvolutions`). `Stats.gun` works the numbers out for client and server.
 - The level up screen is calm on purpose: no rings, stars, toasts or stamps over the cards. The cards picked so far are shown there (YOUR CARDS), not during the fight.
 - Planets 26 to 30 have their own kits, centrepieces and layouts: wheels (Carnival), tea geysers (Teapot), tubes (Lab), portals (Topsy), metronome arms (Music). Their monsters are mixes of existing ones.
 - Admin: TEST POWER makes your runs as strong as each planet asks for.
+
+## Levels in a run, crews, settings
+- **Levels:** `GameConfig` `xpFor`, `LevelsPerSector` (3, then the bar stays full until the next sector), `CardGap` (seconds between two card screens), `CardTime` (when it runs out, `pickFor` takes a random card of the offer). All in `RunService.addXp`, one level at a time.
+- **Crews:** more players = more monsters (`SpawnPerExtraPlayer`), tougher bosses (`HpPerExtraPlayer`), tougher and harder hitting monsters (`CrewHp`, `CrewDamage`). The first planets are gentle alone (`DamageScale`), less so with friends (`DamageScaleCrew`). XP is divided by the spawn factor, so friends do not level faster.
+- **Volume:** `settings.music` and `settings.sfx` are 0 to 1. Old saves had booleans, `DataService.volumes` converts them.
+- **Calm music:** `client/Sound` plays the card screen's muffled music during the ride between sectors too (Bus `Trip`).
+- **Landscape only:** `default.project.json` (StarterGui) and `src/first`.
+- **Two players in Studio:** `StudioTestService:ExecuteMultiplayerTestAsync(2, {})` from the edit side, results come back through `EndTest`. The test players save under the user ids -1 and -2.
+
+## Size of the arena and of bosses
+- **Arena:** `GameConfig.Arena`, 8 tiles of 32 studs. Sector 5 (the boss) uses `BossTileSize` 26: same recipe, `Builder.fit` scales the finished layout on x and z (0.8), heights stay, the anchors are hung afterwards. Code that needs the edge takes `play` or `half` of the layout, never `Arena.PLAY_HALF`. After a change run `tools/check_layouts.py` and `check_stuck.py` for sectors 1, 2 and 5 (`EDGE` in both).
+- **Final monsters:** `Bosses.Size` (1.25 of the model, hit box too), guardians `Bosses.Guardian` on top of that.
+- **Number of monsters:** one share per player (`Run.SpawnPerExtraPlayer` = 1): spawn rate, surge, rings, boss helpers and the most at a time, up to `MaxEnemiesEver`. XP is divided by the same number, so levels come as fast as alone. Dens and patrols too, their coins are split. Elites and bosses stay single.

@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
+local Bosses = require(Shared.Bosses)
 local Effects = require(Shared.GameConfig).Effects
 local Models = require(Shared.Models)
 local Monsters = require(Shared.Monsters)
@@ -191,7 +192,7 @@ function MonsterView.start(at: Vector3, level: Worlds.Level)
 			return
 		end
 	end
-	fill(level.final, if level.finalIsBoss then 1 else 1.34, 1)
+	fill(level.final, Bosses.Size * (if level.finalIsBoss then 1 else Bosses.Guardian), 1)
 end
 
 function MonsterView.clear()

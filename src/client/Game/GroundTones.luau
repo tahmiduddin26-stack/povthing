@@ -39,7 +39,8 @@ local function lay(
 	shift: Vector3,
 	layer: number,
 	origin: CFrame,
-	parent: Instance
+	parent: Instance,
+	narrow: Vector3
 )
 	local rig = Rigs.models[model]
 	if not rig then
@@ -52,27 +53,29 @@ local function lay(
 		part.CastShadow = false
 		part.Color = if piece == "Extra" then middle else color
 		part.Transparency = 1 - strength
-		part.CFrame = at * CFrame.new(data.center)
+		part.Size *= narrow
+		part.CFrame = at * CFrame.new(data.center * narrow)
 		part.Parent = parent
 		shown[part] = 1 - strength
 	end
 end
 
-function GroundTones.build(worldIndex: number, area: number, origin: CFrame, parent: Instance)
+function GroundTones.build(worldIndex: number, area: number, origin: CFrame, parent: Instance, scale: number)
+	local narrow = Vector3.new(scale, 1, scale) -- a boss arena is smaller
 	table.clear(shown)
 	local tones = GroundColors.tones(worldIndex)
 	local mix = MIX[(area - 1) % #MIX + 1]
 	local random = Random.new(worldIndex * 31 + area)
 	local function shift(): Vector3
-		return Vector3.new(random:NextNumber(-SHIFT, SHIFT), 0, random:NextNumber(-SHIFT, SHIFT))
+		return Vector3.new(random:NextNumber(-SHIFT, SHIFT), 0, random:NextNumber(-SHIFT, SHIFT)) * narrow
 	end
 	local group = Instance.new("Folder")
 	group.Name = "Tones"
-	lay("GroundShade", tones.deep, tones.deeper, mix[1], random:NextInteger(0, 3), shift(), 1, origin, group)
+	lay("GroundShade", tones.deep, tones.deeper, mix[1], random:NextInteger(0, 3), shift(), 1, origin, group, narrow)
 	if Vfx.quality() > 1 then -- every see-through layer costs a weak phone a whole screen of drawing
-		lay("GroundSecond", tones.second, tones.third, mix[3], random:NextInteger(0, 3), shift(), 0, origin, group)
+		lay("GroundSecond", tones.second, tones.third, mix[3], random:NextInteger(0, 3), shift(), 0, origin, group, narrow)
 	end
-	lay("GroundWays", tones.light, tones.lighter, mix[2], random:NextInteger(0, 3), shift(), 2, origin, group)
+	lay("GroundWays", tones.light, tones.lighter, mix[2], random:NextInteger(0, 3), shift(), 2, origin, group, narrow)
 	group.Parent = parent
 end
 

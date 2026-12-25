@@ -39,7 +39,7 @@ export type Feature = { id: number, kind: FeatureKind, a: Vector3, b: Vector3, h
 type Block = { x: number, z: number, hx: number, hz: number, c: number, s: number, y0: number, y1: number, owner: number }
 type Sweep = { x: number, z: number, near: number, far: number, top: number }
 
-local LIMIT = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2 - 8 -- the same as Arena.PLAY_HALF
+local LIMIT = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2 - 8 -- the same as Arena.PLAY_HALF. Builder.fit makes it smaller for a boss
 local MARK = 22 -- half of a landmark
 local GAP = 4 -- a player always fits between two platforms
 local CRACK = 3.5 -- closer together than this, two parts of a centrepiece are one
@@ -104,10 +104,12 @@ export type Centrepiece = {
 	ramps: { { a: Vector3, b: Vector3, half: number } }?,
 }
 
-function Builder.new(rng: Random, piece: Centrepiece?)
+-- scale: how much smaller Builder.fit makes it all in the end, 1 = as drawn
+function Builder.new(rng: Random, piece: Centrepiece?, scale: number?)
 	local self = setmetatable({
 		rng = rng,
 		piece = piece,
+		scale = scale or 1,
 		scenery = {} :: { Scenery },
 		peak = 0,
 		flip = if rng:NextNumber() < 0.5 then -1 else 1, -- half of all runs are mirrored
@@ -120,8 +122,48 @@ function Builder.new(rng: Random, piece: Centrepiece?)
 		crumble = 0, -- how many steps are of the crumbling sort
 		jitter = 0, -- studs a step may stand off its spot
 	}, Builder)
-	table.insert(self.blocks, box(0, 26, 20, 12, 14, START)) -- where players land
+	table.insert(self.blocks, box(0, 26, 20, 12, 14, START)) -- where players land, in a smaller arena as well
 	return self
+end
+
+local FIXED = { Bouncer = true, Cannon = true } :: { [Kind]: boolean } -- their models have one size
+
+-- the last step: everything moves together and gets narrower, heights stay
+function Builder.fit(self: Builder)
+	local scale = self.scale
+	if scale == 1 then
+		return
+	end
+	local function flat(v: Vector3): Vector3
+		return Vector3.new(v.X * scale, v.Y, v.Z * scale)
+	end
+	for _, p in self.platforms do
+		p.x, p.z = p.x * scale, p.z * scale
+		if not FIXED[p.kind] then
+			p.half, p.halfZ = p.half * scale, p.halfZ * scale
+		end
+		if p.kind ~= "Lift" then
+			p.travel *= scale
+		end
+	end
+	for _, f in self.features do
+		f.a, f.b = flat(f.a), flat(f.b)
+		if f.kind == "WheelFrame" then
+			local lower = Vector3.new(0, f.height * (1 - scale), 0) -- a smaller wheel has its axle lower
+			f.a, f.b = f.a - lower, f.b - lower
+			f.height *= scale
+		end
+		if f.kind == "Ramp" or f.kind == "WheelFrame" or f.kind == "Arm" then
+			f.half *= scale
+		end
+	end
+	for _, s in self.scenery do
+		s.x, s.z, s.half, s.halfZ = s.x * scale, s.z * scale, s.half * scale, s.halfZ * scale
+	end
+	local mark = self.mark
+	if mark then
+		mark.x, mark.z = mark.x * scale, mark.z * scale
+	end
 end
 export type Builder = typeof(Builder.new(nil :: any))
 
@@ -544,7 +586,8 @@ function Builder.net(self: Builder, p: Platform?, dx: number, dz: number): Featu
 		return nil
 	end
 	local wide = math.min(if dx ~= 0 then p.halfZ else p.half, 8) - 0.5
-	local x, z = p.x + dx * (p.half + 0.7), p.z + dz * (p.halfZ + 0.7)
+	local off = if self.scale < 1 then 1 else 0.7
+	local x, z = p.x + dx * (p.half + off), p.z + dz * (p.halfZ + off)
 	local a, b = vec(x - dz * wide, 0, z - dx * wide), vec(x + dz * wide, 0, z + dx * wide)
 	local front = strip(a.X + dx * 3, a.Z + dz * 3, b.X + dx * 3, b.Z + dz * 3, 3.6, p.top) -- room to walk up to it
 	if not free(self, front, 1, p.id) then

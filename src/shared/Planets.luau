@@ -7,6 +7,8 @@ local Worlds = require(script.Parent.Worlds)
 
 local OPEN_AT_START = 2
 local FUEL_PER_RUN = 330 -- seconds, the most one run adds
+-- minutes for the planets of the first evening. 3 opens the moment 2 is beaten: something new must wait after every early win
+local EARLY = { [3] = 0, [4] = 5, [5] = 8, [6] = 11 }
 
 local Planets = {}
 
@@ -26,13 +28,13 @@ function Planets.next(profile: any): number
 	return open
 end
 
--- seconds of runs the rocket needs for this planet. Planet 3 is held back past the first half hour (27 minutes),
--- after it the wait starts at 13 minutes and grows to 50 for the last one
+-- seconds of runs the rocket needs for this planet. After the EARLY ones the wait starts at 15 minutes and grows to
+-- 50 for the last one, so the whole game stays between 30 and 40 hours
 function Planets.fuelNeed(index: number): number
 	if index <= OPEN_AT_START then
 		return 0
 	end
-	return (if index == 3 then 27 else math.floor(12 + (index - 3) * 0.8 + 0.5)) * 60
+	return (EARLY[index] or math.floor(12 + (index - 3) * 0.8 + 0.5)) * 60
 end
 
 -- how full the rocket is for the next planet, 0 to 100

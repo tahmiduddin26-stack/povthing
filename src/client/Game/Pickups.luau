@@ -19,6 +19,7 @@ local AWAY = CFrame.new(0, -5000, 0)
 local SPARE = 4 -- studs around the picture where gems still turn
 
 local gems: { Gem } = {}
+local here = Vector3.zero -- the hero, seen from the origin
 local pools: { { BasePart } } = {}
 local folder: Folder? = nil
 local origin = Vector3.zero
@@ -77,6 +78,18 @@ function Pickups.drop(id: number, kind: number, x: number, y: number, z: number)
 end
 
 -- everything flies to the player (boss down, magnet)
+-- the closest one that still lies there, for the arrow of client/Coach
+function Pickups.nearest(): Vector3?
+	local best: Gem?, bestD = nil, math.huge
+	for _, g in gems do
+		local d = (g.x - here.X) ^ 2 + (g.z - here.Z) ^ 2
+		if not g.flying and d < bestD then
+			best, bestD = g, d
+		end
+	end
+	return if best then origin + Vector3.new(best.x, math.max(best.y - 2, 0), best.z) else nil
+end
+
 function Pickups.pullAll()
 	for _, g in gems do
 		g.flying = true
@@ -88,6 +101,7 @@ function Pickups.step(dt: number, player: Vector3, magnet: number)
 	table.clear(frames)
 	beat = 1 - beat
 	local px, py, pz = player.X - origin.X, player.Y - origin.Y, player.Z - origin.Z
+	here = player - origin
 	local reach = magnet * magnet
 	for i = #gems, 1, -1 do
 		local g = gems[i]

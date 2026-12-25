@@ -20,7 +20,7 @@ def new_fuel(n):
     # minutes of runs before planet n opens
     if n <= 2:
         return 0
-    return 27 if n == 3 else round(12 + (n - 3) * 0.8)
+    return {3: 0, 4: 5, 5: 8, 6: 11}.get(n) if n <= 6 else round(12 + (n - 3) * 0.8)
 
 
 NEW = dict(planets=50, hp=new_power, dmg_factor=0.18, scale=lambda n: 1.0 + 0.14 * (n - 1), fuel=new_fuel,

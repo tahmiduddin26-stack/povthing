@@ -1,9 +1,11 @@
 --!strict
--- The SETTINGS page: music, sounds, screen shake, less flashing, codes, and test buttons for admins (the server checks them again).
+-- The SETTINGS page: how loud music and sounds are, screen shake, less flashing, the tutorial once more, codes, and test buttons for admins (the server checks them again).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
+local Sound = require(script.Parent.Parent.Sound)
 local UI = require(script.Parent.Parent.UI)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -11,11 +13,16 @@ type Toggle = { key: string, flipped: boolean, button: TextButton, label: TextLa
 
 local C = UI.Colors
 local TOGGLES = {
-	{ key = "music", title = "MUSIC" },
-	{ key = "sfx", title = "SOUNDS" },
 	{ key = "shake", title = "SCREEN SHAKE" },
 	{ key = "flash", title = "LESS FLASHING", flipped = true }, -- saved as flash = true for normal
 } :: { { key: string, title: string, flipped: boolean? } }
+
+-- how loud: a bar to drag, and a button on each side for a controller
+local VOLUMES = { { key = "music", title = "MUSIC" }, { key = "sfx", title = "SOUNDS" } }
+local ROW = 85
+local TOGGLES_Y = #VOLUMES * ROW
+local STEP = 0.1
+type Volume = { key: string, first: TextButton, busy: () -> boolean, show: (number) -> () }
 
 local Page = { title = "SETTINGS" }
 
@@ -40,23 +47,133 @@ local function buildBox(parent: Instance, hint: string, props: { [string]: any }
 	return box
 end
 
+local function buildVolumes(menu: any, area: Frame): { Volume }
+	local list = {}
+	for i, entry in VOLUMES do
+		local row = UI.panel({ Name = entry.key, Position = UDim2.fromOffset(0, (i - 1) * ROW), Size = UDim2.fromOffset(500, 73), Parent = area })
+		UI.label({
+			Text = entry.title,
+			TextSize = 30,
+			Role = "title",
+			Align = "Left",
+			Position = UDim2.fromOffset(20, 0),
+			Size = UDim2.fromOffset(130, 73),
+			Parent = row,
+		})
+		local value, touched, dragging = 1, 0, false
+		local bar = UI.bar({ Position = UDim2.fromOffset(222, 14), Size = UDim2.fromOffset(196, 44), Color = C.Teal, TextSize = 26, Parent = row })
+		local function show(new: number)
+			value = new
+			bar.set(new)
+			bar.label.Text = if new <= 0 then "OFF" else `{math.round(new * 100)}%`
+		end
+		-- heard at once, saved when it rests
+		local function set(new: number)
+			new = math.clamp(math.round(new * 20) / 20, 0, 1)
+			if new == value then
+				return
+			end
+			show(new)
+			Sound.setVolume(entry.key, new)
+			touched += 1
+			local mine = touched
+			task.delay(0.4, function()
+				if mine == touched then
+					menu.invoke("SetSetting", { key = entry.key, value = value })
+					if mine == touched then
+						touched = 0
+					end
+				end
+			end)
+		end
+		local grip = UI.new("TextButton", {
+			Name = "Grip",
+			Text = "",
+			BackgroundTransparency = 1,
+			Selectable = false,
+			Position = UDim2.fromOffset(-6, -14),
+			Size = UDim2.new(1, 12, 1, 28),
+			ZIndex = 6,
+			Parent = bar.frame,
+		})
+		local function follow(input: InputObject)
+			set((input.Position.X - bar.frame.AbsolutePosition.X) / bar.frame.AbsoluteSize.X)
+		end
+		local moved: RBXScriptConnection? = nil
+		grip.InputBegan:Connect(function(input)
+			if dragging or input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			dragging = true
+			follow(input)
+			local ended: RBXScriptConnection
+			moved = UserInputService.InputChanged:Connect(function(other)
+				if other == input or input.UserInputType == Enum.UserInputType.MouseButton1 and other.UserInputType == Enum.UserInputType.MouseMovement then
+					follow(other)
+				end
+			end)
+			ended = UserInputService.InputEnded:Connect(function(other)
+				if other == input or other.UserInputType == input.UserInputType then
+					dragging = false
+					ended:Disconnect()
+					if moved then
+						moved:Disconnect()
+						moved = nil
+					end
+				end
+			end)
+		end)
+		local less = UI.button({
+			Name = "Less",
+			Text = "-",
+			TextSize = 40,
+			Position = UDim2.fromOffset(152, 8),
+			Size = UDim2.fromOffset(58, 56),
+			OnClick = function()
+				set(value - STEP)
+			end,
+			Parent = row,
+		})
+		UI.button({
+			Name = "More",
+			Text = "+",
+			TextSize = 40,
+			Position = UDim2.fromOffset(430, 8),
+			Size = UDim2.fromOffset(58, 56),
+			OnClick = function()
+				set(value + STEP)
+			end,
+			Parent = row,
+		})
+		list[i] = {
+			key = entry.key,
+			first = less,
+			busy = function()
+				return dragging or touched > 0
+			end,
+			show = show,
+		}
+	end
+	return list
+end
+
 local function buildToggles(menu: any, area: Frame): { Toggle }
 	local toggles = {}
 	for i, entry in TOGGLES do
-		local row = UI.panel({ Name = entry.key, Position = UDim2.fromOffset(0, (i - 1) * 96), Size = UDim2.fromOffset(500, 80), Parent = area })
+		local row = UI.panel({ Name = entry.key, Position = UDim2.fromOffset(0, TOGGLES_Y + (i - 1) * ROW), Size = UDim2.fromOffset(500, 73), Parent = area })
 		UI.label({
 			Text = entry.title,
 			TextSize = 32,
 			Role = "title",
 			Align = "Left",
 			Position = UDim2.fromOffset(20, 0),
-			Size = UDim2.fromOffset(290, 80),
+			Size = UDim2.fromOffset(290, 73),
 			Parent = row,
 		})
 		local toggle: Toggle
 		local button, label = UI.button({
 			TextSize = 32,
-			Position = UDim2.fromOffset(340, 12),
+			Position = UDim2.fromOffset(340, 9),
 			Size = UDim2.fromOffset(144, 56),
 			OnClick = function()
 				local value = (toggle.label.Text ~= "ON") ~= toggle.flipped
@@ -68,6 +185,22 @@ local function buildToggles(menu: any, area: Frame): { Toggle }
 		toggles[i] = toggle
 	end
 	return toggles
+end
+
+-- the opening film and the training once more
+local function buildTraining(menu: any, area: Frame)
+	local button, label
+	button, label = UI.button({
+		Name = "Training",
+		Text = "PLAY THE TUTORIAL",
+		TextSize = 32,
+		Position = UDim2.fromOffset(0, TOGGLES_Y + #TOGGLES * ROW + 4),
+		Size = UDim2.fromOffset(500, 68),
+		OnClick = function()
+			menu.act({ button = button, label = label, name = "Training", quiet = true })
+		end,
+		Parent = area,
+	})
 end
 
 local function buildCodes(menu: any, area: Frame)
@@ -170,14 +303,21 @@ local function buildAdmin(menu: any, area: Frame)
 end
 
 function Page.build(menu: any, area: Frame): any
+	local volumes = buildVolumes(menu, area)
 	local toggles = buildToggles(menu, area)
+	buildTraining(menu, area)
 	buildCodes(menu, area)
 	if Players.LocalPlayer:GetAttribute("Admin") == true then
 		buildAdmin(menu, area)
 	end
 	return {
-		first = toggles[1].button,
+		first = volumes[1].first,
 		refresh = function(profile: any)
+			for _, volume in volumes do
+				if not volume.busy() then
+					volume.show(tonumber(profile.settings[volume.key]) or 1)
+				end
+			end
 			for _, toggle in toggles do
 				local on = (profile.settings[toggle.key] ~= false) ~= toggle.flipped
 				toggle.label.Text = if on then "ON" else "OFF"
