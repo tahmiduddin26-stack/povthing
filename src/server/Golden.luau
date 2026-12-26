@@ -130,7 +130,7 @@ local function appear(self: Golden)
 	local model = walker(self)
 	local chaser = Monsters.roles.chaser.hp / Monsters.roles[Monsters.byName[model].role].hp -- a tank is not tougher than a runner
 	local crew = 1 + (self.world.crew() - 1) * G.HpPerExtraPlayer
-	local hp = G.Hp * chaser * crew * (1 + host.clock / 60 * GameConfig.Run.HpPerMinute)
+	local hp = G.Hp * chaser * crew * (1 + host.plan / 60 * GameConfig.Run.HpPerMinute)
 	local x, z = spot(self, t)
 	local e = self.world.horde:spawn(model, x, z, { hpScale = hp, scale = G.Scale })
 	e.golden = true
@@ -145,7 +145,7 @@ end
 function Golden.step(self: Golden, boss: boolean)
 	local clock = self.world.host.clock
 	local e = self.enemy
-	if not self.done and not boss and clock >= self.part * self.world.length then
+	if not self.done and not boss and self.world.host.plan >= self.part * self.world.length then
 		appear(self)
 	elseif e and clock >= self.ends and not e.action then
 		self.enemy = nil

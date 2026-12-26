@@ -139,7 +139,7 @@ local function open(self: Lairs, kind: "den" | "patrol" | "thief", x: number, z:
 end
 
 local function join(self: Lairs, lair: Lair, model: string, x: number, z: number, hp: number, mind: (Enemy, number) -> ()): Enemy
-	local e = self.world.horde:spawn(model, x, z, { hpScale = hp * (1 + self.world.host.clock / 60 * GameConfig.Run.HpPerMinute) })
+	local e = self.world.horde:spawn(model, x, z, { hpScale = hp * (1 + self.world.host.plan / 60 * GameConfig.Run.HpPerMinute) })
 	e.mind = mind
 	e.climbs = false -- no pile may call it
 	lair.members[e] = true
@@ -316,7 +316,7 @@ function Lairs.step(self: Lairs, dt: number, calm: boolean)
 			patrol(self)
 		end
 		local when = L.ThiefTimes[self.thieves + 1]
-		if planet >= L.ThiefFrom and when and clock >= when * self.world.length then
+		if planet >= L.ThiefFrom and when and self.world.host.plan >= when * self.world.length then
 			self.thieves += 1
 			thief(self)
 		end

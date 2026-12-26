@@ -264,10 +264,10 @@ function Horde.idlest(self: Horde, targets: { Target }): Target?
 end
 
 -- everyone inside a circle gets hurt, unless they are above `reach` or below `floor`
-function Horde.blast(self: Horde, x: number, z: number, radius: number, reach: number, damage: number, floor: number?)
+function Horde.blast(self: Horde, x: number, z: number, radius: number, reach: number, damage: number, floor: number?, boss: boolean?)
 	for _, t in self.host.targets do
 		if t.alive and t.y < reach and t.y >= (floor or 0) and (t.x - x) ^ 2 + (t.z - z) ^ 2 < (radius + 1) ^ 2 then
-			self.host.hurt(t, damage)
+			self.host.hurt(t, damage, boss)
 		end
 	end
 end
@@ -282,6 +282,7 @@ function Horde.bolt(self: Horde, e: Enemy, dx: number, dy: number, dz: number, s
 		dz = dz * speed,
 		life = 4.5,
 		damage = e.damage,
+		boss = e.monster.tier == "boss",
 		size = if e.monster.tier == "regular" then 1.6 else 2.6,
 	}
 	table.insert(self.bolts, b)
@@ -313,7 +314,7 @@ local function slam(self: Horde, e: Enemy, x: number, z: number, radius: number,
 	local y = e.y
 	self.host.send("Circle", { x = x, y = y, z = z, radius = radius, time = delay })
 	windup(self, e, delay, function()
-		self:blast(x, z, radius, y + 5, e.damage, y - 3)
+		self:blast(x, z, radius, y + 5, e.damage, y - 3, e.monster.tier == "boss")
 		self.host.send("Boom", { x = x, y = y, z = z, radius = radius, kind = e.kind })
 	end)
 end
@@ -341,8 +342,10 @@ local function charge(self: Horde, e: Enemy, t: Target, delay: number, speed: nu
 end
 
 local function leap(self: Horde, e: Enemy, t: Target)
-	local fromX, fromY, fromZ, toX, toY, toZ = e.x, e.y, e.z, t.x, math.max(t.y - 0.2, 0), t.z
 	local started, seconds = self.host.clock, 0.85
+	local fromX, fromY, fromZ = e.x, e.y, e.z
+	local toX, y, toZ = self.climb:ahead(t, seconds)
+	local toY = math.max(y - 0.2, 0)
 	e.state = STATE.Charge
 	self.host.send("Circle", { x = toX, z = toZ, radius = 4, time = seconds, y = toY })
 	e.action = function(_, _)
@@ -365,13 +368,19 @@ local function pounceOne(self: Horde, e: Enemy, t: Target)
 	local a = math.random() * math.pi * 2
 	local off = math.random() * 4
 	local fromX, fromY, fromZ = e.x, e.y, e.z
-	local toX, toZ = t.x + math.cos(a) * off, t.z + math.sin(a) * off
-	local toY = self.climb:supportAt(toX, toZ, t.y + 1)
-	if toY < t.y - 2 then -- beside the edge
-		toX, toZ = t.x, t.z
-		toY = self.climb:supportAt(toX, toZ, t.y + 1)
-	end
 	local started, seconds = self.host.clock, CAMP.PounceTime * (0.9 + math.random() * 0.35)
+	local x, y, z = self.climb:ahead(t, seconds) -- a moving platform is somewhere else by then
+	local wayX, wayZ = math.cos(a) * off, math.sin(a) * off
+	local toY = self.climb:supportAt(t.x + wayX, t.z + wayZ, t.y + 1)
+	if toY < t.y - 2 then -- beside the edge
+		wayX, wayZ = 0, 0
+		toY = self.climb:supportAt(t.x, t.z, t.y + 1)
+		if toY < t.y - 2 and self.camp:stands(t) then
+			toY = t.y -- on something nobody can stay on but a hero: they leap at it all the same and fall off
+		end
+	end
+	local toX, toZ = x + wayX, z + wayZ
+	toY += y - t.y
 	e.state = STATE.Leap
 	self.host.send("Circle", { x = toX, y = toY, z = toZ, radius = CAMP.PounceRadius, time = seconds })
 	e.action = function(_, _)
@@ -383,7 +392,7 @@ local function pounceOne(self: Horde, e: Enemy, t: Target)
 			return false
 		end
 		self:blast(toX, toZ, CAMP.PounceRadius, toY + 5, e.damage, math.max(toY - 3, 0))
-		local h, surface = self.climb:supportAt(toX, toZ, toY + 0.5)
+		local h, surface = self.climb:supportAt(toX, toZ, toY + 1)
 		if h < toY - 1 then -- it sank or moved away meanwhile
 			self.climb:stepOff(e, 0, 0)
 			return false
@@ -398,17 +407,20 @@ local function pounce(self: Horde)
 	for _, t in self.host.targets do
 		local count = if t.alive then camp:pounce(t, self.host.clock) else 0
 		if count > 0 then
+			local room, spare = self.climb:pack(t)
+			count = math.min(count, room)
 			for _, e in self.list do
-				if count == 0 then
+				if count == 0 or spare == 0 then
 					break
 				end
 				local near = (e.x - t.x) ^ 2 + (e.z - t.z) ^ 2 < CAMP.PounceRange ^ 2
 				if near and e.climbs and e.monster.tier == "regular" and not e.action and not e.siege and e.at == 0 and e.state == STATE.Walk then
 					pounceOne(self, e, t)
 					count -= 1
+					spare -= 1
 				end
 			end
-			-- all shot already? Then they come out of the ground at its foot
+			-- all shot already, or busy with the pile? Then they come out of the ground at its foot
 			for _ = 1, count do
 				local a = math.random() * math.pi * 2
 				local d = CAMP.AmbushRing[1] + math.random() * (CAMP.AmbushRing[2] - CAMP.AmbushRing[1])
@@ -652,7 +664,7 @@ local function touch(self: Horde, e: Enemy)
 			local dx, dz = t.x - e.x, t.z - e.z
 			local reach = e.radius + 1.3
 			if dx * dx + dz * dz < reach * reach and t.y < e.y + up and t.y + 5 > e.y then
-				self.host.hurt(t, e.damage * (if e.state == STATE.Charge then 1.4 else 1))
+				self.host.hurt(t, e.damage * (if e.state == STATE.Charge then 1.4 else 1), e.monster.tier == "boss")
 			end
 		end
 	end
@@ -669,7 +681,7 @@ local function stepBolts(self: Horde, dt: number)
 		if not gone then
 			for _, t in self.host.targets do
 				if t.alive and (t.x - b.x) ^ 2 + (t.y + 2.5 - b.y) ^ 2 + (t.z - b.z) ^ 2 < (b.size + 1.4) ^ 2 then
-					self.host.hurt(t, b.damage)
+					self.host.hurt(t, b.damage, b.boss)
 					gone = true
 					break
 				end
@@ -717,6 +729,8 @@ function Horde.step(self: Horde, dt: number)
 		if self.host.camped then
 			self.host.camped(t, heat)
 		end
+	end, function(t)
+		return self.climb:carried(t)
 	end)
 	self.climb:step()
 	pounce(self)

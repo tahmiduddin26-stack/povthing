@@ -131,6 +131,18 @@ local function blowBubble(userId: number, ends: number)
 	bubbles[userId] = { part = part :: Part, player = Players:GetPlayerByUserId(userId), ends = ends }
 end
 
+local guardEnds: number? = nil
+
+-- the server lets nothing hurt us for so many seconds (server/Guard): the same bubble as the power-up, only shorter
+function Powerups.guard(seconds: number, clock: number)
+	if not folder or Powerups.active.Shield then
+		return
+	end
+	blowBubble(player.UserId, clock + seconds)
+	guardEnds = clock + seconds
+	Bus.fire("Guard", true)
+end
+
 function Powerups.start(at: Vector3)
 	Powerups.clear()
 	origin = at
@@ -141,6 +153,10 @@ function Powerups.start(at: Vector3)
 end
 
 function Powerups.clear()
+	if guardEnds then
+		guardEnds = nil
+		Bus.fire("Guard", false)
+	end
 	for kind in Powerups.active do
 		Bus.fire("PowerEnd", { kind = kind })
 	end
@@ -217,6 +233,13 @@ local function blinks(left: number, last: number): boolean
 end
 
 function Powerups.step(clock: number)
+	if guardEnds and clock >= guardEnds then
+		guardEnds = nil
+		if not Powerups.active.Shield then -- picked up meanwhile: that one stays
+			dropBubble(player.UserId)
+		end
+		Bus.fire("Guard", false)
+	end
 	for id, item in Powerups.items do
 		if blinks(item.ends - clock, P.Blink) then
 			item.look.body:PivotTo(AWAY)

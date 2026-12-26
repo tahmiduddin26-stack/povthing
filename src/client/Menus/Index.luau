@@ -134,22 +134,48 @@ function Page.build(menu: any, area: Frame): any
 
 	-- THE CHOSEN ONE, right
 	local detail = UI.panel({ Name = "Detail", Position = UDim2.fromOffset(716, 0), Size = UDim2.fromOffset(344, 418), Parent = area })
-	local plate = UI.plate({ Color = C.White, Position = UDim2.fromOffset(16, 80), Size = UDim2.fromOffset(312, 204), Parent = detail })
-	UI.rays(plate, C.White, 196, { ImageTransparency = 0.6 })
+	local plate = UI.plate({ Color = C.White, Position = UDim2.fromOffset(16, 78), Size = UDim2.fromOffset(312, 168), Parent = detail })
+	UI.rays(plate, C.White, 160, { ImageTransparency = 0.6 })
 	local title = UI.label({ TextSize = 38, Role = "title", Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(324, 44), Parent = detail })
 	local kind = UI.label({ TextSize = 18, Position = UDim2.fromOffset(10, 52), Size = UDim2.fromOffset(324, 24), Parent = detail })
-	local _, setBig = menu.model({ Position = UDim2.fromOffset(62, 78), Size = UDim2.fromOffset(220, 206), Parent = detail })
-	local bar = UI.bar({ Position = UDim2.fromOffset(16, 298), Size = UDim2.fromOffset(312, 30), Color = C.Teal, TextSize = 22, Value = 0, Parent = detail })
-	local claim: any
+	local _, setBig = menu.model({ Position = UDim2.fromOffset(82, 77), Size = UDim2.fromOffset(180, 170), Parent = detail })
+	local bar = UI.bar({ Position = UDim2.fromOffset(16, 256), Size = UDim2.fromOffset(312, 28), Color = C.Teal, TextSize = 22, Value = 0, Parent = detail })
+	local claim: any, all: any
 	claim = menu.priceButton({
-		TextSize = 34,
-		Position = UDim2.fromOffset(16, 342),
-		Size = UDim2.fromOffset(312, 62),
+		TextSize = 30,
+		Position = UDim2.fromOffset(16, 294),
+		Size = UDim2.fromOffset(312, 52),
 		OnClick = function()
 			menu.act({ button = claim.button, label = claim.label, name = "ClaimIndex", data = { monster = chosen }, sound = "Coins" })
 		end,
 		Parent = detail,
 	})
+	-- everything that waits, of all families
+	all = menu.priceButton({
+		Name = "ClaimAll",
+		TextSize = 30,
+		Position = UDim2.fromOffset(16, 354),
+		Size = UDim2.fromOffset(312, 52),
+		OnClick = function()
+			menu.act({ button = all.button, label = all.label, name = "ClaimAllIndex", sound = "Purchase", pay = all.button })
+		end,
+		Parent = detail,
+	})
+
+	local function paintAll()
+		local coins = 0
+		for model, kills in profile.index do
+			local monster = Monsters.byName[model]
+			for tier, step in if monster then Economy.INDEX[monster.tier] else {} do
+				coins += if tier > (profile.indexClaimed[model] or 0) and kills >= step.kills then step.coins else 0
+			end
+		end
+		if coins > 0 then
+			all.set(`CLAIM ALL {UI.number(Economy.scaledCoins(coins, profile.unlocked))}`, "coin", true, "teal")
+		else
+			all.set("ALL CLAIMED", nil, false)
+		end
+	end
 
 	local function paintDetail(info: Worlds.Family)
 		local monster = Monsters.byName[chosen]
@@ -209,6 +235,7 @@ function Page.build(menu: any, area: Frame): any
 		familyMet.Text = `{metHere} / {#bySet[info.id]}`
 		met.Text = `ALL: {known} / {#Monsters.list}`
 		paintDetail(info)
+		paintAll()
 	end
 
 	return {

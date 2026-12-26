@@ -107,6 +107,8 @@ To test the look without a pad set the attribute `TestPad` on the player in Stud
 
 ## Sectors and bosses
 A run is 5 sectors (`shared/Sectors`): four fights with a twist each, picked per planet, and the boss. `RunService.stepWaves` runs them, each ends in a surge and pays coins and health.
+**Sectors 1 to 4 end by clearing, not by the clock:** `quota` (`Sectors.Quota`) says how many monsters one player has to clear, a crew that many each. New ones only come while `run.left` allows it, so the floor is empty at the end. After `Sectors.Patience` seconds without a kill the last `Sectors.Stragglers` give up.
+`host.plan` = seconds of the plan (0 to `run.length`), it moves with the monsters cleared. Toughness, spawn speed, elites, thieves and the golden monster follow it, everything physical follows `run.clock`. The surge starts with `Sectors.SurgeLeft` of them left. `Sync` carries `left` and `all` for the HUD, `Travel` carries `need` for the card in `SectorTrip`.
 Bosses (`shared/Bosses` numbers and sets, `server/BossMoves` behaviour) get more moves at 66% and 33% health. The client draws them in `Game/Threats`. Admin command `NextSector` jumps ahead, and ends the wait at an open gate.
 **Between two sectors:** the last monster of a sector is swept away, everybody down gets up, and `Progress.saveSector` writes `profile.saves[level]` (sector, level, cards) for each player.
 Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 10 s after the first one went in) and the whole crew leaves together. CONTINUE (`Onward`) counts as gone in from wherever the player stands, HUB leaves with the sector saved. `run.gate` stands still for the fight; run messages: `Gate`, `Through`, `Travel`, `Go`, `Sector`.
@@ -114,6 +116,7 @@ Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 10 s after the first o
 - **The cheer:** while the gate rises (`GameConfig.Gate.Opens`) `client/Cheer` lets every hero throw the gun up, catch it and jump, through `Outfit.overlays`. Running on is allowed, then only the arms join in. `CameraRig.hero` flies down in front of the hero for it and back up, and the HUD is hidden meanwhile (`Hud.hushed`).
 - **Looks:** `shared/Gates` = what is different on each of the 30 worlds (way in, pose, tunnel, way out, colours, the call). `shared/GateFacts` = where the mouth and the moving part are, written by `tools/gen_gates.py` from `assets/blender/gates/*.json`.
   Models `Gate<Id>` (Body, Extra) and `Ride<Id>`: `assets/blender/gates_a.py`, `gates_b.py`, `gates_c.py`.
+- **Own hero:** `client/Outline` draws a red line around it during a run, through the crowd.
 - **Client:** `Game/Gates` = the gate in the arena, `SectorTrip` = the film (skip after 1 s). The arena is rebuilt during the ride.
   To look at a film from the hub in Studio set the attribute `TripTest` = 1 to 30 on the player.
 - **New place:** `Arena.make(seed, planet, area)`: sectors 2 to 4 borrow the layout of another planet, in this planet's look. The time of day moves on too.
@@ -175,6 +178,14 @@ Guns shoot the closest monster, but a boss in range comes first unless something
 
 Alone: always you. With more players standing, regular monsters take the closest one, but a player with a crowd behind them already seems further away, and the one they chase seems a little closer, so a horde shares itself out without flickering. Elites and bosses walk over to one player, stay after them for 7 s, then it is the next one's turn. New groups are meant for whoever has the fewest behind them and never appear within 46 studs of anybody. Players on the floor are left alone.
 Per extra player: 55% more monsters appear, 13 more fit on the field, elites and bosses have 50% more health.
+
+## Getting hurt (src/server/Guard.luau, GameConfig.Player.Guard)
+After every hit a hero is safe for 0.75 s. On top of that a horde only gets 30 percent of their health in one go, then nothing hurts for 2 s (teal health bar, short bubble). Bosses ignore this.
+RunEvent "Hurt" carries `guard` = the seconds of safety when that hit was the one.
+
+## Climbing (src/server/Climb.luau, GameConfig.Climb)
+Monsters pile up against whatever a player stands on. Besides platforms that is every top in `layout.perches` (walls and parts of the centrepiece, made in `Arena.perches`); their surface ids go on after the platforms.
+A small crowd builds a thin ladder, a big one a wide heap. Leaping packs only take monsters the pile can spare (`Climb.pack`), and aim at where a moving platform will be (`Climb.ahead`).
 
 ## Camping (src/server/Camp.luau, GameConfig.Camp)
 Staying within 13 studs on a high spot for more than 3.5 s builds heat (full at 9 s). Heat removes the high ground bonus,

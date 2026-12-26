@@ -8,7 +8,8 @@ local GameConfig = require(script.Parent.Parent.GameConfig)
 local Curve = require(script.Parent.Curve)
 local P = GameConfig.Platform
 
-export type Kind = "Pillar" | "Tower" | "Crumble" | "Mover" | "Bouncer" | "Cannon" | "Slab" | "Lift" | "Orbit" | "Wheel" | "Metronome" | "Solid"
+export type Kind = "Pillar" | "Tower" | "Crumble" | "Mover" | "Bouncer" | "Cannon" | "Slab" | "Lift" | "Orbit" | "Wheel" | "Metronome" | "Solid" | "Perch"
+-- Perch: the top of a wall or of a part of the centrepiece, see Arena.perches
 export type Platform = {
 	id: number,
 	kind: Kind,
@@ -25,7 +26,7 @@ export type Platform = {
 	angle: number, -- cannons: launch direction, degrees
 	bottom: number?, -- Solid: where its box begins, nil = the floor
 }
-export type Scenery = { x: number, z: number, bottom: number, top: number, half: number, halfZ: number } -- solid, nobody stands on it
+export type Scenery = { x: number, z: number, bottom: number, top: number, half: number, halfZ: number } -- solid. Its top can be a perch
 export type FeatureKind = "Zip" | "Rail" | "Bar" | "Wall" | "Net" | "Fan" | "Ring" | "Ramp" | "Tube" | "Portal" | "Geyser" | "WheelFrame" | "Arm"
 -- Zip: a and b are the cable ends, 7.5 and 7 above the platforms they belong to. Rail: top of the rail.
 -- Bar: 9 above the higher neighbour. Wall, Net: a and b on the floor. Ramp: a = foot, b = upper edge.

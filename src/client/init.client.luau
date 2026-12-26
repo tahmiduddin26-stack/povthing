@@ -35,6 +35,7 @@ for _, name in
 		"Moments",
 		"Sound",
 		"Outfit",
+		"Outline",
 		"NameTags",
 		"Trails",
 		"KillFx",

@@ -827,6 +827,11 @@ local function listen()
 		Sound.play("PowerSpawn", data.position)
 	end)
 	Bus.on("PowerTaken", onPowerTaken)
+	Bus.on("Guard", function(on)
+		if on then
+			playAt("PowerShield", nil, 1.2, 0.5)
+		end
+	end)
 	Bus.on("PowerEnd", function()
 		Sound.play("PowerEnd")
 	end)

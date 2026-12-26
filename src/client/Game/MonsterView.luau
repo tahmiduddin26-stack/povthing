@@ -400,23 +400,25 @@ local function lookAround(e: Entry, clock: number)
 	end
 	local climbing = e.state == STATE.Climb
 	local bestD, ground = 1e9, 0
-	for _, p in layout.platforms do
-		local dx, dz = p.x - e.x, p.z - e.z
-		if dx * dx + dz * dz < 2500 then -- movers and orbits stay this close to their middle
-			local x, y, z = Arena.place(p, clock)
-			local top = p.top + y
-			local lx, lz = e.x - x, e.z - z
-			if climbing then
-				if top > e.y + 0.8 then
-					local ox, oz = math.clamp(lx, -p.half, p.half) - lx, math.clamp(lz, -p.halfZ, p.halfZ) - lz
-					local d = ox * ox + oz * oz
-					if d < bestD then
-						bestD = d
-						e.wall = if d > 0.05 then math.atan2(-ox, -oz) else math.atan2(lx, lz)
+	for i = 1, 2 do
+		for _, p in if i == 1 then layout.platforms else layout.perches do
+			local dx, dz = p.x - e.x, p.z - e.z
+			if dx * dx + dz * dz < 2500 then -- movers and orbits stay this close to their middle
+				local x, y, z = Arena.place(p, clock)
+				local top = p.top + y
+				local lx, lz = e.x - x, e.z - z
+				if climbing then
+					if top > e.y + 0.8 then
+						local ox, oz = math.clamp(lx, -p.half, p.half) - lx, math.clamp(lz, -p.halfZ, p.halfZ) - lz
+						local d = ox * ox + oz * oz
+						if d < bestD then
+							bestD = d
+							e.wall = if d > 0.05 then math.atan2(-ox, -oz) else math.atan2(lx, lz)
+						end
 					end
+				elseif top > ground and top < e.y + 0.6 and math.abs(lx) < p.half and math.abs(lz) < p.halfZ then
+					ground = top
 				end
-			elseif top > ground and top < e.y + 0.6 and math.abs(lx) < p.half and math.abs(lz) < p.halfZ then
-				ground = top
 			end
 		end
 	end

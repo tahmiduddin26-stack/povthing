@@ -18,9 +18,10 @@ export type Host = {
 	planet: number, -- index in Worlds.list, piles grow faster on later planets
 	power: number,
 	clock: number,
+	plan: number, -- seconds of the plan so far, see RunService. How tough it is depends on this, not on the clock
 	targets: { Target },
 	send: (name: string, data: any) -> (),
-	hurt: (target: Target, amount: number) -> (),
+	hurt: (target: Target, amount: number, boss: boolean?) -> (),
 	dropOf: (id: number) -> number, -- how far a platform has sunk
 	heat: ((target: Target) -> number)?, -- 0..1, how long it has been on that spot (Camp)
 	ambush: ((x: number, z: number) -> Enemy?)?, -- one more monster, right there
@@ -102,6 +103,7 @@ type Siege = {
 	crowd: { Enemy }, -- free monsters that want to go up here
 	size: number,
 	spillers: number,
+	spare: number, -- how many of the crowd the pile can do without
 	nextSpill: number,
 	ceiling: number, -- layers the pile may reach right now
 	limit: number, -- layers its shape allows
@@ -118,8 +120,10 @@ local STATE = Protocol.STATE
 local ROWS = 5
 local CELL = 16
 local LAYER = C.Layer
--- slopes a pile can have, widest first: layers lost per step along the wall, and per step away from it
-local SHAPES = { { 1, 2 }, { 2, 2 }, { 2, 3 }, { 3, 3 }, { 4, 4 } }
+-- slopes a pile can have, widest first: layers lost per step along the wall, and per step away from it.
+-- The last ones are ladders of monsters: a few of them still get up a tall tower
+local SHAPES = { { 1, 2 }, { 2, 2 }, { 2, 3 }, { 3, 3 }, { 4, 4 }, { 6, 6 }, { 9, 9 } }
+local THIN = SHAPES[#SHAPES]
 
 type Barrier = { x: number, z: number, hx: number, hz: number, c: number, s: number, top: number } -- turned by cos, sin
 
@@ -154,8 +158,14 @@ function Climb.new(host: Host)
 	local function at(pair: { number }): number
 		return pair[1] + (pair[2] - pair[1]) * k
 	end
+	local platforms = table.clone(host.layout.platforms)
+	for _, p in host.layout.perches do
+		table.insert(platforms, p) -- their ids go on from there
+	end
 	local self = setmetatable({
 		host = host,
+		platforms = platforms, -- with the tops of walls and centrepieces
+		perched = #host.layout.platforms, -- the surfaces after this one are those
 		delay = at(C.StartDelay),
 		rate = at(C.LayersPerSecond),
 		speed = at(C.Speed),
@@ -170,7 +180,7 @@ function Climb.new(host: Host)
 		pz = {} :: { number },
 		dx = {} :: { [number]: number }, -- how far the moving ones went this step
 		dz = {} :: { [number]: number },
-		ramps = {} :: { [number]: Arena.Feature }, -- surfaces after the platforms
+		ramps = {} :: { [number]: Arena.Feature }, -- surfaces after the platforms and perches
 		routes = {} :: { [number]: Route },
 		sieges = {} :: { [number]: Siege },
 		seen = {} :: { [Target]: Seen },
@@ -189,8 +199,22 @@ export type Climb = typeof(Climb.new(nil :: any))
 
 -- THE MAP (once) ----------------------------------------------------------------------------------------------------
 
+-- is there something solid at this point, higher than the ground a pile would stand on?
+local function solidAt(self: Climb, x: number, z: number, floor: number): boolean
+	local cell = self.barriers[key(x, z)]
+	if cell then
+		for _, b in cell do
+			local dx, dz = x - b.x, z - b.z
+			if b.top > floor + 1 and math.abs(dx * b.c + dz * b.s) < b.hx and math.abs(dz * b.c - dx * b.s) < b.hz then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function columnsOf(self: Climb, to: number, from: number): ({ Column }, number)
-	local p = self.host.layout.platforms[to]
+	local p = self.platforms[to]
 	local spots = {}
 	local function side(ax: number, az: number, bx: number, bz: number, nx: number, nz: number)
 		local n = math.max(math.floor(math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2) / C.Width), 1)
@@ -207,14 +231,17 @@ local function columnsOf(self: Climb, to: number, from: number): ({ Column }, nu
 	side(-hx, -hz, hx, -hz, 0, -1)
 	local list: { Column } = {}
 	local floor = if from == 0 then 0 else self.py[from]
+	local perch = to > self.perched -- a platform is reckoned with as if there were no perches: it had its ways up before them
 	for ring, s in spots do
 		for row = 0, ROWS - 1 do
 			local out = 1.2 + row * C.Depth
 			local x, z = s[1] + s[3] * out, s[2] + s[4] * out
 			local ok = moves(p)
 			if not ok then
-				local under = self:supportAt(p.x + x, p.z + z, p.top - 0.8, to)
-				ok = math.abs(under - floor) < 0.6 and math.max(math.abs(p.x + x), math.abs(p.z + z)) < self.host.layout.play + 4
+				local under = self:supportAt(p.x + x, p.z + z, p.top - 0.8, to, not perch)
+				ok = math.abs(under - floor) < 0.6
+					and not (perch and solidAt(self, p.x + x, p.z + z, floor))
+					and math.max(math.abs(p.x + x), math.abs(p.z + z)) < self.host.layout.play + 4
 			end
 			local inner = list[#list]
 			if row > 0 and not inner.ok then
@@ -262,7 +289,7 @@ end
 -- finds the cheapest way up to every platform: over lower steps, ramps and nets when there are any
 function Climb.survey(self: Climb)
 	mapBarriers(self)
-	local platforms = self.host.layout.platforms
+	local platforms = self.platforms
 	for i, p in platforms do
 		self.px[i], self.py[i], self.pz[i] = p.x, p.top, p.z
 		if moves(p) then
@@ -296,7 +323,7 @@ function Climb.survey(self: Climb)
 	local edges = {} :: { { any } }
 	local steps = {}
 	for i, p in platforms do
-		if p.kind == "Solid" then
+		if p.kind == "Solid" or i > self.perched then
 			table.insert(steps, i)
 		end
 	end
@@ -307,7 +334,12 @@ function Climb.survey(self: Climb)
 		local crowded = false -- a step close by can be in the way, or a way up
 		for _, s in steps do
 			local q = platforms[s]
-			if s ~= i and math.abs(q.x - p.x) < q.half + p.half + 3 and math.abs(q.z - p.z) < q.halfZ + p.halfZ + 3 then
+			if
+				s ~= i
+				and (i > self.perched or s <= self.perched)
+				and math.abs(q.x - p.x) < q.half + p.half + 3
+				and math.abs(q.z - p.z) < q.halfZ + p.halfZ + 3
+			then
 				crowded = true
 				if q.top < p.top - 0.5 and not moves(p) then
 					for _, c in (columnsOf(self, i, s)) do
@@ -333,10 +365,10 @@ function Climb.survey(self: Climb)
 		if f.kind == "Ramp" then
 			local id = #platforms + f.id
 			self.ramps[id] = f
-			local _, from = self:supportAt(f.a.X, f.a.Z, f.a.Y + 1)
+			local _, from = self:supportAt(f.a.X, f.a.Z, f.a.Y + 1, nil, true)
 			local dx, dz = f.b.X - f.a.X, f.b.Z - f.a.Z
 			local long = math.max(math.sqrt(dx * dx + dz * dz), 0.1)
-			local h, to = self:supportAt(f.b.X + dx / long * 2.5, f.b.Z + dz / long * 2.5, f.b.Y + 1.6)
+			local h, to = self:supportAt(f.b.X + dx / long * 2.5, f.b.Z + dz / long * 2.5, f.b.Y + 1.6, nil, true)
 			table.insert(edges, { id, from, "Ramp", 0.5 + long / 12, f })
 			if to ~= 0 and math.abs(h - f.b.Y) < 2.5 then
 				table.insert(edges, { to, id, "Step", 0.1, f })
@@ -347,8 +379,8 @@ function Climb.survey(self: Climb)
 			local mx, mz = (f.a.X + f.b.X) / 2, (f.a.Z + f.b.Z) / 2
 			for way = -1, 1, 2 do
 				local nx, nz = -dz / long * way, dx / long * way
-				local h, to = self:supportAt(mx + nx * 3, mz + nz * 3, f.a.Y + f.height + 1.5)
-				local _, from = self:supportAt(mx - nx * 2, mz - nz * 2, f.a.Y + 1.5)
+				local h, to = self:supportAt(mx + nx * 3, mz + nz * 3, f.a.Y + f.height + 1.5, nil, true)
+				local _, from = self:supportAt(mx - nx * 2, mz - nz * 2, f.a.Y + 1.5, nil, true)
 				if to ~= 0 and h > f.a.Y + 2 then
 					table.insert(edges, { to, from, "Net", 1.5 + f.height / 7, f })
 				end
@@ -363,13 +395,13 @@ function Climb.survey(self: Climb)
 	until not changed
 end
 
--- the highest surface under a point that is not above `y`
-function Climb.supportAt(self: Climb, x: number, z: number, y: number, skip: number?): (number, number)
+-- the highest surface under a point that is not above `y`. plain: platforms and ramps only
+function Climb.supportAt(self: Climb, x: number, z: number, y: number, skip: number?, plain: boolean?): (number, number)
 	local best, surface = 0, 0
 	local function look(i: number)
 		local top = self.py[i]
-		if top > best and top <= y and i ~= skip then
-			local p = self.host.layout.platforms[i]
+		if top > best and top <= y and i ~= skip and not (plain and i > self.perched) then
+			local p = self.platforms[i]
 			if math.abs(x - self.px[i]) <= p.half + 0.3 and math.abs(z - self.pz[i]) <= p.halfZ + 0.3 then
 				best, surface = top, i
 			end
@@ -543,6 +575,7 @@ local function newSiege(self: Climb, to: number, route: Route): Siege
 		crowd = {},
 		size = 0,
 		spillers = 0,
+		spare = 0,
 		nextSpill = 0,
 		ceiling = 1,
 		limit = 1,
@@ -654,6 +687,11 @@ local function pick(self: Climb, s: Siege, c: Column): Enemy?
 	return best
 end
 
+-- how many monsters fit on top
+local function roomOn(p: Arena.Platform): number
+	return math.max(math.floor(p.half * p.halfZ * 4 / C.TopSpace), C.TopLeast)
+end
+
 local open: { Column } = {}
 local rank: { [Column]: number } = {}
 
@@ -667,7 +705,7 @@ local function refresh(self: Climb, s: Siege, dt: number)
 			crew[#crew] = nil
 		end
 	end
-	local platform = self.host.layout.platforms[s.to]
+	local platform = self.platforms[s.to]
 	if not s.opened then
 		if clock - s.born >= self.delay and #s.crowd > 0 then
 			place(self, s)
@@ -678,15 +716,16 @@ local function refresh(self: Climb, s: Siege, dt: number)
 	end
 	local need = layersFor(self.py[s.to] - floorOf(self, s))
 	local total = s.size + #s.crowd
+	s.spare = total - math.ceil(sizeOf(need, THIN[1], THIN[2]) / self.share) - 2
 
 	-- the widest pile this crowd is enough for. A small crowd makes a small pile that does not get all the way up.
-	local budget = math.min(total * self.share, self.most) / #s.mounds
+	local budget = math.min(total * math.min(self.share + s.heat * C.ShareHot, 0.95), self.most) / #s.mounds
 	local top = need
-	while top > 1 and sizeOf(top, 4, 4) > budget do
+	while top > 1 and sizeOf(top, THIN[1], THIN[2]) > budget do
 		top -= 1
 	end
 	s.limit = top
-	s.side, s.slope = 4, 4
+	s.side, s.slope = THIN[1], THIN[2]
 	for _, shape in SHAPES do
 		if sizeOf(top, shape[1], shape[2]) <= budget then
 			s.side, s.slope = shape[1], shape[2]
@@ -729,7 +768,7 @@ local function refresh(self: Climb, s: Siege, dt: number)
 	end
 
 	-- over the edge
-	local limit = math.floor(platform.half * platform.halfZ * 4 / C.TopSpace)
+	local limit = roomOn(platform) + 2 -- leaping packs leave these two places to the climbers
 	local free = math.min(limit - (self.standing[s.to] or 0), (4 + 4 * s.heat) * #s.mounds) - s.spillers
 	for _, m in s.mounds do
 		local c = s.columns[(m - 1) * ROWS + 1]
@@ -783,7 +822,7 @@ end
 -- once per tick, before the monsters move
 function Climb.step(self: Climb)
 	local clock = self.host.clock
-	local platforms = self.host.layout.platforms
+	local platforms = self.platforms
 	for i, p in platforms do
 		if p.hold > 0 and not self.dx[i] then
 			self.py[i] = p.top - self.host.dropOf(i)
@@ -853,6 +892,37 @@ function Climb.heightOf(self: Climb, e: Enemy): number
 		return ramp.a.Y + (ramp.b.Y - ramp.a.Y) * math.clamp(u, 0, 1)
 	end
 	return math.max(self.py[e.at] or 0, 0)
+end
+
+-- the surface a player stands on, 0 = the floor or something nobody can climb
+function Climb.under(self: Climb, t: Target): number
+	local seen = self.seen[t]
+	return if seen then seen.on else 0
+end
+
+-- For a pack that leaps at this target: how many fit up there, and how many of the crowd the pile can do without
+function Climb.pack(self: Climb, t: Target): (number, number)
+	local on = self:under(t)
+	local p, s = self.platforms[on], self.sieges[on]
+	return if p then math.max(roomOn(p) - (self.standing[on] or 0), 1) else math.huge, if s and s.route.kind == "Pile" then math.max(s.spare, 0) else math.huge
+end
+
+-- how far that surface went in the last step
+function Climb.carried(self: Climb, t: Target): (number, number)
+	local on = self:under(t)
+	return self.dx[on] or 0, self.dz[on] or 0
+end
+
+-- Where a target will be after so many seconds when it stays where it is: a moving platform takes it along
+function Climb.ahead(self: Climb, t: Target, seconds: number): (number, number, number)
+	local on = self:under(t)
+	if not self.dx[on] then
+		return t.x, t.y, t.z
+	end
+	local p, clock = self.platforms[on], self.host.clock
+	local x0, y0, z0 = Arena.place(p, clock)
+	local x1, y1, z1 = Arena.place(p, clock + seconds)
+	return t.x + x1 - x0, t.y + y1 - y0, t.z + z1 - z0
 end
 
 -- is it as high up as its target?
@@ -925,7 +995,7 @@ function Climb.stand(self: Climb, e: Enemy)
 			return
 		end
 	else
-		local p = self.host.layout.platforms[at]
+		local p = self.platforms[at]
 		local px, pz = self.px[at], self.pz[at]
 		if self.dx[at] then
 			e.x += self.dx[at]
@@ -1005,8 +1075,8 @@ function Climb.avoid(self: Climb, e: Enemy, wx: number, wz: number, slide: numbe
 	end
 	for _, i in cell do
 		local top = self.py[i]
-		if top > e.y + 1.2 and i ~= e.at then
-			local p = self.host.layout.platforms[i]
+		if top > e.y + 1.2 and i ~= e.at and i <= self.perched then -- perches are among the barriers
+			local p = self.platforms[i]
 			if p.top - top < p.top - 2 then
 				local ox, oz = e.x - p.x, e.z - p.z
 				local inX, inZ = p.half + e.radius * 0.6 - math.abs(ox), p.halfZ + e.radius * 0.6 - math.abs(oz)
@@ -1044,7 +1114,7 @@ local function pileAt(s: Siege, p: Arena.Platform, lx: number, lz: number): (num
 end
 
 local function pullOver(self: Climb, s: Siege, e: Enemy, dt: number)
-	local p = self.host.layout.platforms[s.to]
+	local p = self.platforms[s.to]
 	local px, py, pz = self.px[s.to], self.py[s.to], self.pz[s.to]
 	if e.vault == 0 then
 		e.vy = e.y
@@ -1099,7 +1169,7 @@ function Climb.move(self: Climb, e: Enemy, dt: number, speed: number)
 		scaleNet(self, s, e, dt)
 		return
 	end
-	local p = self.host.layout.platforms[s.to]
+	local p = self.platforms[s.to]
 	local px, pz = self.px[s.to], self.pz[s.to]
 	local floor = floorOf(self, s)
 	local gx, gz = px + c.x, pz + c.z
@@ -1130,11 +1200,14 @@ function Climb.move(self: Climb, e: Enemy, dt: number, speed: number)
 
 	-- the short way round the platform first, then up
 	local wx, wz = dx / flat, dz / flat
-	local reach = math.sqrt((lx * lx + lz * lz) * (c.x * c.x + c.z * c.z)) + 0.01
-	if (lx * c.x + lz * c.z) / reach < 0.55 and far < 9 then
-		local d = math.sqrt(lx * lx + lz * lz) + 0.01
+	local onSide = (c.nx ~= 0 and lx * math.sign(c.nx) > p.half) or (c.nz ~= 0 and lz * math.sign(c.nz) > p.halfZ)
+	if not onSide and far < 9 then
+		-- an oval as long as the platform is, so nobody pushes into the side of a long wall
+		local rx, rz = p.half + 2.2, p.halfZ + 2.2
+		local ox, oz = -lz / rz * rx, lx / rx * rz
+		local d = math.sqrt(ox * ox + oz * oz) + 0.01
 		local way = if lx * c.z - lz * c.x > 0 then 1 else -1
-		wx, wz = -lz / d * way + wx * 0.25, lx / d * way + wz * 0.25
+		wx, wz = ox / d * way + wx * 0.25, oz / d * way + wz * 0.25
 	end
 	local pace = speed
 	if want - e.y > 0.5 then

@@ -239,6 +239,26 @@ local function claimIndex(player: Player, data: any): (boolean, string, Economy.
 	return pay(player, profile, { coins = goal.coins }, `Index:{tier}`)
 end
 
+-- every step of every monster that waits, at once
+local function claimAllIndex(player: Player): (boolean, string, Economy.Reward?)
+	local profile = DataService.get(player) :: Profile
+	local coins = 0
+	for model, kills in profile.index do
+		local monster = Monsters.byName[model]
+		local steps = if monster then Economy.INDEX[monster.tier] else {}
+		local tier = (profile.indexClaimed[model] or 0) + 1
+		while steps[tier] and kills >= steps[tier].kills do
+			coins += steps[tier].coins
+			profile.indexClaimed[model] = tier
+			tier += 1
+		end
+	end
+	if coins == 0 then
+		return false, "NOTHING TO CLAIM"
+	end
+	return pay(player, profile, { coins = coins }, "Index:All")
+end
+
 local function redeemCode(player: Player, data: any): (boolean, string, Economy.Reward?)
 	local profile = DataService.get(player) :: Profile
 	if typeof(data.code) ~= "string" or #data.code > 40 then
@@ -269,6 +289,7 @@ function RewardService.init()
 	HubActions.handle("ClaimPass", claimPass)
 	HubActions.handle("ClaimAllPass", claimAllPass)
 	HubActions.handle("ClaimIndex", claimIndex)
+	HubActions.handle("ClaimAllIndex", claimAllIndex)
 	HubActions.handle("RedeemCode", redeemCode)
 	DataService.onLoaded(RewardService.refresh)
 	MonetizationService.onPass(RewardService.refresh)

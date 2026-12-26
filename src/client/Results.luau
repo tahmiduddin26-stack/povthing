@@ -18,6 +18,7 @@ local State = require(script.Parent.State)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
 local Verdict = require(script.Parent.Verdict)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
@@ -128,9 +129,8 @@ local function stampStar(handle: Timeline.Handle, layer: Frame, slot: Frame, i: 
 end
 
 -- instead of stars after a loss
-local function buildComfort(panel: Frame, data: any)
-	local length = if State.run then State.run.length else 0
-	local close = length > 0 and (data.time or 0) / length > 0.65
+local function buildComfort(panel: Frame)
+	local close = State.run ~= nil and State.run.sector >= Sectors.FIGHTS
 	UI.label({
 		Text = if close then "SO CLOSE!" else "GOOD FIGHT!",
 		TextSize = 54,
@@ -777,7 +777,7 @@ local function open(data: any)
 	})
 	local slots = if win then buildStars(panel) else {}
 	if not win then
-		buildComfort(panel, data)
+		buildComfort(panel)
 	end
 	local timeLabel = stat(panel, 34, "clock", "TIME")
 	local killLabel = stat(panel, 34 + COLUMN / 2 + 8, "flame", "KILLS")

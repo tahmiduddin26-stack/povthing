@@ -402,6 +402,9 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 		origin = origin,
 		spot = place.spot,
 		crew = crew,
+		sector = data.sector,
+		level = level,
+		need = data.need or 0,
 		leave = function()
 			left = true
 		end,
@@ -568,6 +571,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 			run.playerLevel = d.level
 		end
 		run.sector = d.sector
+		run.left, run.need = d.left, d.all
 		if run.boss and d.boss then
 			run.boss.hp = d.boss
 		end
@@ -619,6 +623,9 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	Hurt = function(d)
 		Bus.fire("Hurt", d.amount)
+		if d.guard then -- the horde had its share: nothing hurts for a moment
+			Powerups.guard(d.guard, clock)
+		end
 	end,
 	Surge = function(d, run)
 		if d.phase == "off" then
@@ -645,6 +652,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Gate = function(d, run)
 		run.surge, run.camp = nil, nil
 		run.sector = d.n -- the finished one is full
+		run.left = nil
 		run.gate = { ends = os.clock() + d.seconds, through = false }
 		Pickups.pullAll()
 		Threats.calm()

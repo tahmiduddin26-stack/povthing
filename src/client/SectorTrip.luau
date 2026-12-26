@@ -12,6 +12,8 @@ local Shared = ReplicatedStorage.Shared
 local GameConfig = require(Shared.GameConfig)
 local Models = require(Shared.Models)
 local Rigs = require(Shared.Rigs)
+local Monsters = require(Shared.Monsters)
+local Sectors = require(Shared.Sectors)
 local Shows = require(Shared.Gates)
 local Worlds = require(Shared.Worlds)
 
@@ -28,6 +30,9 @@ export type Plan = {
 	origin: Vector3,
 	spot: Vector3, -- where my hero stands afterwards
 	crew: { Player },
+	sector: number, -- where the ride goes
+	level: Worlds.Level,
+	need: number, -- monsters that wait there
 	leave: () -> (), -- the old arena is out of sight. Must not wait
 	arrive: () -> (), -- the new one comes into sight
 }
@@ -185,6 +190,9 @@ local nextBit = 0
 local frame = 0
 
 local screen: ScreenGui, cover: Frame, hint: TextLabel
+local card: Frame, cardTitle: TextLabel, cardWords: TextLabel, cardBar: UI.Bar
+local pips: { Frame } = {}
+local ridden = 0 -- seconds of the ride so far
 local skipContext: InputContext
 
 local moveParts: { BasePart } = {}
@@ -296,6 +304,38 @@ local function hold(current: Plan)
 	end
 end
 
+-- WHAT COMES NEXT: the sector, what waits there, and how long the ride still takes
+
+local ALL = ENTER + RIDE + LEAVE
+
+local function stepCard(dt: number)
+	ridden += dt
+	local most = if arenaReady or ridden > ENTER + RIDE - WIPE then ALL else ENTER + RIDE - WIPE -- a slow device rides on until the arena stands
+	ridden = math.min(ridden, most)
+	cardBar.set(ridden / ALL)
+	local left = math.max(math.ceil(ALL - ridden), 1)
+	local words = `THERE IN {left}`
+	if cardBar.label.Text ~= words then
+		cardBar.label.Text = words
+	end
+end
+
+local function fillCard(new: Plan)
+	ridden = 0
+	local twist = Sectors.plan(new.level.index, new.level.regulars)[new.sector]
+	cardTitle.Text = `NEXT: SECTOR {new.sector} OF {Sectors.COUNT}`
+	if twist then
+		cardWords.Text = if twist.title ~= "" then `{twist.title}. {new.need} MONSTERS` else `{new.need} MONSTERS TO CLEAR`
+	else
+		cardWords.Text = `THE BOSS: {Monsters.byName[new.level.final].title}`
+	end
+	for i, pip in pips do
+		pip.BackgroundColor3 = if i < new.sector then UI.Colors.Teal elseif i == new.sector then UI.Colors.Yellow else UI.Colors.Line
+	end
+	card.Visible = true
+	stepCard(0)
+end
+
 -- every frame with 0..1 and the seconds since the last one
 local function play(current: Plan, seconds: number, fn: (number, number) -> ())
 	local t = 0
@@ -304,6 +344,7 @@ local function play(current: Plan, seconds: number, fn: (number, number) -> ())
 		t += frame
 		hold(current)
 		fn(clamp(t / seconds), frame)
+		stepCard(frame)
 		stepBits(frame)
 		flush()
 	until t >= seconds
@@ -877,7 +918,7 @@ local function finish()
 	Bus.fire("Trip", false)
 	skipContext.Enabled = false
 	GuiService.TouchControlsEnabled = true
-	screen.Enabled, hint.Visible = false, false
+	screen.Enabled, hint.Visible, card.Visible = false, false, false
 	table.clear(heroes)
 	table.clear(bits)
 	table.clear(moveParts)
@@ -952,6 +993,7 @@ function SectorTrip.begin(new: Plan)
 	arenaReady, hurry, canSkip, landed = false, false, false, false
 	screen.Enabled = true
 	wipe(0)
+	fillCard(new)
 	skipContext.Enabled = true
 	GuiService.TouchControlsEnabled = false
 	task.delay(SKIP_AFTER, function()
@@ -1003,6 +1045,9 @@ local function watchTest()
 			origin = origin,
 			spot = origin + Vector3.new(0, 3.5, 26),
 			crew = {},
+			sector = 2 + world % 4,
+			level = Worlds.level(math.min(world, Worlds.COUNT)),
+			need = 150,
 			leave = SectorTrip.ready,
 			arrive = function() end,
 		})
@@ -1042,6 +1087,49 @@ function SectorTrip.init()
 		Visible = false,
 		ZIndex = 5,
 		Parent = screen,
+	})
+	card = UI.new("Frame", {
+		Name = "Next",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 64),
+		Size = UDim2.fromOffset(560, 150),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 5,
+		Parent = screen,
+	})
+	cardTitle = UI.label({ TextSize = 46, Role = "title", Stroke = 5, Size = UDim2.new(1, 0, 0, 50), ZIndex = 5, Parent = card })
+	cardWords = UI.label({
+		TextSize = 26,
+		Role = "title",
+		Stroke = 4,
+		Color = UI.Colors.Yellow,
+		Position = UDim2.fromOffset(0, 52),
+		Size = UDim2.new(1, 0, 0, 30),
+		ZIndex = 5,
+		Parent = card,
+	})
+	for i = 1, Sectors.COUNT do
+		local pip = UI.new("Frame", {
+			Position = UDim2.new(0.5, (i - 1 - Sectors.COUNT / 2) * 44 + 2, 0, 90),
+			Size = UDim2.fromOffset(40, 12),
+			BorderSizePixel = 0,
+			ZIndex = 5,
+			Parent = card,
+		})
+		UI.new("UICorner", { CornerRadius = UDim.new(0, 6), Parent = pip })
+		UI.new("UIStroke", { Color = UI.Colors.Line, Thickness = 3, Parent = pip })
+		pips[i] = pip
+	end
+	cardBar = UI.bar({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 114),
+		Size = UDim2.fromOffset(300, 30),
+		Color = UI.Colors.Teal,
+		TextSize = 22,
+		Value = 0,
+		ZIndex = 5,
+		Parent = card,
 	})
 	skipContext = UI.new("InputContext", { Name = "SectorTrip", Priority = 3500, Sink = true, Enabled = false })
 	local action = UI.new("InputAction", { Name = "Skip", Type = Enum.InputActionType.Bool, Parent = skipContext })

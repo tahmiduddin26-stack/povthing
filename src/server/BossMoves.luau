@@ -48,7 +48,7 @@ local function circle(self: any, e: Enemy, x: number, z: number, radius: number,
 		if now < begins + tell then
 			return false
 		end
-		self:blast(x, z, radius, 5, damage)
+		self:blast(x, z, radius, 5, damage, nil, true)
 		self.host.send("Boom", { x = x, z = z, radius = radius, kind = e.kind })
 		return true
 	end)
@@ -68,7 +68,7 @@ local function ring(self: any, e: Enemy, x: number, z: number, begins: number)
 				local d = math.sqrt((t.x - x) ^ 2 + (t.z - z) ^ 2)
 				if t.alive and not hit[t] and t.y < W.Height and math.abs(d - r) < W.Width / 2 + 0.6 then
 					hit[t] = true
-					self.host.hurt(t, e.damage * W.Damage)
+					self.host.hurt(t, e.damage * W.Damage, true)
 				end
 			end
 		end
@@ -139,7 +139,7 @@ function MOVES.smash(self, e, t, _)
 	self.host.send("Circle", { x = x, z = z, radius = 15, time = 1.1 })
 	kit.windup(self, e, 1.1, function()
 		self.host.smash(x, z, 15)
-		self:blast(x, z, 15, 40, e.damage * 0.8)
+		self:blast(x, z, 15, 40, e.damage * 0.8, nil, true)
 		self.host.send("Boom", { x = x, z = z, radius = 15, kind = e.kind })
 	end)
 end
@@ -149,7 +149,7 @@ function MOVES.wave(self, e, _, phase)
 	local x, z = e.x, e.z
 	self.host.send("Circle", { x = x, z = z, radius = e.radius + 3, time = W.Tell })
 	kit.windup(self, e, W.Tell, function()
-		self:blast(x, z, e.radius + 3, 5, e.damage)
+		self:blast(x, z, e.radius + 3, 5, e.damage, nil, true)
 		self.host.send("Boom", { x = x, z = z, radius = e.radius + 3, kind = e.kind })
 		for i = 1, W.Count[phase] do
 			ring(self, e, x, z, self.host.clock + (i - 1) * W.Gap)
@@ -184,7 +184,7 @@ function MOVES.beam(self, e, t, phase)
 				local along, off = ox * dx + oz * dz, math.abs(ox * dz - oz * dx)
 				if other.alive and not hit[other] and other.y < B.Height and along > 0 and along < B.Range and off < B.Width / 2 + 0.6 then
 					hit[other] = true
-					self.host.hurt(other, e.damage * B.Damage)
+					self.host.hurt(other, e.damage * B.Damage, true)
 				end
 			end
 		end
@@ -219,7 +219,7 @@ local function jump(self: any, e: Enemy, t: Target, left: number)
 			return false
 		end
 		e.y, e.state = 0, STATE.Walk
-		self:blast(toX, toZ, L.Radius, 5, e.damage)
+		self:blast(toX, toZ, L.Radius, 5, e.damage, nil, true)
 		self.host.send("Boom", { x = toX, z = toZ, radius = L.Radius, kind = e.kind })
 		ring(self, e, toX, toZ, self.host.clock)
 		if left > 1 and t.alive then

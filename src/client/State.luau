@@ -11,7 +11,9 @@ export type Skill = { title: string, left: number, total: number } -- the word o
 export type Run = {
 	level: any, -- Worlds.Level
 	time: number, -- seconds played
-	length: number, -- seconds until the final monster
+	length: number, -- seconds of the plan
+	left: number?, -- monsters still to clear in this sector, out of `need`
+	need: number?,
 	lead: number, -- seconds of training that came first, they do not count
 	school: string?, -- "first" or "again" while the training is on (client/Coach leads through it)
 	kills: number,
@@ -27,7 +29,7 @@ export type Run = {
 	dash: number, -- 0..1, 1 = ready
 	airborne: boolean, -- high enough that the smart button says SLAM
 	surge: string?, -- "warning", "on" or nil
-	surgeEnds: number, -- os.clock() when the warning or the surge ends
+	surgeEnds: number, -- os.clock() when the warning ends
 	sector: number, -- 1 to 5, see shared/Sectors
 	gate: { ends: number, through: boolean, pressed: boolean? }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
 	boss: Boss?,

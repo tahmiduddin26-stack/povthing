@@ -22,6 +22,7 @@ export type Layout = {
 	anchors: { Anchor },
 	landmark: Landmark?,
 	scenery: { Scenery },
+	perches: { Platform }, -- tops of walls and of the centrepiece: monsters pile up against them too
 	props: { Prop },
 	half: number,
 	play: number, -- half a width that can be walked on
@@ -59,6 +60,51 @@ local function scatterProps(rng: Random, half: number): { Prop }
 	return props
 end
 
+local PERCH_LOW = 4 -- studs: lower than this a monster reaches you from the floor
+
+-- Everything high a player can stand on that is no platform. Their ids go on after the platforms.
+function Arena.perches(platforms: { Platform }, features: { Feature }, scenery: { Scenery }): { Platform }
+	local list: { Platform } = {}
+	local function add(x: number, z: number, half: number, halfZ: number, top: number, bottom: number)
+		if top < PERCH_LOW then
+			return
+		end
+		for _, p in platforms do
+			-- a platform lies on it or hangs over its middle
+			if p.travel == 0 and p.top > top - 1 and math.abs(x - p.x) < p.half and math.abs(z - p.z) < p.halfZ then
+				return
+			end
+		end
+		table.insert(list, {
+			id = #platforms + #list + 1,
+			kind = "Perch",
+			x = x,
+			z = z,
+			top = top,
+			half = half,
+			halfZ = halfZ,
+			hold = 0,
+			travel = 0,
+			alongX = false,
+			phase = 0,
+			angle = 0,
+			bottom = bottom,
+		})
+	end
+	for _, b in scenery do
+		add(b.x, b.z, b.half, b.halfZ, b.top, b.bottom)
+	end
+	for _, f in features do
+		if f.kind == "Wall" then
+			local dx, dz = math.abs(f.b.X - f.a.X) / 2, math.abs(f.b.Z - f.a.Z) / 2
+			if math.min(dx, dz) < 0.5 then -- the few that stand askew are left to the leaping packs
+				add((f.a.X + f.b.X) / 2, (f.a.Z + f.b.Z) / 2, math.max(dx, 1), math.max(dz, 1), f.a.Y + f.height, f.a.Y)
+			end
+		end
+	end
+	return list
+end
+
 local DAY = 25 -- a night planet (31 to 50) has the shape of the planet this many places before it
 
 local function recipeOf(planet: number): Recipes.Recipe
@@ -88,6 +134,7 @@ function Arena.make(seed: number, planet: number?, area: number?): Layout
 		anchors = Anchors.place(seed, builder.platforms, builder.features, builder.scenery, half - EDGE),
 		landmark = if mark and piece then { model = `Landmark{recipe.id}`, x = mark.x, z = mark.z, turn = mark.turn } else nil,
 		scenery = builder.scenery,
+		perches = Arena.perches(builder.platforms, builder.features, builder.scenery),
 		props = scatterProps(rng, half),
 		half = half,
 		play = half - EDGE,

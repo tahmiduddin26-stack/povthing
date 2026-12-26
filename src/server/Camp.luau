@@ -8,6 +8,8 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 export type Spot = {
 	x: number,
 	z: number,
+	y: number,
+	calm: number, -- seconds at the same height
 	time: number, -- seconds on this spot
 	heat: number, -- 0..1
 	told: number, -- the heat its player knows about
@@ -29,14 +31,22 @@ function Camp.heat(self: Camp, t: Target): number
 	return if spot then spot.heat else 0
 end
 
--- tell(target, heat) when it changed enough to matter
-function Camp.step(self: Camp, targets: { Target }, dt: number, tell: (Target, number) -> ())
+-- tell(target, heat) when it changed enough to matter. carried(target) = how far the platform under it went: riding along is staying too
+function Camp.step(self: Camp, targets: { Target }, dt: number, tell: (Target, number) -> (), carried: (Target) -> (number, number))
 	self.hottest = 0
 	for _, t in targets do
 		local spot = self.spots[t]
 		if not spot then
-			spot = { x = t.x, z = t.z, time = 0, heat = 0, told = 0, pounceAt = 0 }
+			spot = { x = t.x, z = t.z, y = t.y, calm = 0, time = 0, heat = 0, told = 0, pounceAt = 0 }
 			self.spots[t] = spot
+		end
+		local dx, dz = carried(t)
+		spot.x += dx
+		spot.z += dz
+		if math.abs(t.y - spot.y) < 0.5 then
+			spot.calm += dt
+		else
+			spot.y, spot.calm = t.y, 0
 		end
 		if not t.alive then
 			spot.time = 0
@@ -56,6 +66,12 @@ function Camp.step(self: Camp, targets: { Target }, dt: number, tell: (Target, n
 			tell(t, rounded)
 		end
 	end
+end
+
+-- stands on something, it does not fly or fall
+function Camp.stands(self: Camp, t: Target): boolean
+	local spot = self.spots[t]
+	return spot ~= nil and spot.calm > 0.3
 end
 
 -- how many monsters leap at this target right now

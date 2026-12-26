@@ -170,9 +170,9 @@ local function buildPips()
 end
 
 local function stepPips(run: State.Run)
-	local long = run.length / Sectors.FIGHTS
+	local cleared = if run.left and run.need then 1 - run.left / run.need else 0
 	for i, pip in pips do
-		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp((run.time - run.lead - (i - 1) * long) / long, 0, 1)
+		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp(cleared, 0, 1)
 		share = math.floor(share * PIP) / PIP -- only when a pixel changes
 		if pip.fill.Size.X.Scale ~= share then
 			pip.fill.Size = UDim2.fromScale(share, 1)
@@ -181,8 +181,8 @@ local function stepPips(run: State.Run)
 	end
 end
 
-local function countdown(seconds: number): string
-	return if seconds > 0 then UI.time(seconds) else "FINAL FIGHT!"
+local function leftText(left: number): string
+	return if left > 0 then `{UI.number(left)} LEFT` else "CLEAR!"
 end
 local SURGE_WARNING = -1000
 local TEAM_WAIT = -2000
@@ -194,13 +194,13 @@ local function gateText(key: number): string
 end
 
 local function surgeText(key: number): string
-	return if key == SURGE_WARNING then "GET UP HIGH!" else `STAY UP! {key}`
+	return if key == SURGE_WARNING then "GET UP HIGH!" else "CLEAR THEM ALL!"
 end
 
 local function stepTimer(run: State.Run)
 	stepPips(run)
 	local boss = run.boss
-	timer.Visible = boss == nil and not run.school -- no hurry while learning
+	timer.Visible = boss == nil and not run.school and (run.left ~= nil or run.gate ~= nil)
 	bossBar.frame.Visible = boss ~= nil
 	pipRow.Visible = boss == nil and not run.school
 	sectorLabel.Visible = pipRow.Visible
@@ -218,15 +218,14 @@ local function stepTimer(run: State.Run)
 		end
 	else
 		shownBoss = nil
-		write(timerLabel, math.max(math.ceil(run.length + run.lead - run.time), 0), countdown)
+		write(timerLabel, run.left or 0, leftText)
 	end
 	local on, gate = run.surge ~= nil, run.gate
 	surge.Visible = on or gate ~= nil and not hush
 	if gate then
 		write(surgeLabel, if gate.through then TEAM_WAIT else math.max(math.ceil(gate.ends - os.clock()), 0), gateText)
 	elseif on then
-		local left = math.max(math.ceil(run.surgeEnds - os.clock()), 0)
-		write(surgeLabel, if run.surge == "warning" then SURGE_WARNING else left, surgeText)
+		write(surgeLabel, if run.surge == "warning" then SURGE_WARNING else 0, surgeText)
 	end
 end
 
@@ -1410,6 +1409,9 @@ local function listen()
 	Bus.on("Hit", onHit)
 	Bus.on("Hurt", function()
 		hurt = 0.75
+	end)
+	Bus.on("Guard", function(on) -- the horde cannot hurt us for a moment
+		hpBar.color(if on then C.Teal else C.Pink)
 	end)
 	Bus.on("ComboMilestone", showCheer)
 	Bus.on("SurgeWarning", function()

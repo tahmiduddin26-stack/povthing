@@ -1,5 +1,5 @@
 --!strict
--- A planet is played in 5 sectors. 1 to 4 share the time until the final monster, 5 is the final monster itself.
+-- A planet is played in 5 sectors. 1 to 4 each have so many monsters to clear, 5 is the final monster itself.
 -- Sector 1 is the plain start. 2 to 4 each have a twist, and every planet has its own three. The surge is the end of a sector.
 -- RunService plays them, the HUD shows them.
 
@@ -29,6 +29,10 @@ Sectors.FIGHTS = 4 -- the ones before the final monster
 Sectors.Focus = 0.7 -- part of the groups that follow the twist
 Sectors.RingSize = 16
 Sectors.RingRadius = 46
+Sectors.Quota = 0.5 -- monsters to clear: this part of all that would come in the planned time
+Sectors.SurgeLeft = 0.4 -- the surge begins when this part of them is left
+Sectors.Stragglers = 3 -- so few may be out of reach at the end,
+Sectors.Patience = 14 -- they give up after so many seconds without a kill
 Sectors.Coins = 6 -- for everybody, at the end of each
 Sectors.Heal = 0.15 -- of the full health
 Sectors.SurgeShare = 0.32 -- a surge never fills more of a sector than this
