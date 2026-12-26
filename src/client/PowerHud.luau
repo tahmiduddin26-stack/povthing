@@ -35,7 +35,7 @@ type Chip = { kind: string, frame: Frame, bar: UI.Bar, place: number }
 local CHIP = Vector2.new(88, 34)
 local CHIP_ICON = 44 -- the pictures have empty edges
 local CHIP_STEP = 94
-local HEALTH_END, TEAM_ROW = 94, 33 -- the same as in client/Hud
+local TEAM_ROW = 33 -- the same as in client/Hud
 local chips: { Chip } = {}
 
 local function buildChips()
@@ -72,10 +72,10 @@ local function stepChips(clock: number)
 			end
 		end
 		if effect then
-			local place = n * 1000 + rows * 10000 + math.round(left) -- moves only when something around it changed
+			local place = n * 1000 + rows * 10000 + Hud.teamTop() * 100000 + math.round(left) -- moves only when something around it changed
 			if chip.place ~= place then
 				chip.place = place
-				chip.frame.Position = UDim2.fromOffset(14 + left + n * CHIP_STEP, HEALTH_END + rows * TEAM_ROW)
+				chip.frame.Position = UDim2.fromOffset(14 + left + n * CHIP_STEP, Hud.teamTop() + rows * TEAM_ROW)
 			end
 			chip.bar.set((effect.ends - clock) / effect.seconds)
 			n += 1
@@ -89,6 +89,7 @@ end
 
 type Pointer = { frame: Frame, tip: Frame, icon: ImageLabel, rim: UIStroke, kind: string, x: number, y: number }
 local SIDE, TOP, LOW = 40, 156, 104 -- from the edges: under the timer and the boss, over the toasts
+local top = TOP -- upright the HUD reaches further down
 local HALF = 28 -- half of a pointer with its tip
 local BUTTONS = Vector2.new(370, 290) -- the corner of the round buttons
 local BUTTONS_TOUCH = Vector2.new(460, 330)
@@ -137,7 +138,7 @@ end
 local function edgeSpot(dx: number, dy: number): (number, number)
 	local midX, midY = size.X / 2, size.Y / 2
 	local touch = Input.mode() == "Touch"
-	local down = if dy < 0 then midY - TOP else midY - LOW
+	local down = if dy < 0 then midY - top else midY - LOW
 	local k = math.min((midX - SIDE) / math.max(math.abs(dx), 0.001), down / math.max(math.abs(dy), 0.001))
 	local x, y = midX + dx * k, midY + dy * k
 	local corner = if touch then BUTTONS_TOUCH else BUTTONS
@@ -147,8 +148,8 @@ local function edgeSpot(dx: number, dy: number): (number, number)
 		y = math.min(y, size.Y - THUMB.Y)
 	end
 	if x < left + COLUMN + HALF then
-		y = math.max(y, HEALTH_END + rows * TEAM_ROW + CHIP.Y + HALF)
-	elseif x > size.X - COMBO and y > midY - 150 and y < midY + 78 then
+		y = math.max(y, Hud.teamTop() + rows * TEAM_ROW + CHIP.Y + HALF)
+	elseif x > size.X - COMBO and y > midY - 150 - Hud.comboLift() and y < midY + 78 - Hud.comboLift() then
 		x = size.X - COMBO
 	end
 	return x, y
@@ -229,7 +230,9 @@ end
 ---------------------------------------------------------------------------
 
 local function lookAround()
-	left = UI.topRow(root)
+	local high
+	left, high = UI.topRow(root)
+	top = TOP + high * 0.8
 	size = root.AbsoluteSize / UI.scaleOf(root)
 	local id, mates = player:GetAttribute("RunId"), 0
 	for _, other in Players:GetPlayers() do

@@ -2,7 +2,7 @@
 -- The REWARDS page, one page to scroll: the seven days of daily rewards, four in a row and day 7 twice as wide, then the six gifts
 -- for playing today, three in a row. All cards are built alike, nothing lies over anything else: name, picture, coins, state.
 -- A whole card is the button. What it says at the bottom is its state: CLAIM, the time that is left, CLAIMED or how many days to go.
--- A claim pays with a burst and coins that fly into the wallet, day 7 gets the big reveal.
+-- A claim pays with a burst and coins that fly into the wallet, a gun or style gets the big reveal.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -18,12 +18,14 @@ type Card = {
 	size: Vector2,
 	base: string, -- the button's look while it waits
 	art: ViewportFrame,
+	setArt: (string?) -> (),
 	plate: Frame, -- behind the picture, in the colour of the reward
 	color: Color3,
 	tick: Frame,
 	strip: Frame, -- the word at the bottom lies on it
 	word: TextLabel,
 	reward: Frame?,
+	name: TextLabel,
 	prize: Frame?, -- the picture of a trail or kill effect, in place of `art`
 	state: State?,
 }
@@ -155,7 +157,7 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, onCli
 		Parent = holder,
 	})
 	set(look.model)
-	UI.label({
+	local name = UI.label({
 		Text = place.name,
 		TextSize = 30,
 		Role = "title",
@@ -191,6 +193,8 @@ local function buildCard(menu: any, area: Frame, place: Place, look: Look, onCli
 	})
 	card = {
 		button = button,
+		name = name,
+		setArt = set,
 		size = size,
 		base = place.base,
 		art = art,
@@ -286,7 +290,7 @@ function Page.build(menu: any, window: Frame): any
 			menu,
 			area,
 			{
-				name = if last then `DAY {i}: THE BIG ONE!` else `DAY {i}`,
+				name = `DAY {i}`,
 				at = Vector2.new((i - 1) % DAY_COLUMNS * (DAY.X + GAP), HEAD + (i - 1) // DAY_COLUMNS * (HIGH + GAP)),
 				size = size,
 				base = "card",
@@ -305,10 +309,10 @@ function Page.build(menu: any, window: Frame): any
 						name = "ClaimDaily",
 						sound = "Coins",
 						quiet = true,
-						pay = if last then nil else card.art,
+						pay = if last or card.prize then nil else card.art,
 						done = function(_, got)
-							if last and got then
-								Reveal.show({ title = `DAY {i} REWARD!`, color = C.Orange, parts = menu.rewardParts(got) })
+							if got and got.style then
+								Reveal.show({ title = `DAY {profile.daily.streak} REWARD!`, color = C.Orange, parts = menu.rewardParts(got) })
 							end
 						end,
 					})
@@ -347,7 +351,9 @@ function Page.build(menu: any, window: Frame): any
 		streakWords.Text = if now then "DAILY REWARD: READY!" else `DAILY REWARD: {done} OF {#days} DONE`
 		tomorrow.Text = if now then "" else `NEXT REWARD IN {UI.time(left)}`
 		if not now and done == #days then -- a new week begins tomorrow
-			tomorrow.Text = `NEW WEEK IN {UI.time(left)}`
+			local day = profile.daily.streak + 1
+			local prize = Extras.prizes[day]
+			tomorrow.Text = `{if prize then prize.title else `DAY {day}`} IN {UI.time(left)}`
 		end
 		for i, card in days do
 			local away = i - done - (if now then 1 else 0)
@@ -413,11 +419,19 @@ function Page.build(menu: any, window: Frame): any
 				end
 			end
 			local start = weekStart(menu, new)
-			local key = `{start} {new.unlocked} {new.hero}`
+			local _, done = daily(menu, new)
+			local key = `{start} {done} {new.unlocked} {new.hero}`
+			for gun in new.guns do
+				key ..= gun
+			end
 			if shownFor ~= key then
 				shownFor = key
 				for i, card in days do
-					local reward = Economy.scaled(Economy.dailyReward(start + i), new.unlocked)
+					local day = start + i
+					-- a day behind them stays as it was: the gun, not the coins for who has it
+					local reward = Economy.scaled(Economy.dailyReward(day, if i > done then new.guns else nil), new.unlocked)
+					card.name.Text = if i == #days then `DAY {day}: THE BIG ONE!` else `DAY {day}`
+					card.setArt(reward.gun or DAY_LOOKS[i].model)
 					setReward(menu, card, reward)
 					setPrize(card, reward.style, new.hero)
 				end

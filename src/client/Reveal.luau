@@ -410,6 +410,7 @@ end
 
 function Reveal.init()
 	gui = UI.root("Reveal", 60, Enum.ScreenInsets.DeviceSafeInsets)
+	UI.atLeast(gui, 1000)
 	UI.blurWhile("Reveal", function()
 		return tap ~= nil and gui.Enabled
 	end)

@@ -65,7 +65,11 @@ end
 
 -- WALLET, GOAL AND LEVEL --------------------------------------------------------------------------------------------
 
+local walletPill: Frame
 local walletLabel: TextLabel
+local column: Frame -- the menu buttons
+local columnDown = 0
+local boost: Frame
 local walletShown = -1
 local goalButton: TextButton
 local goalBar: UI.Bar
@@ -84,7 +88,7 @@ local function pressGoal()
 end
 
 local function buildWallet()
-	local _, label = UI.pill({
+	local pill, label = UI.pill({
 		Theme = "Coins",
 		Icon = "coin",
 		AnchorPoint = Vector2.new(1, 0),
@@ -96,7 +100,7 @@ local function buildWallet()
 		end,
 		Parent = root,
 	})
-	walletLabel = label
+	walletPill, walletLabel = pill, label
 	local settings = UI.iconButton({
 		Name = "Settings",
 		Theme = "Settings",
@@ -152,10 +156,23 @@ local function buildLevel()
 end
 
 local function placeTop()
-	local by = UI.topRow(root)
-	levelPill.Position = UDim2.fromOffset(12 + by, 8)
-	levelBar.frame.Position = UDim2.fromOffset(94 + by, 15)
-	rankLabel.Position = UDim2.fromOffset(16 + by, 54)
+	local by, high, from = UI.topRow(root)
+	local down = math.max(high - 8, 0) -- upright the level goes below Roblox's buttons, the wallet and the goal beside them
+	levelPill.Position = UDim2.fromOffset(12 + by, 8 + down)
+	levelBar.frame.Position = UDim2.fromOffset(94 + by, 15 + down)
+	rankLabel.Position = UDim2.fromOffset(16 + by, 54 + down)
+	columnDown = down
+	boost.Position = UDim2.new(0.5, 0, 0, if UI.isUpright() then 50 + down else 8)
+	if UI.isUpright() then
+		local room = root.AbsoluteSize.X / UI.scaleOf(root) - from - 12 - 10
+		walletPill.Size = UDim2.fromOffset(math.clamp(room - 60, 150, 220), 42)
+		goalButton.Size = UDim2.fromOffset(math.clamp(room, 200, 340), 34)
+	else
+		walletPill.Size, goalButton.Size = UDim2.fromOffset(220, 42), UDim2.fromOffset(340, 34)
+	end
+	if column.AnchorPoint.Y == 0 then
+		column.Position = UDim2.fromOffset(14, 122 + down)
+	end
 end
 
 local function showWallet(profile: any)
@@ -234,7 +251,7 @@ end
 local badges: { [string]: (string?) -> () } = {}
 
 local function buildColumn()
-	local column = UI.new("Frame", {
+	column = UI.new("Frame", {
 		Name = "Column",
 		Visible = SHOW_COLUMN,
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -269,7 +286,7 @@ local function buildColumn()
 		local across = if touch then 4 else 2
 		local down = math.ceil(#COLUMN / across)
 		column.AnchorPoint = Vector2.new(0, if touch then 0 else 0.5)
-		column.Position = if touch then UDim2.fromOffset(14, 122) else UDim2.new(0, 14, 0.5, 38)
+		column.Position = if touch then UDim2.fromOffset(14, 122 + columnDown) else UDim2.new(0, 14, 0.5, 38)
 		column.Size = UDim2.fromOffset(62 + COLUMN_STEP.X * (across - 1), 62 + COLUMN_STEP.Y * (down - 1))
 		for i, button in cells do
 			button.Position = UDim2.fromOffset((i - 1) % across * COLUMN_STEP.X, (i - 1) // across * COLUMN_STEP.Y)
@@ -292,6 +309,9 @@ type Friends = { panel: Frame, invite: TextButton, ok: TextButton }
 
 local GUIDE_RANGE = 24 -- walk this far from every pad and the card is gone
 local BOTTOM = UDim2.new(0.5, 0, 1, -18)
+local BOTTOM_UPRIGHT = UDim2.new(0.5, 0, 1, -196) -- over the thumbs: the screen is too narrow to fit between them
+local BOTTOM_TABLET = UDim2.new(0.5, 0, 1, -262) -- its jump button is bigger
+local AT_BOTTOM = { "PlayButtons", "Friends", "Flight", "PadBar" }
 local buttons: Frame
 local play: TextButton
 local playLabel: TextLabel
@@ -598,7 +618,6 @@ end
 
 -- SERVER BOOST ------------------------------------------------------------------------------------------------------
 
-local boost: Frame
 local boostLabel: TextLabel
 
 local function buildBoost()
@@ -1188,8 +1207,19 @@ local function onProfile(profile: any)
 	showPad()
 end
 
+local function placeBottom()
+	local at = if not UI.isUpright() then BOTTOM elseif root.AbsoluteSize.X > 500 then BOTTOM_TABLET else BOTTOM_UPRIGHT
+	for _, name in AT_BOTTOM do
+		local thing = root:FindFirstChild(name) :: GuiObject?
+		if thing and thing.Position ~= at then
+			thing.Position = at
+		end
+	end
+end
+
 local function tick()
 	placeTop()
+	placeBottom()
 	show()
 	local reading = Menus.isOpen()
 	if reading then

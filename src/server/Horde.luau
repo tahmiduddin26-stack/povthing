@@ -24,6 +24,7 @@ local STEER = 8
 local GRIP = GameConfig.Climb.Grip
 local CAMP = GameConfig.Camp
 local CROWD = GameConfig.Crowd
+local PLAYER = GameConfig.Player
 
 local Horde = {}
 Horde.__index = Horde
@@ -738,6 +739,49 @@ local function stepHoles(self: Horde, dt: number)
 	end
 end
 
+-- nobody gets near a hero who is down: a bubble grows round them and takes everybody along who stands in its way
+local function shelter(self: Horde, dt: number)
+	local limit = self.host.layout.play + 4
+	for _, t in self.host.targets do
+		local room = t.shelter
+		if not room then
+			continue
+		end
+		room = math.min(room + PLAYER.ShelterSpeed * dt, PLAYER.ReviveRange)
+		t.shelter = room
+		for _, e in self.list do
+			local dx, dz = e.x - t.x, e.z - t.z
+			local want = room + e.radius
+			local d = math.sqrt(dx * dx + dz * dz)
+			if d < want and e.y < t.y + 9 and e.y + e.height > t.y - 1 then
+				if d < 0.1 then -- right on top: any way out will do
+					dx, dz, d = math.cos(e.id), math.sin(e.id), 1
+				end
+				dx, dz = dx / d, dz / d
+				if e.siege then
+					self.climb:tumble(e, dx * 2, dz * 2, 0)
+				end
+				local x, z = t.x + dx * want, t.z + dz * want
+				-- at the fence it goes along it
+				if math.abs(x) > limit then
+					x = math.sign(x) * limit
+					local along = math.sqrt(math.max(want * want - (x - t.x) ^ 2, 0))
+					z = t.z + (if dz < 0 then -along else along)
+				end
+				if math.abs(z) > limit then
+					z = math.sign(z) * limit
+					local along = math.sqrt(math.max(want * want - (z - t.z) ^ 2, 0))
+					x = t.x + (if dx < 0 then -along else along)
+					if math.abs(x) > limit then
+						x = t.x + (if dx < 0 then along else -along)
+					end
+				end
+				e.x, e.z = x, z
+			end
+		end
+	end
+end
+
 function Horde.step(self: Horde, dt: number)
 	fillGrid(self.list)
 	countChasers(self)
@@ -756,6 +800,7 @@ function Horde.step(self: Horde, dt: number)
 		moveEnemy(self, e, dt)
 		touch(self, e)
 	end
+	shelter(self, dt)
 	stepBolts(self, dt)
 end
 

@@ -29,6 +29,8 @@ local meter: Frame
 local meterName: TextLabel
 local meterBar: UI.Bar
 local shownPower = -1
+local meterY = 4
+local METER_Y_UPRIGHT = -231 -- under the combo: the line above it belongs to the sector
 
 local function buildMeter()
 	meter = UI.new("Frame", {
@@ -43,7 +45,8 @@ local function buildMeter()
 	meterName = UI.label({ TextSize = 26, Role = "title", Stroke = 4, Fit = false, Align = "Right", Size = UDim2.new(1, -2, 0, 26), Parent = meter })
 	Input.onMode(function(mode) -- on phones the buttons are down there, so it gets the line above the combo, its name on the left
 		local touch = mode == "Touch"
-		meter.Position = UDim2.new(1, -22, 0.5, if touch then -285 else 4)
+		meterY = if touch then -285 else 4
+		meter.Position = UDim2.new(1, -22, 0.5, meterY)
 		meterName.Position = if touch then UDim2.fromOffset(-206, 22) else UDim2.new()
 	end)
 	meterBar = UI.bar({ Position = UDim2.fromOffset(0, 28), Size = UDim2.new(1, 0, 0, 15), Value = 0, Parent = meter })
@@ -54,6 +57,7 @@ local function stepMeter()
 	local paused = State.run == nil or State.run.paused -- level up cards and films have the screen to themselves
 	local on = not paused and (power > 0 or Heat.fill > 0.12)
 	if meter.Visible ~= on then
+		meter.Position = UDim2.new(1, -22, 0.5, if UI.isUpright() then METER_Y_UPRIGHT else meterY)
 		meter.Visible = on
 	end
 	if not on then
@@ -141,7 +145,7 @@ end
 -- rank: a smaller one never covers a bigger one. wait: it comes later instead of not at all
 type Stamp = { text: string, sub: string?, color: Color3, deep: Color3, size: number, time: number, rank: number, wait: boolean? }
 -- at the left, under the health: the middle of the screen belongs to the fight
-local STAMP_AT = Vector2.new(200, 252)
+local STAMP_AT, STAMP_Y_UPRIGHT = Vector2.new(200, 252), 290
 local STAMP_SHARE = 0.6 -- of the asked size
 local STAMP_SUB = 22
 local LAND = 0.09
@@ -214,7 +218,7 @@ function playStamp(s: Stamp)
 	local wide, high = UI.textWidth(s.text, size, "title") + 44, math.round(size * 1.02) + 8
 	local layer: Frame
 	stamp.Size = UDim2.fromOffset(wide, high)
-	stamp.Position = UDim2.fromOffset(math.max(STAMP_AT.X, wide / 2 + 24), STAMP_AT.Y)
+	stamp.Position = UDim2.fromOffset(math.max(STAMP_AT.X, wide / 2 + 24), if UI.isUpright() then STAMP_Y_UPRIGHT else STAMP_AT.Y)
 	stampFace.BackgroundColor3, stampUnder.BackgroundColor3 = s.color, s.deep
 	stampTitle.Text, stampTitle.TextSize = s.text, size
 	stampRays.Visible, stampRays.ImageColor3 = false, s.color

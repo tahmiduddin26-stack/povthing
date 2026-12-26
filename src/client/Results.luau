@@ -15,11 +15,13 @@ local Input = require(script.Parent.Input)
 local Menus = require(script.Parent.Menus)
 local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
+local StylePicture = require(script.Parent.StylePicture)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
 local Verdict = require(script.Parent.Verdict)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Economy = require(ReplicatedStorage.Shared.Economy)
+local Extras = require(ReplicatedStorage.Shared.Extras)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
@@ -30,11 +32,17 @@ local Worlds = require(ReplicatedStorage.Shared.Worlds)
 local Results = {}
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
+-- The places below are those of the wide window. layOut() changes them for a phone held upright: one tall window with the rewards
+-- under the stats and the buttons under each other
+local upright = false
 local WIDTH, HEIGHT = 940, 500
 local COLUMN = 420
 local HOME = UDim2.new(0.5, 0, 0.5, 4)
 local AWAY = UDim2.fromOffset(0, 4000)
 local RIGHT = WIDTH - COLUMN - 34 -- where the rewards start
+local COINS_Y, ACCOUNT_Y, MONSTERS_Y, TOMORROW_Y, VERDICT_Y = 56, 164, 214, 352, 404
+local RIBBON = 52 -- how far it sticks out over the window
+local FOOT_Y = 0 -- upright: the planet's name and the countdown, with the buttons after them
 local HOME_AFTER = 1.2 -- seconds: the picture between the planet and the hub
 local DEAF = 0.4 -- seconds without an answer to a tap: buttons are still being mashed from the fight
 
@@ -222,7 +230,7 @@ local COIN_AT = -66 -- the coin's middle, from the middle of its tile: coin and 
 
 local function rewardTile(panel: Frame): (Frame, TextLabel)
 	local tile = UI.panel({
-		Position = UDim2.fromOffset(RIGHT, 56),
+		Position = UDim2.fromOffset(RIGHT, COINS_Y),
 		Size = UDim2.fromOffset(COLUMN, 84),
 		Color = C.Raised,
 		Cut = 16,
@@ -258,13 +266,13 @@ local function showAccount(panel: Frame, x: number, rewards: any)
 	local account = State.profile and State.profile.account
 	local levelUps = rewards.levelUps or 0
 	local up = type(levelUps) == "number" and levelUps > 0
-	local bar = UI.bar({ Position = UDim2.fromOffset(x, 164), Size = UDim2.fromOffset(COLUMN, 38), Value = 0, TextSize = 26, Parent = panel })
+	local bar = UI.bar({ Position = UDim2.fromOffset(x, ACCOUNT_Y), Size = UDim2.fromOffset(COLUMN, 38), Value = 0, TextSize = 26, Parent = panel })
 	bar.label.Text = `+{UI.number(rewards.accountXp or 0)} XP`
 	bar.set(accountShare(), if hurry then 0 else 0.35)
 	local level = UI.pill({
 		Text = `LV {if account then account.level else 1}`,
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(x + 34, 183),
+		Position = UDim2.fromOffset(x + 34, ACCOUNT_Y + 19),
 		Size = UDim2.fromOffset(88, 44),
 		Color = C.Line,
 		ZIndex = 4,
@@ -277,7 +285,7 @@ local function showAccount(panel: Frame, x: number, rewards: any)
 		end
 		local tag = UI.panel({
 			AnchorPoint = CENTER,
-			Position = UDim2.fromOffset(x + COLUMN - 62, 166),
+			Position = UDim2.fromOffset(x + COLUMN - 62, ACCOUNT_Y + 2),
 			Size = UDim2.fromOffset(130, 34),
 			Color = C.Orange,
 			Cut = 10,
@@ -293,20 +301,21 @@ end
 
 local function showNewMonsters(panel: Frame, x: number, models: { string })
 	local shown = math.min(#models, 4)
+	local step = (COLUMN + 9) // 4
 	UI.label({
 		Text = if #models == 1 then "NEW MONSTER FOUND!" else `{#models} NEW MONSTERS FOUND!`,
 		TextSize = 26,
 		Role = "title",
 		Color = C.Teal,
 		Align = "Left",
-		Position = UDim2.fromOffset(x, 214),
+		Position = UDim2.fromOffset(x, MONSTERS_Y),
 		Size = UDim2.fromOffset(COLUMN, 30),
 		Parent = panel,
 	})
 	for i = 1, shown do
 		local tile = UI.panel({
-			Position = UDim2.fromOffset(x + (i - 1) * 107, 248),
-			Size = UDim2.fromOffset(98, 98),
+			Position = UDim2.fromOffset(x + (i - 1) * step, MONSTERS_Y + 34),
+			Size = UDim2.fromOffset(step - 9, 98),
 			Color = C.Raised,
 			Cut = 14,
 			Shadow = 5,
@@ -334,6 +343,53 @@ local function showNewMonsters(panel: Frame, x: number, models: { string })
 	end
 end
 
+-- TOMORROW ----------------------------------------------------------------------------------------------------------
+
+-- what waits tomorrow when it is something to keep, for who leaves before the DAILY page of the hub comes up
+type Prize = { reward: any, style: any, title: string }
+
+local function tomorrowPrize(): Prize?
+	local profile = State.profile
+	local today = Menus.today()
+	if not profile or profile.tomorrow >= today then
+		return nil
+	end
+	local reward = Economy.dailyReward(Economy.tomorrow(profile.daily.streak, profile.daily.last, today), profile.guns)
+	local style = if reward.style then Extras.styleById[reward.style] else nil
+	local title = if style then style.title elseif reward.gun then Weapons.gunById[reward.gun].title else nil
+	return if title then { reward = reward, style = style, title = title } else nil
+end
+
+local function buildTomorrow(panel: Frame, prize: Prize): Frame
+	local reward, style, title = prize.reward, prize.style, prize.title
+	local strip = UI.panel({
+		Name = "Tomorrow",
+		Position = UDim2.fromOffset(RIGHT, TOMORROW_Y),
+		Size = UDim2.fromOffset(COLUMN, 44),
+		Color = C.Orange,
+		Cut = 12,
+		Shadow = 4,
+		Outline = 3,
+		Visible = false,
+		ZIndex = 5,
+		Parent = panel,
+	})
+	if reward.gun then
+		UI.viewport({ Model = reward.gun, Spin = false, Position = UDim2.fromOffset(8, -21), Size = UDim2.fromOffset(84, 84), Parent = strip })
+	elseif style then
+		StylePicture.new(style, (State.profile :: any).hero, Vector2.new(84, 40), { Position = UDim2.fromOffset(8, 2), ZIndex = 3, Parent = strip })
+	end
+	UI.label({
+		Text = `TOMORROW: {title}!`,
+		TextSize = 28,
+		Role = "title",
+		Position = UDim2.fromOffset(98, 0),
+		Size = UDim2.fromOffset(COLUMN - 110, 44),
+		Parent = strip,
+	})
+	return strip
+end
+
 -- WALLET ------------------------------------------------------------------------------------------------------------
 
 type Purse = { pill: Frame, label: TextLabel, gain: number, tile: Frame, tileLabel: TextLabel }
@@ -342,7 +398,7 @@ type Purse = { pill: Frame, label: TextLabel, gain: number, tile: Frame, tileLab
 local function buildPurse(panel: Frame, rewards: any): Purse
 	local pill, label = UI.pill({
 		Icon = "coin",
-		Position = UDim2.new(1, -184, 0, -46),
+		Position = UDim2.new(1, -184, 0, if upright then -94 else -46), -- upright the ribbon reaches too far for the corner
 		Size = UDim2.fromOffset(180, 36),
 		TextSize = 26,
 		Color = C.Raised,
@@ -652,7 +708,7 @@ local function buildVerdict(panel: Frame, data: any)
 	elseif data.power < math.huge then -- TEST POWER has no number
 		words ..= `  -  POWER {UI.number(data.power)} OF {UI.number(need)}`
 	end
-	local chip = Verdict.chip({ Position = UDim2.fromOffset(RIGHT, 404), Size = UDim2.fromOffset(COLUMN, 36), ZIndex = 7, Parent = panel }, 26)
+	local chip = Verdict.chip({ Position = UDim2.fromOffset(RIGHT, VERDICT_Y), Size = UDim2.fromOffset(COLUMN, 36), ZIndex = 7, Parent = panel }, 26)
 	chip.set(band, words)
 end
 
@@ -687,6 +743,9 @@ local function buildButtons(panel: Frame, data: any)
 		Parent = panel,
 	})
 	mainButton = main
+	if upright then
+		main.Position, main.Size = UDim2.new(0.5, 0, 0, FOOT_Y + 90), UDim2.fromOffset(COLUMN, 88)
+	end
 	Input.chip(main, "Continue", { Position = UDim2.new(1, -4, 0, 4) })
 	if alone then
 		return
@@ -705,6 +764,9 @@ local function buildButtons(panel: Frame, data: any)
 		Parent = panel,
 	})
 	sideButton = side
+	if upright then
+		side.Position, side.Size = UDim2.new(0.5, 0, 0, FOOT_Y + 190), UDim2.fromOffset(COLUMN, 68)
+	end
 	if not upgrade then
 		Input.chip(side, "Close", { Position = UDim2.new(1, -4, 0, 4) })
 	end
@@ -724,6 +786,10 @@ local function countDown(frame: Frame, panel: Frame, data: any)
 		Size = UDim2.fromOffset(230, 22),
 		Parent = panel,
 	})
+	if upright then
+		label.AnchorPoint, label.Position = Vector2.new(1, 0), UDim2.new(1, -34, 0, FOOT_Y + 5)
+		label.TextXAlignment = Enum.TextXAlignment.Right
+	end
 	for left = data.seconds or 0, 1, -1 do
 		if screen ~= frame then
 			return
@@ -739,6 +805,46 @@ local function focus()
 	end
 end
 
+-- where everything goes. Upright nothing leaves a gap: what this run did not bring takes no room
+local function layOut(data: any, rewards: any, tomorrow: boolean)
+	upright = UI.isUpright()
+	if not upright then
+		WIDTH, HEIGHT, COLUMN, HOME = 940, 500, 420, UDim2.new(0.5, 0, 0.5, 4)
+		RIGHT = WIDTH - COLUMN - 34
+		COINS_Y, ACCOUNT_Y, MONSTERS_Y, TOMORROW_Y, VERDICT_Y = 56, 164, 214, 352, 404
+		STAGE.y, STRIP.y = 214, 360
+		UI.atLeast(gui, 1200)
+		return
+	end
+	WIDTH, COLUMN, RIGHT = 600, 532, 34
+	COINS_Y = 266 + math.clamp(#(data.team or {}), 0, GameConfig.MaxParty) * 40 + 12
+	ACCOUNT_Y = COINS_Y + 108
+	local y = ACCOUNT_Y + 52
+	MONSTERS_Y, STAGE.y = y, y
+	local found = #(rewards.newMonsters or {}) > 0
+	if found then
+		y += 146
+	end
+	STRIP.y, TOMORROW_Y = y, y
+	if rewards.unlocked then
+		y = math.max(y + STRIP.height, STAGE.y + STAGE.height) + 12
+	elseif tomorrow then
+		y += 56
+	end
+	VERDICT_Y = y
+	if destination(data) and type(data.power) == "number" then
+		y += 46
+	end
+	FOOT_Y = y
+	HEIGHT = y + (if data.next ~= nil or not data.win then 250 else 158)
+	-- the ribbon stays below Roblox's buttons, the purse fits beside them
+	local camera = workspace.CurrentCamera
+	local high, bar = if camera then camera.ViewportSize.Y else 800, GuiService.TopbarInset.Height
+	UI.atLeast(gui, WIDTH + 40, (HEIGHT + RIBBON + 18) * high / math.max(high - bar, 1))
+	local scale = UI.scaleOf(gui:FindFirstChild("Screen") :: GuiObject)
+	HOME = UDim2.new(0.5, 0, 0.5, math.max(40, (bar - high / 2) / scale + RIBBON + HEIGHT / 2))
+end
+
 -- puts the show together. Beats marked keep also run when somebody taps, then without any movement
 local function open(data: any)
 	remove()
@@ -751,6 +857,8 @@ local function open(data: any)
 	local when = if win then WIN else LOSS
 	local frame = UI.new("Frame", { Name = "Screen", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
 	screen = frame
+	local later = if rewards.unlocked then nil else tomorrowPrize() -- a new planet needs the place
+	layOut(data, rewards, later ~= nil)
 	Input.setContext("Results", true)
 	Input.setContext("Menu", true) -- B goes home
 	UI.dim(frame, skip, 0.45)
@@ -788,13 +896,14 @@ local function open(data: any)
 		Role = "title",
 		Color = C.Soft,
 		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 34, 1, -30),
-		Size = UDim2.fromOffset(230, 30),
+		Position = if upright then UDim2.fromOffset(34, FOOT_Y + 32) else UDim2.new(0, 34, 1, -30),
+		Size = UDim2.fromOffset(if upright then 300 else 230, 30),
 		Align = "Left",
 		Parent = panel,
 	})
 	local purse = buildPurse(panel, rewards)
 	local planet = if rewards.unlocked then buildPlanet(panel, rewards.unlocked) else nil
+	local tomorrow = if later then buildTomorrow(panel, later) else nil
 	buildVerdict(panel, data)
 	buildButtons(panel, data)
 	task.spawn(countDown, frame, panel, data)
@@ -870,6 +979,14 @@ local function open(data: any)
 		end)
 		extra += 0.2
 	end
+	if tomorrow then
+		beat(extra, true, function()
+			tomorrow.Visible = true
+			if not hurry then
+				UI.rise(tomorrow)
+			end
+		end)
+	end
 	extra += 0.6 -- the last blobs
 	show = Timeline.play(beats, {
 		length = extra,
@@ -883,6 +1000,7 @@ end
 
 function Results.init()
 	gui = UI.root("Results", 40, Enum.ScreenInsets.DeviceSafeInsets)
+	UI.atLeast(gui, 1200)
 	UI.blurWhile("Results", function()
 		return screen ~= nil
 	end)

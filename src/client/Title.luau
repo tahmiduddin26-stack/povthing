@@ -16,6 +16,7 @@ local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 local Bus = require(script.Parent.Bus)
 local Input = require(script.Parent.Input)
+local ScreenChoice = require(script.Parent.ScreenChoice)
 local ScreenFx = require(script.Parent.ScreenFx)
 local Sound = require(script.Parent.Sound)
 local State = require(script.Parent.State)
@@ -349,6 +350,9 @@ local function join()
 			task.wait(FULL_BAR)
 		end
 		if not building and joining and visit == mine then
+			ScreenChoice.wait() -- phones and tablets: which way round? In front of this picture
+		end
+		if not building and joining and visit == mine then
 			joining = false
 			Sound.play("Bounce")
 			leave(false)
@@ -363,7 +367,7 @@ local function buildControls()
 		Stroke = 3.5,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0.5, 0, 1, -118),
-		Size = UDim2.fromOffset(960, 40),
+		Size = UDim2.new(1, -40, 0, 40),
 		Parent = layer,
 	})
 	bar = UI.bar({

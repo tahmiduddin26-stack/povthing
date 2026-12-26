@@ -3,6 +3,7 @@
 -- It only reads State.run and the Hp/MaxHp/Down/Reviving attributes of players with my RunId, and fires SMART's friends:
 -- LeavePressed, RevivePressed, OnwardPressed and GiveUpPressed. Hidden whenever State.run is nil or the results are up.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -285,14 +286,17 @@ end
 
 local coinPill: Frame
 local coinLabel: TextLabel
+local killPill: Frame
 local killLabel: TextLabel
 local leaveButton: TextButton
-local leaveHint: Frame
+local leaveHint: Frame -- in the place of the coins and kills while it shows, so nothing lies over it
+local leaveWords: TextLabel
 local leaveArmed = 0
 
 local function disarmLeave()
 	leaveArmed = 0
 	leaveHint.Visible = false
+	coinPill.Visible, killPill.Visible = true, true
 	UI.setVariant(leaveButton, "teal")
 end
 
@@ -304,6 +308,8 @@ local function pressLeave()
 	end
 	leaveArmed = os.clock() + 3
 	UI.setVariant(leaveButton, "orange")
+	coinPill.Visible, killPill.Visible = false, false
+	leaveWords.Text = if Input.mode() == "Touch" then "TAP AGAIN" else "PRESS AGAIN"
 	UI.popIn(leaveHint, 0.7)
 end
 
@@ -311,7 +317,7 @@ local function buildScore()
 	local corner = Vector2.new(1, 0)
 	coinPill, coinLabel =
 		UI.pill({ Icon = "coin", Text = "0", AnchorPoint = corner, Position = UDim2.new(1, -106, 0, 32), Size = UDim2.fromOffset(136, 34), Parent = root })
-	_, killLabel = UI.pill({
+	killPill, killLabel = UI.pill({
 		Text = "0 KILLS",
 		AnchorPoint = corner,
 		Position = UDim2.new(1, -106, 0, 74),
@@ -339,8 +345,8 @@ local function buildScore()
 	end)
 	leaveHint = UI.panel({
 		AnchorPoint = corner,
-		Position = UDim2.new(1, -14, 0, 118),
-		Size = UDim2.fromOffset(250, 42),
+		Position = UDim2.new(1, -106, 0, 32),
+		Size = UDim2.fromOffset(136, 76),
 		Color = C.Orange,
 		Cut = 12,
 		Shadow = 5,
@@ -348,7 +354,8 @@ local function buildScore()
 		ZIndex = 6,
 		Parent = root,
 	})
-	UI.label({ Text = "PRESS AGAIN FOR HUB", TextSize = 26, Role = "title", Parent = leaveHint })
+	leaveWords = UI.label({ TextSize = 28, Role = "title", Position = UDim2.fromOffset(4, 7), Size = UDim2.fromOffset(128, 32), Parent = leaveHint })
+	UI.label({ Text = "TO LEAVE", TextSize = 28, Role = "title", Position = UDim2.fromOffset(4, 37), Size = UDim2.fromOffset(128, 32), Parent = leaveHint })
 end
 
 local function killText(kills: number): string
@@ -730,7 +737,7 @@ local queue: { Banner } = {}
 local showing = false
 local bannerWord = 0
 local BANNER_SIZE = Vector2.new(500, 54) -- wider than the screen by this much, and its height
-local BANNER_Y = 156 -- from the top: under the timer, over the hero's head
+local BANNER_Y, BANNER_UNDER = 156, 172 -- from the top: under the timer, over the hero's head. Upright: below Roblox's buttons, under timer and boss
 local BANNER_IN, BANNER_OUT = 0.14, 0.12
 local BANNER_LEAST = 0.8 -- a surge warning waits this long for another banner
 local SPLASHES = { -0.36, 0.36 } -- where goo flies off the band
@@ -832,7 +839,7 @@ local function splash(b: Banner)
 			run = function(handle)
 				local layer = ScreenFx.layer(handle, root, 1) -- behind the words
 				for _, x in SPLASHES do
-					local at = UDim2.fromOffset((0.5 + x) * layer.AbsoluteSize.X / UI.scaleOf(layer), BANNER_Y)
+					local at = UDim2.fromOffset((0.5 + x) * layer.AbsoluteSize.X / UI.scaleOf(layer), banner.Position.Y.Offset)
 					ScreenFx.burst(handle, layer, at, { count = 12, color = b.color, speed = 900, size = 34, life = 0.6 })
 				end
 				if b.hazard or b.big then
@@ -1075,8 +1082,7 @@ local downBar: UI.Bar
 local reviveButton: TextButton
 local giveUpButton: TextButton
 local downSince = 0
-local LOW_SIZE, LOW_SMALL = UDim2.fromOffset(500, 215), UDim2.fromOffset(500, 104) -- the same without the title, while a friend can come
-local DOWN_SIZE, DOWN_SMALL = UDim2.fromOffset(500, 260), UDim2.fromOffset(500, 150) -- with the buttons, and when nothing can be pressed
+local DOWN_OVER, DOWN_TITLE = 12, 26 -- from the lower edge, and how far the title sticks out over the card
 
 -- bought revives, for when the free ones are gone
 local function packedRevives(): number
@@ -1107,25 +1113,26 @@ local function pressGiveUp()
 	end
 end
 
-local downTitle: GuiObject
+local GET_UP, GIVE_UP = Vector2.new(270, 74), Vector2.new(160, 60)
 local function buildDown()
 	downCard = UI.panel({
 		Name = "Down",
-		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 0, 0.5, 20),
-		Size = DOWN_SIZE,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -DOWN_OVER),
+		Size = UDim2.fromOffset(500, 108), -- placeDown() knows the rest
 		Texture = true,
 		Shadow = 10,
 		Visible = false,
 		ZIndex = 15,
 		Parent = root,
 	})
-	downTitle = UI.ribbon({
+	UI.ribbon({
 		Text = "YOU GOT SQUASHED!",
 		Color = C.Orange,
+		TextSize = 32,
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 0, 0, 6),
-		Size = UDim2.fromOffset(440, 72),
+		Position = UDim2.new(0.5, 0, 0, -2),
+		Size = UDim2.fromOffset(300, 44),
 		ZIndex = 3,
 		Parent = downCard,
 	})
@@ -1134,19 +1141,17 @@ local function buildDown()
 		Icon = "heart",
 		Variant = "teal",
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(250, 104),
-		Size = UDim2.fromOffset(290, 78),
+		Size = UDim2.fromOffset(GET_UP.X, GET_UP.Y),
 		OnClick = pressRevive,
 		Parent = downCard,
 	})
-	Input.chip(reviveButton, "Smart", { Position = UDim2.new(1, -4, 0, 4) })
+	Input.chip(reviveButton, "Smart", { Position = UDim2.fromOffset(12, 4) }) -- GIVE UP and the title are on the right
 	giveUpButton = UI.button({
 		Text = "GIVE UP",
 		Variant = "navy",
 		TextSize = 28,
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, 0, 1, 40),
-		Size = UDim2.fromOffset(190, 54),
+		Size = UDim2.fromOffset(GIVE_UP.X, GIVE_UP.Y),
 		OnClick = pressGiveUp,
 		Parent = downCard,
 	})
@@ -1155,8 +1160,6 @@ local function buildDown()
 		TextSize = 20,
 		Color = C.Soft,
 		AnchorPoint = CENTER,
-		Position = UDim2.fromOffset(250, 165),
-		Size = UDim2.fromOffset(440, 28),
 		Parent = downCard,
 	})
 	downText = UI.label({
@@ -1164,11 +1167,9 @@ local function buildDown()
 		Role = "title",
 		Color = C.Yellow,
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0, 250, 1, -60),
-		Size = UDim2.fromOffset(450, 36),
 		Parent = downCard,
 	})
-	downBar = UI.bar({ AnchorPoint = CENTER, Position = UDim2.new(0, 250, 1, -26), Size = UDim2.fromOffset(380, 18), Value = 0, Parent = downCard })
+	downBar = UI.bar({ AnchorPoint = CENTER, Size = UDim2.fromOffset(380, 16), Value = 0, Parent = downCard })
 end
 
 local function reviveText(left: number): string
@@ -1191,26 +1192,59 @@ local function downWords(run: State.Run, able: boolean, left: number): string
 	return if able then `{math.ceil(left)} SECONDS LEFT` else "A FRIEND CAN STILL GET UP"
 end
 
--- while a friend can still come the card keeps to the lower edge, without its title, so the hero and the rescue stay in view
-local downLow = false
-local function placeDown(run: State.Run, low: boolean)
-	if low ~= downLow then
-		downLow = low
-		downCard.AnchorPoint = if low then Vector2.new(0.5, 1) else CENTER
-		downCard.Position = if low then UDim2.new(0.5, 0, 1, -12) else UDim2.new(0.5, 0, 0.5, 20)
-		downTitle.Visible = not low
-		reviveButton.Position = UDim2.fromOffset(250, if low then 62 else 104)
-		downCount.Position = UDim2.fromOffset(250, if low then 123 else 165)
-		if low then
-			UI.toastLane(12 + LOW_SIZE.Y.Offset + 10)
-		elseif not run.gate then -- CONTINUE and HUB keep the messages above themselves
-			UI.toastLane(TOASTS_ABOVE)
+-- The card always keeps to the lower edge, where the buttons are otherwise: the hero, the monsters and the rescue stay in view.
+-- It is flat, buttons on the left and words on the right. Upright there is no room for that: words under the buttons
+local downLook = ""
+local function placeDown(able: boolean, giveUp: boolean)
+	local upright = UI.isUpright()
+	local look = `{upright} {able} {giveUp}`
+	if look == downLook then
+		return
+	end
+	downLook = look
+	local width, height, middle, room, y = 500, 108, 250, 450, 26 -- nothing to press
+	if upright and (able or giveUp) then
+		local both = able and giveUp
+		width, height, middle, room, y = 560, 224, 280, 500, 114
+		reviveButton.Position = UDim2.fromOffset(if both then 280 - (GIVE_UP.X + 14) / 2 else 280, 74)
+		giveUpButton.Position = UDim2.fromOffset(if both then 280 + (GET_UP.X + 14) / 2 else 280, 74)
+	elseif able or giveUp then
+		width, height, y = 860, 130, 30
+		local x = 26
+		if able then
+			reviveButton.Position = UDim2.fromOffset(x + GET_UP.X / 2, 74)
+			x += GET_UP.X + 14
 		end
+		if giveUp then
+			giveUpButton.Position = UDim2.fromOffset(x + GIVE_UP.X / 2, 74)
+			x += GIVE_UP.X + 14
+		end
+		room = width - x - 26
+		middle = x + room / 2
+	end
+	if able then -- the line with the number of revives
+		downCount.Position, downCount.Size = UDim2.fromOffset(middle, y + 14), UDim2.fromOffset(room, 26)
+		y += 28
+	elseif giveUp and not upright then
+		y += 10
+	end
+	downText.Position, downText.Size = UDim2.fromOffset(middle, y + 18), UDim2.fromOffset(room, 34)
+	downBar.frame.Position, downBar.frame.Size = UDim2.fromOffset(middle, y + 50), UDim2.fromOffset(math.min(room, 420), 16)
+	downCard.Size = UDim2.fromOffset(width, height)
+	UI.toastLane(DOWN_OVER + height + DOWN_TITLE + 10)
+end
+
+-- nobody walks or jumps while down: Roblox's stick and jump button make room too
+local thumbsAway = false
+local function stepThumbs(run: State.Run?)
+	local away = run ~= nil and run.down and not run.paused and not ended
+	if away ~= thumbsAway then
+		thumbsAway = away
+		GuiService.TouchControlsEnabled = not away
 	end
 end
 
 local function stepDown(run: State.Run)
-	placeDown(run, run.down and run.fallen == nil and #teammates() > 0)
 	if run.down ~= downCard.Visible then
 		if run.down then
 			downSince = os.clock()
@@ -1220,7 +1254,11 @@ local function stepDown(run: State.Run)
 			UI.sound("Open")
 		else
 			downCard.Visible = false
+			downLook = ""
 			Input.setContext("Fallen", false)
+			if not run.gate then -- CONTINUE and HUB keep the messages above themselves
+				UI.toastLane(TOASTS_ABOVE)
+			end
 		end
 	end
 	if not run.down then
@@ -1236,7 +1274,7 @@ local function stepDown(run: State.Run)
 	reviveButton.Visible = able
 	giveUpButton.Visible = fallen ~= nil and (able or fallen.help ~= nil)
 	Input.setContext("Fallen", giveUpButton.Visible)
-	downCard.Size = if downLow then (if able then LOW_SIZE else LOW_SMALL) else (if able then DOWN_SIZE else DOWN_SMALL)
+	placeDown(able, giveUpButton.Visible)
 	downCount.Visible = able
 	write(downCount, if run.revives > 0 then run.revives else -packed, reviveText)
 	write(downText, downWords(run, able, left), tostring)
@@ -1320,6 +1358,22 @@ end
 
 local lastRun: State.Run? = nil
 local slowClock = 0
+local TEAM_Y = 94
+local TEAM_UNDER, TEAM_UNDER_BOSS = 43, 92 -- below Roblox's buttons, upright the boss has the full width under the timer, the team comes after it
+local teamY = TEAM_Y
+local turned: boolean? = nil
+
+-- what stands somewhere else on a phone that is held upright
+local function turnLayout()
+	local upright = UI.isUpright()
+	if upright == turned then
+		return
+	end
+	turned = upright
+	combo.Position = UDim2.new(1, -22, 0.5, -62 - Hud.comboLift())
+	cheer.Position = UDim2.new(1, if upright then -20 else -44, 0.5, -148 - Hud.comboLift())
+	choiceBox.Position = UDim2.new(0.5, 0, 1, if upright then -178 else -22) -- over Roblox's jump button
+end
 
 local function reset()
 	ended = false
@@ -1330,6 +1384,7 @@ local function reset()
 	setCombo(0)
 	cheer.Visible = false
 	downCard.Visible = false
+	downLook = ""
 	Input.setContext("Fallen", false)
 	disarmLeave()
 end
@@ -1338,13 +1393,22 @@ end
 -- to the right of those buttons so nothing sits under them. The boss takes the place of the timer where the health
 -- leaves enough room, else (phones) the row below.
 local function placeTop()
-	local by = UI.topRow(root)
-	xpBar.frame.Position, xpBar.frame.Size = UDim2.new(0.5, by / 2, 0, 8), UDim2.new(1, -32 - by, 0, 14)
-	levelBadge.Position = UDim2.fromOffset(12 + by, 2)
-	hpBar.frame.Position = UDim2.fromOffset(34 + by, 48)
+	turnLayout()
+	-- upright: experience, coins, kills and HUB beside Roblox's buttons, health and timer below them
+	local by, high, from = UI.topRow(root)
+	local down = if turned then math.max(high - 29, 0) else 0 -- for the timer and what hangs under it
+	local hpY = if turned then math.max(high + 3, 48) else 48
+	xpBar.frame.Position, xpBar.frame.Size = UDim2.new(0.5, from / 2, 0, 8), UDim2.new(1, -32 - from, 0, 14)
+	levelBadge.Position = UDim2.fromOffset(12 + from, 2)
+	hpBar.frame.Position = UDim2.fromOffset(34 + by, hpY)
+	timer.Position = UDim2.new(0.5, 0, 0, 30 + down)
+	sectorLabel.Position = UDim2.new(0.5, 0, 0, 75 + down)
+	pipRow.Position = UDim2.new(0.5, 0, 0, 106 + down)
+	surge.Position = UDim2.new(0.5, 0, 0, 122 + down)
+	banner.Position = UDim2.new(0.5, 0, 0, if turned then hpY + 1 + BANNER_UNDER else BANNER_Y)
 	local free = root.AbsoluteSize.X / UI.scaleOf(root) / 2 - 75 - 14 - (34 + by) -- up to the timer
 	hpBar.frame.Size = UDim2.fromOffset(math.clamp(free, 150, 240), 32)
-	heart.Position = UDim2.fromOffset(32 + by, 64)
+	heart.Position = UDim2.fromOffset(32 + by, hpY + 16)
 	local room = 2 * (root.AbsoluteSize.X / UI.scaleOf(root) / 2 - (34 + by + 240) - 18)
 	local beside = room >= BOSS_LEAST
 	if not beside and #teammates() > 0 then
@@ -1353,10 +1417,14 @@ local function placeTop()
 		room = BOSS_WIDTH
 	end
 	local width = math.clamp(room, 200, BOSS_WIDTH)
-	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if beside then 34 else 88)
+	if turned then
+		width, beside = BOSS_WIDTH, false
+	end
+	teamY = if not turned then TEAM_Y elseif bossBar.frame.Visible then hpY + TEAM_UNDER_BOSS else hpY + TEAM_UNDER
+	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if turned then math.max(hpY + 43, 118) elseif beside then 34 else 88)
 	bossBar.frame.Size = UDim2.fromOffset(width, 38)
 	for i, row in teamRows do
-		row.bar.frame.Position = UDim2.fromOffset(14 + by, 94 + (i - 1) * 33)
+		row.bar.frame.Position = UDim2.fromOffset(14 + by, teamY + (i - 1) * 33)
 	end
 end
 
@@ -1370,6 +1438,7 @@ local function step(dt: number)
 		end
 	end
 	stepNumbers()
+	stepThumbs(run)
 	stepChoice(run)
 	-- hidden behind the level up cards: a blur does not touch UI, so bars and buttons would stay sharp
 	local on = run ~= nil and not ended and (not run.paused or run.down) and not hush
@@ -1481,6 +1550,16 @@ local function listen()
 	Input.on("GiveUp", pressGiveUp)
 	Input.on("Onward", pressOnward)
 	Input.on("Home", pressHome)
+end
+
+-- where the left column goes on under the health
+function Hud.teamTop(): number
+	return teamY
+end
+
+-- upright the combo sits higher: the hero is in the middle and the screen is narrow
+function Hud.comboLift(): number
+	return if UI.isUpright() then 190 else 0
 end
 
 -- where flying coins land

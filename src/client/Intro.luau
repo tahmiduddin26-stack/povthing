@@ -562,6 +562,7 @@ end
 
 local function buildScreen()
 	screen = UI.root("Intro", 91, Enum.ScreenInsets.None)
+	UI.atLeast(screen, 800)
 	screen.Enabled = false
 	local tap = UI.new("TextButton", {
 		Name = "Skip",

@@ -1063,6 +1063,7 @@ end
 function SectorTrip.init()
 	watchTest()
 	screen = UI.root("SectorTrip", 91, Enum.ScreenInsets.None)
+	UI.atLeast(screen, 1000)
 	screen.Enabled = false
 	local tap = UI.new(
 		"TextButton",

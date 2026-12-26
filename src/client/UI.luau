@@ -13,6 +13,8 @@
 --          UI.root(name, order, insets?) -> ScreenGui       scaled, ResetOnSpawn off. insets: Enum.ScreenInsets, default CoreUISafeInsets
 --          UI.scale() -> number                             screen pixels per design pixel right now
 --          UI.fitRoot(gui, room)                            its scale follows one big window of `room` design pixels instead
+--          UI.isUpright()                                   a phone held upright: 720 x 1280 instead of 1280 x 720
+--          UI.atLeast(gui, width)                           upright: this screen is made smaller until so many design pixels fit across
 --          UI.scaleOf(gui) -> number                        the same for something inside this gui, its own UIScales included
 --          UI.dim(parent, onTap?, transparency?) -> TextButton   dark cover over the whole screen, notches included
 -- BUILD    UI.new(class, props?, children?) -> Instance
@@ -66,6 +68,7 @@ local UserInputService = game:GetService("UserInputService")
 local Bus = require(script.Parent.Bus)
 local Icons = require(script.Parent.Icons)
 local Models = require(ReplicatedStorage.Shared.Models)
+local Screen = require(game:GetService("ReplicatedFirst"):WaitForChild("First"):WaitForChild("Screen")) :: any
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 type Props = { [string]: any }
@@ -378,6 +381,18 @@ local fitted: { [UIScale]: { gui: ScreenGui, room: Vector2 } } = {} -- screens w
 local FIT_MOST = 1.2 -- how much bigger than everything else such a window gets
 local currentScale = 1
 local lastView = Vector2.zero
+local widths: { [UIScale]: number } = {} -- screens that need this much room across, also upright
+local heights: { [UIScale]: number } = {} -- and this much from top to bottom
+local LEAST = 0.45
+
+function UI.isUpright(): boolean
+	return Screen.isUpright()
+end
+
+local function scaleFor(scale: UIScale): number
+	local need = widths[scale]
+	return if need and Screen.isUpright() then math.min(currentScale, lastView.X / need, lastView.Y / (heights[scale] or 1)) else currentScale
+end
 
 local function fitWindow(scale: UIScale)
 	local fit = fitted[scale]
@@ -394,14 +409,14 @@ local function rescale()
 	end
 	local view = camera.ViewportSize
 	lastView = view
-	local s = math.min(view.X / 1280, view.Y / 720)
+	local s = if Screen.isUpright() then math.min(view.X / 720, view.Y / 1280) else math.min(view.X / 1280, view.Y / 720)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
 		s *= 1.1
 	end
-	currentScale = math.clamp(s, 0.45, 1.35)
+	currentScale = math.clamp(s, LEAST, 1.35)
 	for scale in rootScales do
 		if not fitted[scale] then
-			scale.Scale = currentScale
+			scale.Scale = scaleFor(scale)
 		end
 	end
 	for scale in fitted do
@@ -457,12 +472,42 @@ function UI.fitRoot(gui: ScreenGui, room: Vector2)
 	fitWindow(scale)
 end
 
+-- for a screen that is shown once
+function UI.dropRoot(gui: ScreenGui)
+	local scale = gui:FindFirstChild("ScreenScale") :: UIScale
+	rootScales[scale], fitted[scale], widths[scale], heights[scale] = nil, nil, nil, nil
+	gui:Destroy()
+end
+
+function UI.atLeast(gui: ScreenGui, width: number, height: number?)
+	local scale = gui:FindFirstChild("ScreenScale") :: UIScale
+	widths[scale], heights[scale] = width, height
+	scale.Scale = scaleFor(scale)
+end
+
 -- A HUD starts at the very top, in the row of Roblox's own buttons, on every device. Returns the design pixels that
 -- left-hand things must move right to stay clear of those buttons.
-function UI.topRow(root: Frame): number
+-- Upright the screen is too narrow for that: things on the left and in the middle go below the buttons, and only what
+-- stands on the right shares their row. Then the first number is 0, the second is how high that row is and the third
+-- where the free part of it begins. When Roblox shows so many buttons that nothing fits beside them, all goes below.
+local BESIDE = 262 -- design pixels the things on the right need
+
+function UI.topRow(root: Frame): (number, number, number)
 	local gui = root.Parent :: ScreenGui
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	return GuiService.TopbarInset.Min.X / UI.scaleOf(root)
+	local upright = Screen.isUpright()
+	local scale = UI.scaleOf(root)
+	local taken = GuiService.TopbarInset.Min.X / scale
+	local below = upright and GuiService.TopbarInset.Width / scale < BESIDE
+	local insets = if below then Enum.ScreenInsets.CoreUISafeInsets else Enum.ScreenInsets.DeviceSafeInsets
+	if gui.ScreenInsets ~= insets then
+		gui.ScreenInsets = insets
+	end
+	if below then
+		return 0, 0, 0
+	elseif upright then
+		return 0, GuiService.TopbarInset.Height / scale, taken
+	end
+	return taken, 0, taken
 end
 
 local nearPress: (InputObject) -> boolean
@@ -1885,9 +1930,12 @@ function UI.toastLane(above: number?)
 	if not lane then
 		return
 	end
+	if above and Screen.isUpright() then
+		above = math.max(above, 330) -- over the round buttons, which reach to the middle
+	end
 	local y = if above then 1 else 0
 	lane.AnchorPoint = Vector2.new(0.5, y)
-	lane.Position = UDim2.new(0.5, 0, y, if above then -above else 116)
+	lane.Position = UDim2.new(0.5, 0, y, if above then -above elseif Screen.isUpright() then 84 else 116)
 	local list = lane:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	list.VerticalAlignment = if above then Enum.VerticalAlignment.Bottom else Enum.VerticalAlignment.Top
 end

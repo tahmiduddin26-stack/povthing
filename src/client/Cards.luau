@@ -33,6 +33,7 @@ type Card = {
 	rays: ImageLabel?, -- of a rare one, behind all the cards
 	stroke: UIStroke,
 	x: number,
+	y: number, -- from the middle of the screen
 	tilt: number,
 	look: Look,
 }
@@ -40,6 +41,8 @@ type Card = {
 local WIDTH, HEIGHT, GAP = 252, 344, 26
 local CHIP = 37
 local CARD_Y = -4 -- from the middle of the screen
+local ROWS = 184 -- upright there are two rows of cards, this far above and below the middle
+local lift = 0 -- 0 with one row, ROWS with two
 local TILTS = { -4, 2.5, -2.5, 4 }
 
 -- seconds after the level-up
@@ -216,9 +219,19 @@ end
 local pick: (number) -> ()
 local highlight: (number) -> ()
 
+-- in a row, or upright two by two, the odd one in the middle of the second row
+local function seat(index: number, count: number): (number, number)
+	if lift == 0 then
+		return (index - (count + 1) / 2) * (WIDTH + GAP), CARD_Y
+	end
+	local second = index > 2
+	local inRow = if second then count - 2 else math.min(count, 2)
+	return ((if second then index - 2 else index) - (inRow + 1) / 2) * (WIDTH + GAP), CARD_Y + (if second then ROWS else -ROWS)
+end
+
 local function buildCard(choice: Choice, index: number, count: number): Card
 	local l = look(choice)
-	local x = (index - (count + 1) / 2) * (WIDTH + GAP)
+	local x, y = seat(index, count)
 	local tilt = TILTS[(index - 1) % #TILTS + 1]
 	local holder = UI.new("TextButton", {
 		Name = `Card{index}`,
@@ -252,7 +265,7 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 			screen,
 			if l.legendary then LEGEND_GOLD else l.color,
 			if l.legendary then 560 else 460,
-			{ Position = UDim2.new(0.5, x, 0.5, CARD_Y), ImageTransparency = 0.6, Visible = false, ZIndex = 4 }
+			{ Position = UDim2.new(0.5, x, 0.5, y), ImageTransparency = 0.6, Visible = false, ZIndex = 4 }
 		)
 		else nil
 	local box = UI.panel({
@@ -317,7 +330,7 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 	})
 	UI.icon("star", 0, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.52, 0.4), Parent = back })
 	local stroke = box:FindFirstChildOfClass("UIStroke") :: UIStroke
-	return { holder = holder, box = box, back = back, under = under, rays = rays, press = press, stroke = stroke, x = x, tilt = tilt, look = l }
+	return { holder = holder, box = box, back = back, under = under, rays = rays, press = press, stroke = stroke, x = x, y = y, tilt = tilt, look = l }
 end
 
 local function showFront(card: Card)
@@ -351,7 +364,7 @@ local function clearCards()
 end
 
 local function rest(card: Card): UDim2
-	return UDim2.new(0.5, card.x, 0.5, CARD_Y)
+	return UDim2.new(0.5, card.x, 0.5, card.y)
 end
 
 function highlight(index: number)
@@ -610,7 +623,7 @@ local function badgeBeats(level: number, count: number): { Timeline.Beat }
 		{
 			at = LAUNCH + 0.02,
 			run = function(handle)
-				handle:tween(badge, 0.18, { Position = UDim2.new(0.5, side * BADGE_HOME.X, 0.5, BADGE_HOME.Y) }, Enum.EasingStyle.Quart)
+				handle:tween(badge, 0.18, { Position = UDim2.new(0.5, side * BADGE_HOME.X, 0.5, BADGE_HOME.Y - lift) }, Enum.EasingStyle.Quart)
 				UI.unroll(ribbon, 0.2)
 			end,
 		},
@@ -677,6 +690,11 @@ local function dealCards(data: any)
 	clearCards()
 	local fresh = not shown
 	open, shown, picked = true, true, false
+	lift = if UI.isUpright() then ROWS else 0
+	ribbon.Position = UDim2.new(0.5, 0, 0.5, -238 - lift)
+	clock.frame.Position = UDim2.new(0.5, 0, 0.5, 206 + lift)
+	rerollButton.Position = UDim2.new(0.5, 0, 0.5, 246 + lift)
+	mine.Position = UDim2.new(0.5, 0, 0.5, 302 + lift)
 	local free, packed = data.rerolls or 0, data.packed or 0
 	rerolls = free + packed
 	ends = data.ends or os.clock() + GameConfig.Run.CardTime

@@ -18,7 +18,7 @@ local Pickups = require(script.Parent.Pickups)
 type Look = { body: PVInstance, ring: Part }
 export type Item = { kind: string, at: Vector3, born: number, ends: number, look: Look }
 type Effect = { ends: number, seconds: number }
-type Bubble = { part: Part, player: Player?, ends: number }
+type Bubble = { part: Part, player: Player?, ends: number, rescue: boolean? }
 
 local Powerups = {}
 
@@ -143,6 +143,19 @@ function Powerups.guard(seconds: number, clock: number)
 	Bus.fire("Guard", true)
 end
 
+-- the same round somebody who helps a friend up, or was just helped. 0 seconds: they walked away
+function Powerups.rescue(userId: number, seconds: number, clock: number)
+	local bubble = bubbles[userId]
+	if not folder or (bubble and not bubble.rescue) then -- a shield stays
+		return
+	elseif seconds <= 0 then
+		dropBubble(userId)
+	else
+		blowBubble(userId, clock + seconds)
+		bubbles[userId].rescue = true
+	end
+end
+
 function Powerups.start(at: Vector3)
 	Powerups.clear()
 	origin = at
@@ -235,7 +248,8 @@ end
 function Powerups.step(clock: number)
 	if guardEnds and clock >= guardEnds then
 		guardEnds = nil
-		if not Powerups.active.Shield then -- picked up meanwhile: that one stays
+		local bubble = bubbles[player.UserId]
+		if not Powerups.active.Shield and bubble and not bubble.rescue then -- picked up meanwhile: that one stays
 			dropBubble(player.UserId)
 		end
 		Bus.fire("Guard", false)
@@ -249,7 +263,11 @@ function Powerups.step(clock: number)
 			item.look.body:PivotTo(CFrame.new(item.at.X, item.at.Y + y, item.at.Z) * CFrame.Angles(0, clock * SPIN + id, 0))
 		end
 	end
-	for _, bubble in bubbles do
+	for userId, bubble in bubbles do
+		if bubble.rescue and clock >= bubble.ends then
+			dropBubble(userId)
+			continue
+		end
 		local character = bubble.player and bubble.player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		bubble.part.CFrame = if root and not blinks(bubble.ends - clock, BUBBLE_BLINK) then CFrame.new(root.Position) else AWAY

@@ -9,7 +9,7 @@ export type Style = {
 	title: string,
 	blurb: string,
 	coins: number,
-	prize: boolean?, -- never for sale: a day 7 daily reward, see Economy.dailyReward
+	prize: number?, -- never for sale: the daily reward of this day, see Economy.dailyReward
 	icon: string,
 	color: Color3,
 	colors: { Color3 }, -- a trail wears all of them from the hero to its end, a burst takes the next one for every kill
@@ -143,7 +143,7 @@ Extras.trails = {
 		title = "MAGIC COMET",
 		blurb = "ONLY FROM DAY 7. NOT FOR SALE",
 		coins = 0,
-		prize = true,
+		prize = 7,
 		icon = "star",
 		color = hex("3DF5B0"),
 		colors = { hex("FFFFFF"), hex("3DF5B0"), hex("2EC7FF"), hex("7A6BFF"), hex("FF7AE0") },
@@ -220,12 +220,26 @@ Extras.bursts = {
 		wave = { kind = "Wave", to = 8, time = 0.32 },
 	},
 	{
+		id = "BurstGold",
+		kind = "burst",
+		title = "GOLD RUSH",
+		blurb = "ONLY FROM DAY 8. NOT FOR SALE",
+		coins = 0,
+		prize = 8,
+		icon = "coin",
+		color = hex("FFB81F"),
+		colors = { hex("FFD23F"), hex("FFB000"), hex("FFF3B0") },
+		texture = "Sparkle",
+		pops = { { kind = "Rays", size = 8, count = 1 }, { kind = "Spark", size = 6, count = 7 }, { kind = "Stars", size = 3.5, count = 3 } },
+		wave = { kind = "Ring", to = 6, time = 0.3 },
+	},
+	{
 		id = "BurstFireworks",
 		kind = "burst",
 		title = "FIREWORKS",
-		blurb = "ONLY FROM THE 2ND DAY 7",
+		blurb = "ONLY FROM DAY 14. NOT FOR SALE",
 		coins = 0,
-		prize = true,
+		prize = 14,
 		icon = "flame",
 		color = hex("FF5DA2"),
 		colors = { hex("FFD23F"), hex("FF5DA2"), hex("3DE8FF"), hex("8CFF5A") },
@@ -237,13 +251,13 @@ Extras.bursts = {
 
 Extras.styles = {} :: { Style } -- both, in the order of the shop
 Extras.styleById = {} :: { [string]: Style }
-Extras.prizes = {} :: { Style } -- one for each day 7, in this order
+Extras.prizes = {} :: { [number]: Style } -- by the day that gives it
 for _, shelf in { Extras.trails, Extras.bursts } do
 	for _, style in shelf do
 		table.insert(Extras.styles, style)
 		Extras.styleById[style.id] = style
 		if style.prize then
-			table.insert(Extras.prizes, style)
+			Extras.prizes[style.prize] = style
 		end
 	end
 end

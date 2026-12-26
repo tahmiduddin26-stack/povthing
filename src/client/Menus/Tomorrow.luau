@@ -1,5 +1,5 @@
 --!strict
--- COME BACK TOMORROW: once a day, back in the hub after a good stretch of play (client/HubHud). The seven days in a row, what
+-- COME BACK TOMORROW: once a day, back in the hub after a good stretch of play (client/HubHud). The seven days of this week, what
 -- tomorrow pays, how far it is to day 7. When today's reward is still waiting it is claimed right here.
 -- REMIND ME opens Roblox's own question for notifications, only where a reminder can really be sent (server/Reminders).
 
@@ -11,11 +11,12 @@ local StylePicture = require(script.Parent.Parent.StylePicture)
 local UI = require(script.Parent.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Extras = require(ReplicatedStorage.Shared.Extras)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
 
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
 local WIDTH, GAP = 1060, 10
-local LAST_WIDE = 238
+local BIG = 238 -- the widest tile: the day that waits when it gives something to keep, otherwise day 7
 local TOP, HIGH = 62, 216
 local LOOKS = { "LootCoin", "LootCoin", "LootCoinPile", "LootCoinPile", "LootChestWood", "LootChestGold", "LootChestCosmic" }
 
@@ -37,18 +38,28 @@ local function canRemind(): boolean
 	return ok and can == true
 end
 
-local function buildDay(menu: any, row: Frame, i: number, reward: any, hero: string, mark: "done" | "next" | "later", word: string)
+-- its name when a reward is something to keep
+local function titleOf(reward: any): string?
+	if reward.style then
+		return Extras.styleById[reward.style].title
+	end
+	return if reward.gun then Weapons.gunById[reward.gun].title else nil
+end
+
+type Mark = "done" | "next" | "later"
+
+local function buildDay(menu: any, row: Frame, i: number, big: number, day: number, reward: any, hero: string, mark: Mark, word: string)
 	local days = #Economy.DAILY
-	local small = (WIDTH - LAST_WIDE - GAP * (days - 1)) / (days - 1)
-	local wide = if i == days then LAST_WIDE else small
+	local small = (WIDTH - BIG - GAP * (days - 1)) / (days - 1)
+	local wide = if i == big then BIG else small
 	local tile = UI.panel({
 		Name = `Day{i}`,
-		Position = UDim2.fromOffset((i - 1) * (small + GAP), 0),
+		Position = UDim2.fromOffset((i - 1) * (small + GAP) + (if i > big then BIG - small else 0), 0),
 		Size = UDim2.fromOffset(wide, HIGH),
 		Color = if mark == "next" then C.Yellow elseif mark == "done" then UI.tint(C.Green) else nil,
 		Parent = row,
 	})
-	UI.label({ Text = `DAY {i}`, TextSize = 28, Role = "title", Position = UDim2.fromOffset(6, 8), Size = UDim2.fromOffset(wide - 12, 32), Parent = tile })
+	UI.label({ Text = `DAY {day}`, TextSize = 28, Role = "title", Position = UDim2.fromOffset(6, 8), Size = UDim2.fromOffset(wide - 12, 32), Parent = tile })
 	local prize = if reward.style then Extras.styleById[reward.style] else nil
 	if prize then
 		StylePicture.new(prize, hero, Vector2.new(wide - 20, 92), { Position = UDim2.fromOffset(10, 42), ZIndex = 3, Parent = tile })
@@ -56,15 +67,16 @@ local function buildDay(menu: any, row: Frame, i: number, reward: any, hero: str
 		local _, set = menu.model({
 			AnchorPoint = CENTER,
 			Position = UDim2.fromOffset(wide / 2, 88),
-			Size = UDim2.fromOffset(100, 100),
+			Size = if reward.gun and i == big then UDim2.fromOffset(170, 160) else UDim2.fromOffset(100, 100),
 			Spin = false,
 			Parent = tile,
 		})
-		set(LOOKS[i])
+		set(reward.gun or LOOKS[i])
 	end
-	if prize then
+	local title = titleOf(reward)
+	if title then
 		UI.label({
-			Text = prize.title,
+			Text = title,
 			TextSize = 32,
 			Role = "title",
 			Tone = "strong",
@@ -118,10 +130,10 @@ function Page.build(menu: any, area: Frame): any
 				name = "ClaimDaily",
 				sound = "Coins",
 				quiet = true,
-				pay = if Economy.dailyIndex(streak) == #Economy.DAILY then nil else row,
+				pay = if Extras.prizes[streak] then nil else row,
 				done = function(_, got)
 					if got and got.style then
-						Reveal.show({ title = "DAY 7 REWARD!", color = C.Orange, parts = menu.rewardParts(got) })
+						Reveal.show({ title = `DAY {streak} REWARD!`, color = C.Orange, parts = menu.rewardParts(got) })
 					end
 				end,
 			})
@@ -165,7 +177,7 @@ function Page.build(menu: any, area: Frame): any
 		place()
 		head.Text = if now then "TODAY'S REWARD IS READY!" else "COME BACK TOMORROW!"
 		if mainLabel.Text ~= "..." then
-			mainLabel.Text = if now then `CLAIM DAY {Economy.dailyIndex(streak)}!` else "KEEP PLAYING"
+			mainLabel.Text = if now then `CLAIM DAY {streak}!` else "KEEP PLAYING"
 			UI.setVariant(main, if now then "yellow" else "green")
 		end
 		-- after day 7 the row already shows the next week
@@ -176,17 +188,23 @@ function Page.build(menu: any, area: Frame): any
 		if key ~= shown then
 			shown = key
 			row:ClearAllChildren()
+			local big = if titleOf(Economy.dailyReward(done + 1, profile.guns)) then done + 1 - base else days
 			for i = 1, days do
 				local at = base + i
 				local mark: "done" | "next" | "later" = if at <= done then "done" elseif at == done + 1 then "next" else "later"
 				local word = if mark == "done" then "CLAIMED" elseif mark == "later" then "" elseif now then "TODAY" else "TOMORROW"
-				buildDay(menu, row, i, Economy.scaled(Economy.dailyReward(at), profile.unlocked), profile.hero, mark, word)
+				local reward = Economy.dailyReward(at, if mark == "done" then nil else profile.guns) -- what they got stays as it was
+				buildDay(menu, row, i, big, at, Economy.scaled(reward, profile.unlocked), profile.hero, mark, word)
 			end
 		end
-		local left = base + days - done - (if now then 1 else 0)
-		local last = Economy.dailyReward(base + days)
-		local prize = if last.style then Extras.styleById[last.style].title else "THE BIG ONE"
-		line.Text = if left <= 0 then `THIS IS THE DAY: {prize}!` elseif left == 1 then `TOMORROW YOU GET {prize}!` else `{prize} IN {left} DAYS`
+		-- the next thing to keep, from tomorrow on. On day 7 that is the one of day 8
+		local first = done + (if now then 2 else 1)
+		local at = first
+		while at < base + days and not titleOf(Economy.dailyReward(at, profile.guns)) do
+			at += 1
+		end
+		local prize = titleOf(Economy.dailyReward(at, profile.guns)) or "THE BIG ONE"
+		line.Text = if at == first then `TOMORROW YOU GET {prize}!` else `{prize} ON DAY {at}. EVERY DAY YOU PLAY COUNTS`
 	end
 
 	return {

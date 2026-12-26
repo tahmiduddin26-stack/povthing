@@ -596,6 +596,7 @@ end
 
 local function buildCard()
 	board = UI.root("FlightCard", 91, Enum.ScreenInsets.DeviceSafeInsets)
+	UI.atLeast(board, 880)
 	board.Enabled = false
 	UI.new("TextButton", {
 		Name = "Tap",

@@ -3,7 +3,7 @@
 -- One ViewportFrame of plain parts, so it is complete in the first frame. client/TitleCast puts the real models in when they are loaded.
 -- Everything stands where the clock says. Sea.time stops nearly still while Sea.rate is low (the HOLD before the title lands).
 --
--- Sea.build(parent)      Sea.step(dt)      Sea.paint(color)      Sea.splash(at, count, power)
+-- Sea.build(parent)      Sea.turn(upright)      Sea.step(dt)      Sea.paint(color)      Sea.splash(at, count, power)
 -- Sea.hit(shake)         the title landed: a wave runs through the goo      Sea.leapAt = Sea.time: everything jumps, the way out
 -- Sea.seats              where monsters stand. seat.taken = Sea.time: the eyes there go under and make room
 -- Sea.hopFrom            when the hero first touches down, nil = no hero yet      Sea.hero() -> feet, part of the hop, direction
@@ -32,7 +32,7 @@ Sea.platforms = {} :: { Platform }
 
 -- the camera: low over the goo, so that the crowd stands in rows up to the title
 local EYE = C(0, 13.6, 42) * CFrame.Angles(math.rad(-6), 0, 0)
-local FOV = 40
+local FOV, FOV_UPRIGHT = 40, 66 -- upright the picture is narrow: wider, or the platforms are out of it
 local LOW, HIGH = -0.8, 0.5 -- the goo's height at tide 0 and 1
 
 -- crests of goo from the back to the front. Everything behind a crest wears its colour, darker further away
@@ -193,6 +193,10 @@ function Sea.build(parent: Instance): ViewportFrame
 		drops[i] = { part = gooPart(Enum.PartType.Ball, Vector3.one, 1.25), from = Vector3.zero, speed = Vector3.zero, born = -100, size = 1 }
 	end
 	return view
+end
+
+function Sea.turn(upright: boolean)
+	camera.FieldOfView = if upright then FOV_UPRIGHT else FOV
 end
 
 -- THE BEAT OF THE PLATFORMS -----------------------------------------------------------------------------------------

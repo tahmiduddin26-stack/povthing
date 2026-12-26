@@ -62,6 +62,20 @@ local function vipCoins(player: Player, profile: Profile, today: number)
 	end
 end
 
+local function payDaily(player: Player, profile: Profile, streak: number, day: number): (boolean, string, Economy.Reward)
+	profile.daily = { streak = streak, last = day }
+	return pay(player, profile, Economy.dailyReward(streak, profile.guns), "Daily")
+end
+
+-- the reward of the last day they played, when they left without taking it. Every day played counts
+local function payForgotten(player: Player, profile: Profile, day: number)
+	local streak = if day > 0 then Economy.nextStreak(profile.daily.streak, profile.daily.last, day) else nil
+	if streak then
+		local _, words = payDaily(player, profile, streak, day)
+		DataService.toast(player, `DAY {streak} REWARD: {words}`, "good")
+	end
+end
+
 -- brings gifts, quests, pass and VIP coins up to today. Cheap when nothing changed
 function RewardService.refresh(player: Player)
 	local profile = DataService.get(player)
@@ -70,6 +84,7 @@ function RewardService.refresh(player: Player)
 	end
 	local today = Economy.day(os.time())
 	if profile.gifts.day ~= today then
+		payForgotten(player, profile, profile.gifts.day)
 		profile.gifts = { day = today, claimed = table.create(#Economy.GIFTS, false), played = 0 }
 		DataService.changed(player)
 	end
@@ -134,9 +149,7 @@ local function claimDaily(player: Player): (boolean, string, Economy.Reward?)
 	if not streak then
 		return false, "COME BACK TOMORROW"
 	end
-	streak = math.max(streak, 1)
-	profile.daily = { streak = streak, last = today }
-	return pay(player, profile, Economy.dailyReward(streak), "Daily")
+	return payDaily(player, profile, streak, today)
 end
 
 local function claimGift(player: Player, data: any): (boolean, string, Economy.Reward?)

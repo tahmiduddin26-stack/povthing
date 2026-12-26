@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Extras = require(ReplicatedStorage.Shared.Extras)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local DataService = require(script.Parent.DataService)
 
 local API = "https://apis.roblox.com/cloud/v2"
@@ -53,11 +54,11 @@ end
 
 -- the day that waits then, and what it pays, for the text "Your day {day} reward is ready: {reward}"
 function Reminders.words(profile: DataService.Profile, now: number): (number, string)
-	local streak = profile.daily.streak
-	streak = math.max(Economy.nextStreak(streak, profile.daily.last, Economy.day(Reminders.time(now))) or streak, 1)
-	local reward = Economy.scaled(Economy.dailyReward(streak), profile.unlocked)
+	local day = Economy.tomorrow(profile.daily.streak, profile.daily.last, Economy.day(now))
+	local reward = Economy.scaled(Economy.dailyReward(day, profile.guns), profile.unlocked)
 	local style = if reward.style then Extras.styleById[reward.style] else nil
-	return Economy.dailyIndex(streak), if style then style.title else `{reward.coins} coins`
+	local gun = if reward.gun then Weapons.gunById[reward.gun] else nil
+	return day, if style then style.title elseif gun then gun.title else `{reward.coins} coins`
 end
 
 local function schedule(player: Player)

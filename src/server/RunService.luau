@@ -41,6 +41,7 @@ local FLY_AFTER = 20 -- seconds on the results before a winning crew flies on by
 local HOME_AFTER = 25 -- and before anybody else is taken home
 local LOAD_TIME = 20 -- longest wait for slow devices
 local TRIP_TIME = 28 -- the same, with a flight on top
+local CHOOSING = 90 -- seconds more to load for who is still asked how to hold the phone
 local FILM_TIME = 12 -- and with the opening film
 
 local R = GameConfig.Run
@@ -68,6 +69,7 @@ type Fighter = {
 	revives: number,
 	startRevives: number,
 	reviveAt: number, -- progress of a teammate's revive
+	helping: boolean, -- stands in the circle of somebody who is down: nothing hurts them
 	gaveUp: boolean, -- does not want to get up again
 	ult: number,
 	ultTold: number, -- what its player heard last
@@ -86,6 +88,7 @@ type Fighter = {
 	slamAt: number,
 	skills: { hook: boolean, gadget: string? }, -- which skill buttons this player has
 	joinedAt: number?, -- run clock, only for who came later (server/Joins)
+	choosing: boolean?, -- was asked which way round to hold the phone, that needs time once
 	arriving: number?, -- still on the way in: os.clock() by which they are put down anyway
 }
 type Run = {
@@ -141,6 +144,7 @@ type Run = {
 	loadBy: number,
 	helpComing: boolean?, -- all are down, but somebody is flying in
 	downSince: number?,
+	settled: number, -- seconds the world went on since nobody stands
 	won: boolean?, -- nil until the results are up
 	next: number?, -- where a winning crew goes
 	leaving: boolean, -- the crew is on its way to the next planet
@@ -227,11 +231,12 @@ local function revive(run: Run, f: Fighter, part: number)
 	f.target.alive = true
 	f.reviveAt = 0
 	f.gaveUp = false
-	f.safeUntil = run.clock + 2.5
+	f.safeUntil = run.clock + P.ReviveSafe
 	f.guard = Guard.new()
 	f.player:SetAttribute("Down", false)
 	setHp(f, f.stats.maxHp * part)
 	send(run, "Revived", { userId = f.player.UserId })
+	send(run, "Safe", { userId = f.player.UserId, seconds = P.ReviveSafe })
 	-- a clean start: the crowd around them is thrown back
 	for _, e in run.horde.list do
 		local dx, dz = e.x - f.target.x, e.z - f.target.z
@@ -1490,13 +1495,17 @@ local function stepFallen(run: Run, dt: number)
 	end
 	if standing then
 		run.downSince, run.helpComing = nil, nil
+		run.settled = 0
+		local helpers: { [Fighter]: number } = {} -- and how long it still takes
 		for _, f in run.fighters do
 			if f.down and not f.out then
 				local helped = false
+				local near: { Fighter } = {}
 				for _, other in run.fighters do
 					if other ~= f and not other.out and not other.down and not other.arriving then
 						if (other.target.x - f.target.x) ^ 2 + (other.target.z - f.target.z) ^ 2 < P.ReviveRange ^ 2 then
 							helped = true
+							table.insert(near, other)
 						end
 					end
 				end
@@ -1504,6 +1513,27 @@ local function stepFallen(run: Run, dt: number)
 				f.player:SetAttribute("Reviving", if helped then math.floor(f.reviveAt / P.ReviveTime * 15) / 15 else 0) -- in steps: everybody on the server gets it
 				if f.reviveAt >= P.ReviveTime then
 					revive(run, f, 0.5)
+					for _, other in near do -- a moment to get away
+						other.safeUntil = math.max(other.safeUntil, run.clock + P.HelperSafe)
+						other.helping = false
+						send(run, "Safe", { userId = other.player.UserId, seconds = P.HelperSafe })
+					end
+				else
+					for _, other in near do
+						helpers[other] = math.max(helpers[other] or 0, P.ReviveTime - f.reviveAt)
+					end
+				end
+			end
+		end
+		for _, f in run.fighters do
+			local left = helpers[f]
+			if left then
+				f.safeUntil = math.max(f.safeUntil, run.clock + 0.2) -- only as long as they stay
+			end
+			if f.helping ~= (left ~= nil) then
+				f.helping = left ~= nil
+				if left or run.clock > f.safeUntil - 0.3 then
+					send(run, "Safe", { userId = f.player.UserId, seconds = if left then left + P.HelperSafe else 0 })
 				end
 			end
 		end
@@ -1585,8 +1615,34 @@ local function flush(run: Run)
 	end
 end
 
+local function snapshot(run: Run)
+	if run.clock >= run.snapshotAt - 0.001 then -- the clock is a sum of small steps and never quite even
+		run.snapshotAt = math.max(run.snapshotAt, run.clock - 0.05) + 1 / R.SnapshotRate
+		local list = run.horde.list
+		for from = 1, #list, Protocol.SNAPSHOT_MAX do
+			sendRaw(run, SnapshotEvent, Protocol.packSnapshot(run.clock, list, from, math.min(from + Protocol.SNAPSHOT_MAX - 1, #list)))
+		end
+	end
+end
+
+-- the clock, the monsters and the platforms
+local function stepWorld(run: Run, dt: number)
+	run.clock += dt
+	run.host.clock = run.clock
+	run.horde:step(dt)
+	for _, e in table.clone(run.horde.list) do
+		if e.hp <= 0 then
+			kill(run, e, nil) -- blew itself up
+		end
+	end
+	stepPlatforms(run)
+end
+
 local function step(run: Run, dt: number)
 	readPositions(run)
+	for _, f in run.fighters do
+		f.target.shelter = if f.down and not f.out then f.target.shelter or 0 else nil
+	end
 	if run.state == "loading" then
 		local all = true
 		for _, f in run.fighters do
@@ -1616,6 +1672,11 @@ local function step(run: Run, dt: number)
 		end
 		Joins.land(run)
 		if not stepFallen(run, dt) then
+			if run.state == "playing" and run.settled < P.ShelterTime then -- the last one down gets their bubble too
+				run.settled += dt
+				stepWorld(run, dt)
+				snapshot(run)
+			end
 			flush(run)
 			return -- everyone is down: the world waits for a revive
 		end
@@ -1633,15 +1694,7 @@ local function step(run: Run, dt: number)
 			run.lairs:step(dt, not run.bossCalled and run.left > run.need * Sectors.SurgeLeft)
 		end
 	end
-	run.clock += dt
-	run.host.clock = run.clock
-	run.horde:step(dt)
-	for _, e in table.clone(run.horde.list) do
-		if e.hp <= 0 then
-			kill(run, e, nil) -- blew itself up
-		end
-	end
-	stepPlatforms(run)
+	stepWorld(run, dt)
 	local ultComing = run.state == "playing" and stepUlts(run)
 	if run.state == "playing" then
 		run.skills:step(dt)
@@ -1666,14 +1719,7 @@ local function step(run: Run, dt: number)
 		end
 	end
 	flush(run)
-
-	if run.clock >= run.snapshotAt - 0.001 then -- the clock is a sum of small steps and never quite even
-		run.snapshotAt = math.max(run.snapshotAt, run.clock - 0.05) + 1 / R.SnapshotRate
-		local list = run.horde.list
-		for from = 1, #list, Protocol.SNAPSHOT_MAX do
-			sendRaw(run, SnapshotEvent, Protocol.packSnapshot(run.clock, list, from, math.min(from + Protocol.SNAPSHOT_MAX - 1, #list)))
-		end
-	end
+	snapshot(run)
 	if run.clock >= run.syncAt then
 		run.syncAt = run.clock + 0.5
 		sync(run)
@@ -1742,6 +1788,7 @@ local function enlist(run: Run, player: Player, index: number): Fighter
 		revives = revives,
 		startRevives = revives,
 		reviveAt = 0,
+		helping = false,
 		gaveUp = false,
 		ult = 0,
 		ultTold = 0,
@@ -1952,6 +1999,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		clearedAt = 0,
 		accumulator = (beat + slot % 3 * TICK / 3) % TICK, -- runs take turns, they do not all step in the same frame
 		snapshotAt = 0,
+		settled = 0,
 		syncAt = 0,
 		spawnDebt = 0,
 		startedAt = 0,
@@ -2218,6 +2266,13 @@ end
 
 local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 	-- the arena stands and the hero has landed in it. Until then nothing can hurt them
+	-- a new player on a phone is still asked which way round to play (client/ScreenChoice)
+	Choosing = function(run, f)
+		if run.state == "loading" and #run.fighters == 1 and not f.choosing then
+			f.choosing = true
+			run.loadBy += CHOOSING
+		end
+	end,
 	Loaded = function(run, f)
 		if not f.loaded then
 			f.loaded = true

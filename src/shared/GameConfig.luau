@@ -67,6 +67,10 @@ local GameConfig = {
 		Magnet = 13,
 		ReviveTime = 3, -- a teammate standing close
 		ReviveRange = 9,
+		ShelterSpeed = 40, -- studs per second: a bubble as wide as ReviveRange grows round who goes down and pushes every monster out
+		ShelterTime = 0.5, -- seconds it gets for that before the world stops because nobody stands
+		ReviveSafe = 2.5, -- seconds in which nothing hurts who got back up
+		HelperSafe = 1, -- and who helped. While they help nothing hurts them either
 		ReviveBlast = 18, -- studs: getting back up blows up the small monsters this close
 	},
 
@@ -76,8 +80,10 @@ local GameConfig = {
 		Fov = 40,
 		Lead = 5, -- looks a little ahead of the way you move
 		Smooth = 9,
+		Down = { Near = 0.5, Lift = 3 }, -- while my hero is down: how much of the usual distance is left, and studs up the picture, away from the revive card
 		HubPitch = 38,
 		HubDistance = 52,
+		Upright = { Across = 56, Pitch = 68, HubAcross = 40, HubPitch = 46 }, -- a phone held upright: studs from side to side
 	},
 
 	Arena = {

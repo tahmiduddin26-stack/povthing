@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arena = require(ReplicatedStorage.Shared.Arena)
 local C = require(ReplicatedStorage.Shared.GameConfig).Camera
 local ArenaView = require(script.Parent.ArenaView)
+local UI = require(script.Parent.Parent.UI)
 local Vfx = require(script.Parent.Parent.Vfx)
 
 local CameraRig = {}
@@ -111,11 +112,31 @@ function CameraRig.setPull(value: number)
 	pull = value
 end
 
+local close, shownClose = false, 0
+
+-- my hero is down: near enough to see who helps and how they get up. Platforms in the way are not drawn meanwhile
+function CameraRig.setClose(value: boolean)
+	if value == close then
+		return
+	end
+	close = value
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if shot then
+		return -- the hero shot looks after them itself
+	elseif value and root then
+		ArenaView.prepare(root.Position)
+	else
+		ArenaView.reveal()
+	end
+end
+
 -- the next step starts fresh at the player instead of gliding there
 function CameraRig.jump()
 	focus, shot = nil, nil
 	ArenaView.reveal()
 	shownZoom, shownPull = zoom, pull
+	close, shownClose = false, 0
 end
 
 -- looks at `target` from `distance` studs away, `pitch` degrees down
@@ -135,16 +156,25 @@ function CameraRig.shot(at: CFrame, target: Vector3, fov: number)
 	camera.Focus = CFrame.new(target)
 end
 
--- how steep and how far away the camera rests
-function CameraRig.rest(inRun: boolean): (number, number)
+-- how steep and how far away the camera rests, for a picture this much wider than high
+function CameraRig.restFor(inRun: boolean, aspect: number, upright: boolean): (number, number)
 	local distance = if inRun then C.Distance else C.HubDistance
+	if upright then
+		-- far enough to see `Across` studs from side to side, steeper so that it does not look half the arena ahead
+		local across = if inRun then C.Upright.Across else C.Upright.HubAcross
+		local away = across / (2 * math.tan(math.rad(C.Fov / 2)) * aspect)
+		return if inRun then C.Upright.Pitch else C.Upright.HubPitch, math.max(away, distance * 1.35)
+	end
 	-- narrow windows see less to the sides, so step back a little
-	local view = workspace.CurrentCamera.ViewportSize
-	local aspect = view.X / math.max(view.Y, 1)
 	if aspect < 1.7 then
 		distance *= math.min(1.7 / aspect, 1.35)
 	end
 	return if inRun then C.Pitch else C.HubPitch, distance
+end
+
+function CameraRig.rest(inRun: boolean): (number, number)
+	local view = workspace.CurrentCamera.ViewportSize
+	return CameraRig.restFor(inRun, view.X / math.max(view.Y, 1), UI.isUpright())
 end
 
 -- the usual picture: over the player
@@ -174,8 +204,13 @@ function CameraRig.follow(dt: number, inRun: boolean)
 
 	local pitch, distance = CameraRig.rest(inRun)
 	local target = (at :: Vector3) + Vector3.new(0, height, 0)
-	distance *= shownZoom * shownPull
+	shownClose += ((if close and inRun then 1 else 0) - shownClose) * (1 - math.exp(-4 * dt))
+	target += Vector3.new(0, 0, C.Down.Lift * shownClose)
+	distance *= shownZoom * shownPull * (1 + (C.Down.Near - 1) * shownClose)
 	CameraRig.view(target, pitch, distance)
+	if close and inRun and not shot then
+		ArenaView.unveil(camera.CFrame.Position, root.Position)
+	end
 	if shot then
 		stepShot(shot, root, dt, target, pitch, distance)
 	end

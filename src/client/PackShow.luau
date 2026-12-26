@@ -1463,6 +1463,7 @@ end
 
 function PackShow.init()
 	gui = UI.root("PackShow", 60, Enum.ScreenInsets.DeviceSafeInsets)
+	UI.atLeast(gui, 1200)
 	gui.Enabled = false
 	Input.on("Next", PackShow.tap)
 	Input.on("Wear", function()

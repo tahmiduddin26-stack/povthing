@@ -51,17 +51,24 @@ local function busy(): boolean
 	return run == nil or run.paused or run.down or run.gate ~= nil
 end
 
+-- upright: over the round buttons, and the progress under the row of health and coins
+local TOP, TOP_UPRIGHT = 30, 50
+local HINT, HINT_UPRIGHT = 28, 330
+
 -- one line in the middle, or two when the buttons on the right leave no room for it (phones)
 local function fit()
 	local wide = UI.textWidth(line.Text, 32) * 1.06 + 76
 	local middle = gui.AbsolutePosition.X + gui.AbsoluteSize.X / 2
-	local room = 2 * ((Hud.buttonsLeft() - middle) / UI.scale() - 14)
+	local upright = UI.isUpright()
+	card.Position = UDim2.new(0.5, 0, 1, -(if upright then HINT_UPRIGHT else HINT))
+	head.Position = UDim2.new(0.5, 0, 0, if upright then TOP_UPRIGHT else TOP)
+	local room = if upright then 600 else 2 * ((Hud.buttonsLeft() - middle) / UI.scale() - 14)
 	local size = if wide <= room then Vector2.new(wide, LINE) else Vector2.new(math.max(math.min(room, wide * 0.5 + 60), 240), TWO_LINES)
 	local at = UDim2.fromOffset(math.floor(size.X), size.Y)
 	if card.Size ~= at then
 		card.Size = at
 		if card.Visible then
-			UI.toastLane(size.Y + TOASTS_OVER)
+			UI.toastLane(size.Y + TOASTS_OVER + (if upright then HINT_UPRIGHT - HINT else 0))
 		end
 	end
 end
@@ -76,7 +83,7 @@ local function say(text: string)
 		line.Text = text
 		fit()
 		card.Visible = true
-		UI.toastLane(card.Size.Y.Offset + TOASTS_OVER)
+		UI.toastLane(card.Size.Y.Offset + TOASTS_OVER + (if UI.isUpright() then HINT_UPRIGHT - HINT else 0))
 		UI.popIn(card)
 		UI.sound("Hover")
 	end
@@ -163,7 +170,7 @@ local function until_(mine: number, seconds: number, test: () -> boolean): boole
 		else
 			if not card.Visible then
 				card.Visible = true
-				UI.toastLane(card.Size.Y.Offset + TOASTS_OVER)
+				UI.toastLane(card.Size.Y.Offset + TOASTS_OVER + (if UI.isUpright() then HINT_UPRIGHT - HINT else 0))
 			end
 			fit()
 			if test() then

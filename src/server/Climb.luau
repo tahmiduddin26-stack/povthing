@@ -12,7 +12,14 @@ local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
 
-export type Target = { x: number, y: number, z: number, alive: boolean, key: any }
+export type Target = {
+	x: number,
+	y: number,
+	z: number,
+	alive: boolean,
+	key: any,
+	shelter: number?, -- down: how wide the bubble round them is by now (Horde)
+}
 export type Host = {
 	layout: Arena.Layout,
 	planet: number, -- index in Worlds.list, piles grow faster on later planets

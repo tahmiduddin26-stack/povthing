@@ -9,6 +9,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Extras = require(ReplicatedStorage.Shared.Extras)
@@ -50,7 +51,7 @@ export type Profile = {
 	passes: { [string]: boolean },
 	receipts: { string },
 	starterPack: boolean,
-	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), the others on or off
+	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), screen a word, the others on or off
 	tutorial: number,
 	funnel: { [string]: boolean },
 }
@@ -116,7 +117,7 @@ local function newProfile(): Profile
 		passes = {},
 		receipts = {},
 		starterPack = false,
-		settings = { music = 1, sfx = 1, shake = true, flash = true }, -- flash = false: LESS FLASHING
+		settings = { music = 1, sfx = 1, shake = true, flash = true, screen = "" }, -- flash = false: LESS FLASHING. screen: "portrait", "landscape", "" = not asked yet
 		tutorial = 0,
 		funnel = {},
 	}
@@ -416,7 +417,9 @@ function DataService.init()
 	local ok, result = pcall(function()
 		return DataStoreService:GetDataStore(GameConfig.DataStoreName)
 	end)
-	if ok then
+	if RunService:IsStudio() and ServerStorage:GetAttribute("NoSave") == true then
+		warn("[Data] NoSave is on: everybody is a new player and nothing is saved") -- for tests, so they never touch a real save
+	elseif ok then
 		store = result
 	else
 		warn(`[Data] no data store, saves live in memory: {result}`)

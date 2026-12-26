@@ -146,8 +146,9 @@ function Economy.perkCost(perk: { cost: number, growth: number }, level: number)
 end
 
 -- instead of a gun or hero the player already has
+Economy.DUPLICATE = 1500 -- level 1 coins
 function Economy.duplicateCoins(unlocked: number): number
-	return Economy.scaledCoins(1500, unlocked)
+	return Economy.scaledCoins(Economy.DUPLICATE, unlocked)
 end
 
 -- MONSTER INDEX ---------------------------------------------------------------------------------------------------
@@ -171,32 +172,40 @@ Economy.DAILY = {
 	{ coins = 1800 },
 } :: { Reward }
 
+-- days that give a gun instead of the coins above. Trails and kill effects come on top of them: `prize` in shared/Extras
+Economy.DAILY_GUNS = { [2] = "GunBuzz" } :: { [number]: string }
+
 Economy.VIP_DAILY_COINS = 100 -- level 1 coins, like every reward
 
--- the streak after claiming today, or nil when today is already claimed.
--- Missed days never reset it, the same reward simply comes again (day 7 never repeats).
+-- the day after claiming today, or nil when today is already claimed. `streak` counts the days played:
+-- a missed day costs nothing, the next reward waits
 function Economy.nextStreak(streak: number, last: number, today: number): number?
 	if last >= today then
 		return nil
-	elseif last == today - 1 or streak % #Economy.DAILY == 0 then
-		return streak + 1
 	end
-	return streak
+	return streak + 1
 end
 
--- which of the 7 rewards belongs to a streak
+-- the day that waits tomorrow. Today's reward counts as taken: who forgets it gets it with the next visit
+function Economy.tomorrow(streak: number, last: number, today: number): number
+	return (Economy.nextStreak(streak, last, today) or streak) + 1
+end
+
+-- which of the 7 rewards of a week belongs to a day
 function Economy.dailyIndex(streak: number): number
 	return (streak - 1) % #Economy.DAILY + 1
 end
 
--- what the streak pays: the first day 7 adds a trail, the second a kill effect, both never for sale. Later ones pay coins
-function Economy.dailyReward(streak: number): Reward
-	local i = Economy.dailyIndex(streak)
-	local reward = table.clone(Economy.DAILY[i])
-	if i == #Economy.DAILY then
-		local prize = Extras.prizes[streak // #Economy.DAILY]
-		reward.style = if prize then prize.id else nil
+-- what a day pays: coins, a gun (DAILY_GUNS) or coins and a style that is never for sale (Extras.prizes).
+-- `guns` = the ones they have: instead of one of those it shows and pays coins
+function Economy.dailyReward(streak: number, guns: { [string]: number }?): Reward
+	local gun = Economy.DAILY_GUNS[streak]
+	if gun then
+		return if guns and guns[gun] then { coins = Economy.DUPLICATE } else { gun = gun }
 	end
+	local reward = table.clone(Economy.DAILY[Economy.dailyIndex(streak)])
+	local prize = Extras.prizes[streak]
+	reward.style = if prize then prize.id else nil
 	return reward
 end
 

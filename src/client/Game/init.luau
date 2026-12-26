@@ -22,6 +22,7 @@ local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
 local Intro = require(script.Parent.Intro)
 local Rescue = require(script.Parent.Rescue)
+local ScreenChoice = require(script.Parent.ScreenChoice)
 local SectorTrip = require(script.Parent.SectorTrip)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
@@ -313,6 +314,10 @@ local function build(data: any, current: () -> boolean): boolean
 		return false
 	end
 	light(world, data.sector)
+	ScreenChoice.wait() -- a new player's first fight begins right away: the question comes before the film
+	if not current() then
+		return false
+	end
 	if data.school and not data.from then
 		Intro.play({ origin = data.origin, spot = spot, level = level })
 		if not current() then
@@ -496,6 +501,8 @@ local function travel(data: any, late: boolean?)
 	catchUp()
 	Remotes.event("RunAction"):FireServer("Loaded")
 end
+
+local upFor = 0 -- seconds the camera stays close after getting back up, to see the jump
 
 -- SERVER MESSAGES -----------------------------------------------------------------------------------------------------
 
@@ -756,6 +763,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		run.fallen = nil
 		if d.userId == player.UserId then
 			run.down = false
+			upFor = GameConfig.Player.HelperSafe
 		end
 		local who = Players:GetPlayerByUserId(d.userId)
 		if who then
@@ -768,6 +776,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 			UI.sound("PowerBomb")
 		end
 		Bus.fire("Revived", who)
+	end,
+	-- nothing hurts them for so long
+	Safe = function(d)
+		Powerups.rescue(d.userId, d.seconds, clock)
 	end,
 	End = function(d, run)
 		run.paused = true
@@ -878,6 +890,8 @@ local function step(dt: number)
 			Skills.step(clock, dt)
 		end
 	end
+	upFor = math.max(upFor - dt, 0)
+	CameraRig.setClose(run.down or upFor > 0)
 	CameraRig.step(math.max(dt, 1 / 120), true)
 end
 

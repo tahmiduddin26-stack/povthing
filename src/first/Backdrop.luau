@@ -16,6 +16,7 @@ local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local UserInputService = game:GetService("UserInputService")
 
+local Screen = require(script.Parent.Screen)
 local Sea = require(script.Parent.Sea)
 
 type Way = { lead: number, up: number, stay: number, down: number } -- seconds
@@ -28,9 +29,10 @@ local CENTER = Vector2.new(0.5, 0.5)
 local GOO = hex("63DE3A")
 local HOT, HOT_LIGHT = hex("FF5A1F"), hex("FF9A4D")
 local FRONT = 106 -- how high the front goo stands, the bar and the tip lie on it
-local WORD_WIDTH, WORD_SCALE = 760, 1.75 -- the big word: at most so wide, letters at most so big
+local WORD_WIDTH, WORD_WIDTH_UPRIGHT, WORD_SCALE = 760, 480, 1.75 -- the big word: at most so wide, letters at most so big
 local PATIENCE = 6 -- seconds. Nobody took over: the word lands alone
-local WORD_Y = 180
+local WORD_Y, WORD_Y_UPRIGHT = 180, 340
+local EYES_X, EYES_X_UPRIGHT = 470, 210 -- the pairs in the front goo
 
 -- place across the screen, down, size, colour, and the model that belongs there
 local PLANETS = {
@@ -52,6 +54,8 @@ local rng = Random.new(11)
 local gui: ScreenGui
 local scale: UIScale
 local stage: Frame
+local upright = false
+local bigWord = ""
 local ribbon: Frame
 local ribbonWord: TextLabel
 local splat: Frame
@@ -113,9 +117,14 @@ local function outline(parent: Instance, thickness: number)
 end
 
 -- the same sizes as client/UI: laid out for 1280 x 720, a little bigger on touch screens
+local function isUpright(): boolean
+	local view = gui.AbsoluteSize -- the camera hears about a turned phone later
+	return view.Y > view.X and Screen.handheld()
+end
+
 local function rescale()
 	local view = gui.AbsoluteSize
-	local s = math.min(view.X / 1280, view.Y / 720)
+	local s = if isUpright() then math.min(view.X / 720, view.Y / 1280) else math.min(view.X / 1280, view.Y / 720)
 	if UserInputService.PreferredInput == Enum.PreferredInput.Touch then
 		s *= 1.1
 	end
@@ -281,6 +290,7 @@ end
 
 -- big letters, each a little out of line. They stand still: only the goo behind them moves
 local function setWord(text: string)
+	bigWord = text
 	for _, child in word:GetChildren() do
 		child:Destroy()
 	end
@@ -291,7 +301,7 @@ local function setWord(text: string)
 		widths[i] = wide + 3
 		total += wide + 3
 	end
-	local k = math.min(WORD_SCALE, WORD_WIDTH / math.max(total, 1))
+	local k = math.min(WORD_SCALE, (if upright then WORD_WIDTH_UPRIGHT else WORD_WIDTH) / math.max(total, 1))
 	new("UIScale", { Scale = k, Parent = word })
 	local x = -total / 2
 	for i = 1, #text do
@@ -331,7 +341,7 @@ local function setWord(text: string)
 			if old then
 				old:Destroy()
 			end
-			local eye = buildEye(holder, UDim2.new(0.5, side * 470 + n * 58 - 29, 0, 58 - n * 5), 50, 4)
+			local eye = buildEye(holder, UDim2.new(0.5, side * (if upright then EYES_X_UPRIGHT else EYES_X) + n * 58 - 29, 0, 58 - n * 5), 50, 4)
 			eye.late = side + 1.5 -- a pair blinks together
 			eye.ball.Name = `Eye{side}{n}`
 			table.insert(eyes, eye)
@@ -362,6 +372,22 @@ local function buildRibbon()
 		TextColor3 = WHITE,
 		Parent = ribbon,
 	})
+end
+
+-- the phone was turned: another place for the words, and more to the sides
+local function turnPicture()
+	local now = isUpright()
+	if now == upright then
+		return
+	end
+	upright = now
+	Sea.turn(now)
+	local y = if now then WORD_Y_UPRIGHT else WORD_Y
+	splat.Position, word.Position, rays.Position = UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, 0, 0, y)
+	ribbon.Position = UDim2.new(0.5, -30, 0, y - 126)
+	if bigWord ~= "" then
+		setWord(bigWord)
+	end
 end
 
 local function setRibbon(text: string)
@@ -605,6 +631,8 @@ function Backdrop.start()
 	buildSplat()
 	buildRibbon()
 	rims = { buildRim(29, 150, 34), buildRim(30, 132, 0) }
+	turnPicture()
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(turnPicture)
 	Backdrop.fx = layer("Fx", 20, stage)
 	Backdrop.controls = layer("Controls", 40, stage)
 	Backdrop.splat = splat

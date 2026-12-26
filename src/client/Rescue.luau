@@ -27,6 +27,7 @@ type Fallen = {
 	from: Attachment,
 	to: Attachment,
 	line: Beam,
+	dome: BasePart,
 	edge: Highlight,
 	pose: (Outfit.Worn) -> (),
 }
@@ -204,6 +205,9 @@ local function build(player: Player): Fallen
 	line.Transparency = NumberSequence.new(0.1)
 	line.Enabled = false
 	line.Parent = holder
+	local dome = piece(folder, WAITING, Vector3.one * 0.1, Enum.PartType.Ball)
+	dome.Material = Enum.Material.ForceField
+	dome.Transparency = 1
 	-- a crowd may stand on top of them: their outline shows through it
 	local edge = Instance.new("Highlight")
 	edge.FillTransparency = 1
@@ -229,6 +233,7 @@ local function build(player: Player): Fallen
 		from = from,
 		to = to,
 		line = line,
+		dome = dome,
 		edge = edge,
 		pose = function(worn)
 			poseFallen(s, worn)
@@ -276,6 +281,17 @@ local function drawCircle(s: Fallen, feet: Vector3)
 		-- it fills up from the top of the screen
 		part.CFrame = CFrame.new(feet + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, -(i - 0.5) / PIECES * 2 * math.pi, 0) * CFrame.new(0, 0, -radius)
 	end
+end
+
+-- no monster gets in here (server/Horde). It grows as fast as the server pushes them out
+local function drawDome(s: Fallen, feet: Vector3)
+	local away = if s.up then span(s.up, 0, BURST) else 0
+	local grown = math.min(s.clock * P.ShelterSpeed, P.ReviveRange)
+	local dome = s.dome
+	dome.Size = Vector3.one * 2 * grown * (1 + 0.45 * (1 - (1 - away) ^ 2))
+	dome.CFrame = CFrame.new(feet)
+	dome.Color = WAITING:Lerp(FILLED, if s.up then 1 else s.fill)
+	dome.Transparency = away
 end
 
 local function drawStars(s: Fallen)
@@ -416,6 +432,7 @@ local function stepFallen(s: Fallen, dt: number): boolean
 	wear(s.player, s.pose)
 	stepHelper(s, root.Position, progress > 0, dt)
 	drawCircle(s, root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight, 0))
+	drawDome(s, root.Position - Vector3.new(0, root.Size.Y / 2 + humanoid.HipHeight, 0))
 	drawStars(s)
 	drawLine(s)
 	drawEdge(s)

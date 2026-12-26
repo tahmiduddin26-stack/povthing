@@ -34,7 +34,7 @@ local function statusOf(style: Extras.Style, profile: any): string
 	elseif profile.styles[style.id] then
 		return `{what}: YOURS`
 	elseif style.prize then
-		return `{what}: DAY 7 ONLY`
+		return `{what}: DAY {style.prize} ONLY`
 	end
 	return `{what}: {UI.number(style.coins)} COINS`
 end
@@ -287,7 +287,7 @@ function Style.build(menu: any, area: Frame): any
 		elseif owned then
 			main.set("EQUIP", nil, true, "teal")
 		elseif chosen.prize then
-			main.set("DAY 7 REWARD", "gift", false, "yellow")
+			main.set(`DAY {chosen.prize} REWARD`, "gift", false, "yellow")
 		else
 			main.set(`BUY {UI.number(chosen.coins)}`, "coin", short <= 0, "yellow")
 		end

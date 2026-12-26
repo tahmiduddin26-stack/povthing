@@ -1,6 +1,6 @@
 # How the game is put together
 
-Roblox horde shooter seen from above. Monsters flood the floor, platforms are safe for a few seconds, then they sink. Kids 8 to 14, phone first, landscape only.
+Roblox horde shooter seen from above. Monsters flood the floor, platforms are safe for a few seconds, then they sink. Kids 8 to 14, phone first. Phones and tablets play in portrait or landscape, computers and consoles always in landscape.
 Everything lives in `src/` and syncs with Rojo. Numbers live in `src/shared`, never in the modules. The server decides everything that matters.
 
 ## Rules for all code
@@ -171,7 +171,7 @@ GET UP (`Revive`) or GIVE UP (`GiveUp`) end it earlier. With none left the resul
 
 ## Picking up a team mate (client/Rescue, the look only)
 
-The server counts (`Down`, `Reviving`, `Player.ReviveRange`, `ReviveTime`). A hero who is down sits on the floor with stars around the head, inside a circle of exactly `ReviveRange` that fills up while somebody helps. The helper's left hand reaches out on a line of light, the gun goes on shooting. `Revived` calls `Rescue.up`: pull, spin, fists up. Poses go through `Outfit.overlays`, client/Cheer goes first. R15 heroes stay upright while down (no PlatformStand), old R6 avatars still fall over. client/PowerHud points an arrow at whoever is down out of sight. `client/NameTags` puts names over all other players and a DOWN! HELP! sign over whoever is down. While anybody is down the crew gets no XP and no cards open.
+The server counts (`Down`, `Reviving`, `Player.ReviveRange`, `ReviveTime`). A hero who is down sits on the floor with stars around the head, inside a circle of exactly `ReviveRange` that fills up while somebody helps. The helper's left hand reaches out on a line of light, the gun goes on shooting. `Revived` calls `Rescue.up`: pull, spin, fists up. Poses go through `Outfit.overlays`, client/Cheer goes first. R15 heroes stay upright while down (no PlatformStand), old R6 avatars still fall over. client/PowerHud points an arrow at whoever is down out of sight. `client/NameTags` puts names over all other players and a DOWN! HELP! sign over whoever is down. While anybody is down the crew gets no XP and no cards open. Whoever stands in the circle cannot be hurt, nor for `Player.HelperSafe` seconds after the pull, and who got up is safe for `ReviveSafe`: the run message `Safe` { userId, seconds } draws the bubble (0 = they walked away). No monster gets near who is down: `Target.shelter` (server/Horde `shelter`) grows to `ReviveRange` at `ShelterSpeed` and carries everybody to its edge, bosses too; client/Rescue draws it as a dome. Once nobody stands the world still runs for `ShelterTime`, so the last one down gets it too. The camera comes closer to a hero who is down (`CameraRig.setClose`, `Camera.Down`), hides platforms in the way and stays until the jump is over. The revive card keeps to the lower edge on every screen (`Hud.placeDown`), all buttons and Roblox's own stick are away meanwhile.
 
 ## Who the monsters go for (server/Horde `choose`, `hunt`, `idlest`, GameConfig.Crowd)
 
@@ -234,8 +234,11 @@ Admin command `Power { kind }` puts one in front of you.
 
 - Planet 3 opens the moment planet 2 is beaten. Planets 4 to 6 need 5, 8 and 11 minutes of runs, later ones 15 to 50
   (`shared/Planets`, the same numbers in `tools/balance.py`: 4 planets in 30 minutes, the whole game in 37 hours).
-- Day 7 pays coins and something never for sale: `prize = true` in `shared/Extras`, one for each week in that order
-  (`Economy.dailyReward(streak)`). After the last one it pays only coins. A new prize is a new entry with `prize`, nothing else.
+- `daily.streak` counts the days played: a missed day costs nothing. Who leaves without claiming gets that day's reward with the
+  next visit (`payForgotten` in `RewardService`), so what a screen promises for tomorrow is always true (`Economy.tomorrow`).
+- Day 2 gives the BUZZ gun (`Economy.DAILY_GUNS`), coins for who has it. Days 7, 8 and 14 add a style never for sale: `prize = day`
+  in `shared/Extras`. A new prize is a new entry with `prize`, nothing else. The other days pay coins (`Economy.dailyReward`).
+- The results show TOMORROW with the name when it is something to keep, until the DAILY page was seen that day (`client/Results`).
 - The DAILY page comes up by itself once a day (`profile.tomorrow`): back in the hub after a run, 8 minutes played today, standing
   still in nobody's way (`HubHud.showTomorrow`). It claims today's reward first, then shows tomorrow's.
 - Badges are read from the save on every change, ids in `GameConfig.Badges`, pictures from `assets/ui/badge.py`. Roblox gives 5 free
@@ -288,7 +291,9 @@ Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i 
 - **Crews:** more players = more monsters (`SpawnPerExtraPlayer`), tougher bosses (`HpPerExtraPlayer`), tougher and harder hitting monsters (`CrewHp`, `CrewDamage`). The first planets are gentle alone (`DamageScale`), less so with friends (`DamageScaleCrew`). XP is divided by the spawn factor, so friends do not level faster.
 - **Volume:** `settings.music` and `settings.sfx` are 0 to 1. Old saves had booleans, `DataService.volumes` converts them.
 - **Calm music:** `client/Sound` plays the card screen's muffled music during the ride between sectors too (Bus `Trip`).
-- **Landscape only:** `default.project.json` (StarterGui) and `src/first`.
+- **Portrait and landscape:** `src/first/Screen` says which way the screen is and locks it. Phones and tablets load upright (`default.project.json`, `src/first`), then `client/ScreenChoice` asks once, PORTRAIT or LANDSCAPE, with a live fight under each (`client/ScreenDemo`). The answer is `settings.screen`; SETTINGS has a button for it. Computers, consoles and VR are always landscape and never see any of this.
+- **Upright layouts:** a layout asks `UI.isUpright()` (720 x 1280 instead of 1280 x 720). The camera has its own values in `GameConfig.Camera.Upright`. The right side of the top row stands beside Roblox's buttons, the left and the middle below them (`UI.topRow`). Done: loading, tutorial, fight, upgrade cards, down card, results (`layOut` in Results), hub. Only shrunk to fit so far (`UI.atLeast`): menus, intro, flights, sector trip, reveals.
+- **Testing on a phone in Studio:** set the attribute `NoSave` = true on ServerStorage first (Studio only: everybody is a new player and nothing is saved), then `StudioDeviceSimulatorService:SetDeviceAsync("iphone_13")` and a normal Play. It does not reach the windows of a multiplayer test. The player attribute `PickScreen` ("portrait" / "landscape") answers the question. Remove `NoSave` afterwards.
 - **Two players in Studio:** `StudioTestService:ExecuteMultiplayerTestAsync(2, {})` from the edit side, results come back through `EndTest`. The test players save under the user ids -1 and -2.
 
 ## Size of the arena and of bosses
