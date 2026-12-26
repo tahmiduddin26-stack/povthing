@@ -57,6 +57,8 @@ type Fighter = {
 	hp: number,
 	hurtAt: number,
 	guard: Guard.Guard,
+	dashAt: number, -- os.clock() of the last dash that kept them safe: the run clock stands still during cards
+	landedAt: number, -- and of the last slam
 	safeUntil: number,
 	down: boolean,
 	out: boolean, -- left the run
@@ -1354,6 +1356,11 @@ function RunService.safest(players: { Player }, wanted: number): number
 	end)
 end
 
+-- for the statistics
+local function report(run: Run, f: Fighter, how: string)
+	Progress.runEnded(f.player, run.level.index, run.sector, how, run.clock - run.startedAt)
+end
+
 function RunService.finish(run: Run, win: boolean)
 	if not runs[run.id] or run.won ~= nil then
 		return
@@ -1363,6 +1370,7 @@ function RunService.finish(run: Run, win: boolean)
 	local results = {} -- everybody is paid first: the wins decide where the crew may go
 	for _, f in run.fighters do
 		if not f.out then
+			report(run, f, if win then "Won" else "Died")
 			local ok, rewards = pcall(Progress.finishRun, f.player, resultFor(run, f, win))
 			if ok then
 				results[f] = rewards
@@ -1430,6 +1438,7 @@ end
 local function leave(run: Run, f: Fighter, _: any?)
 	if not run.school and run.won == nil and (run.state ~= "loading" or run.clock > run.startedAt) then
 		-- leaving early still pays for what was done, and a beaten boss stays beaten
+		report(run, f, if run.state == "ending" then "Won" elseif f.down then "Died" else "Left")
 		pcall(Progress.finishRun, f.player, resultFor(run, f, run.state == "ending"))
 	end
 	local before = present(run)
@@ -1722,6 +1731,8 @@ local function enlist(run: Run, player: Player, index: number): Fighter
 		hp = 0,
 		hurtAt = -10,
 		guard = Guard.new(),
+		dashAt = -100,
+		landedAt = -100,
 		safeUntil = 2,
 		down = false,
 		out = false,
@@ -2244,6 +2255,19 @@ local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 		if school and not school.again and at == school.reached + 1 and GameConfig.School.Steps[at] then
 			school.reached = at
 			Progress.tutorial(f.player, school.id, at)
+		end
+	end,
+	Dash = function(run, f)
+		if run.state == "playing" and not f.down and os.clock() - f.dashAt >= P.DashSafeEvery then
+			f.dashAt = os.clock()
+			f.safeUntil = math.max(f.safeUntil, run.clock + P.DashSafe)
+		end
+	end,
+	-- a slam hit the ground
+	Slammed = function(run, f)
+		if run.state == "playing" and not f.down and os.clock() - f.landedAt >= P.SlamSafeEvery then
+			f.landedAt = os.clock()
+			f.safeUntil = math.max(f.safeUntil, run.clock + P.SlamSafe)
 		end
 	end,
 	Hook = function(run, f, data)

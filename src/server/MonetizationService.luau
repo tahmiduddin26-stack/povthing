@@ -2,6 +2,7 @@
 -- Everything sold for Robux: who owns which pass, handing out products exactly once, and the server-wide coin boost.
 -- Nothing random is sold. Items with id 0 are free in Studio and closed everywhere else.
 
+local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +36,25 @@ end
 -- fn(player, key) when a pass turns out to be owned for the first time
 function MonetizationService.onPass(fn: (Player, string) -> ())
 	table.insert(passListeners, fn)
+end
+
+-- STATISTICS ------------------------------------------------------------------------------------------------------
+
+local offers: { [Player]: { [string]: string } } = {} -- the last offer of each thing, until it is bought
+
+local function opened(player: Player, key: string)
+	local mine = offers[player] or {}
+	offers[player] = mine
+	mine[key] = HttpService:GenerateGUID(false)
+	Progress.offer(player, mine[key], 1, key, if Economy.PASSES[key] then "Pass" else "Product")
+end
+
+local function sold(player: Player, key: string)
+	local mine = offers[player]
+	if mine and mine[key] then
+		Progress.offer(player, mine[key], 2, key, if Economy.PASSES[key] then "Pass" else "Product")
+		mine[key] = nil
+	end
 end
 
 -- PASSES ----------------------------------------------------------------------------------------------------------
@@ -108,6 +128,7 @@ local function onPassPrompt(player: Player, id: number, purchased: boolean)
 		if pass.id == id and ownsPass(player, id) ~= false and DataService.get(player) then
 			boughtNow[player] = boughtNow[player] or {}
 			boughtNow[player][key] = true
+			sold(player, key)
 			givePass(player, key)
 			DataService.toast(player, `{pass.title} IS YOURS!`, "good")
 			DataService.save(player)
@@ -214,6 +235,7 @@ local function processReceipt(receipt: any): Enum.ProductPurchaseDecision
 			table.remove(profile.receipts, 1)
 		end
 		giveProduct(player, profile, key)
+		sold(player, key)
 		DataService.changed(player)
 	end
 	while canSave and not DataService.save(player) do
@@ -258,7 +280,9 @@ local function buyWithRobux(player: Player, data: any): (boolean, string)
 			DataService.changed(player)
 		end
 		return true, "FREE IN STUDIO"
-	elseif pass then
+	end
+	opened(player, key)
+	if pass then
 		MarketplaceService:PromptGamePassPurchase(player, item.id)
 	else
 		MarketplaceService:PromptProductPurchase(player, item.id)
@@ -278,6 +302,7 @@ function MonetizationService.init()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		boughtNow[player] = nil
+		offers[player] = nil
 	end)
 end
 

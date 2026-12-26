@@ -939,6 +939,16 @@ function Game.init()
 	Bus.on("Reroll", function()
 		action:FireServer("Reroll")
 	end)
+	Bus.on("Dash", function()
+		if State.run then
+			action:FireServer("Dash")
+		end
+	end)
+	Bus.on("Slam", function()
+		if State.run then
+			action:FireServer("Slammed")
+		end
+	end)
 	Bus.on("UltPressed", function()
 		local run = State.run
 		if run and run.ult >= 1 and not run.paused and not run.down then

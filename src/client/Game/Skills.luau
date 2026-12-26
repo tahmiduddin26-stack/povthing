@@ -146,7 +146,7 @@ end
 
 -- the HOOK button pulses while there is something to pull on. Nothing on the screen looks like a button that is none
 local function stepReach(run: State.Run)
-	if not run.skills.hook or clock < hookAt or run.down or pull or Swinger.target or Swinger.busy() or Parkour.locked == "Hook" then
+	if not run.skills.hook or clock < hookAt or run.down or pull or Swinger.target or Swinger.wait or Swinger.busy() or Parkour.locked == "Hook" then
 		run.hookReach = false
 	elseif clock >= lookAt then
 		lookAt = clock + 0.1
@@ -515,7 +515,7 @@ function Skills.step(time: number, dt: number)
 	clock = time
 	stepPull(run)
 	Swinger.step(dt, not run.down and not pull and Parkour.locked ~= "Hook")
-	run.swing = Swinger.word()
+	run.swing, run.swingWait = Swinger.word(), Swinger.wait
 	stepReach(run)
 	Ropes.step(dt)
 	for i = #toys, 1, -1 do

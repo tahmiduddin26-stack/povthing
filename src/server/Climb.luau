@@ -77,6 +77,7 @@ export type Enemy = {
 	rest: number, -- does not climb again before this clock
 	-- falling
 	mind: ((e: Enemy, dt: number) -> ())?, -- moves it instead of the chase (server/Lairs)
+	aiming: Target?, -- the player its next shot is for
 	golden: boolean?, -- the jackpot of the run (server/Golden)
 	mx: number, -- walking speed right now
 	mz: number,

@@ -30,6 +30,8 @@ local site: Swinger.Site? = nil
 local folder: Folder? = nil
 local button: TextButton
 local word: TextLabel
+local box: Frame
+local GREEN = Color3.fromHex("5FCB3A")
 local beckon: (boolean) -> ()
 local reading = false -- a menu is open
 local chain, last, before = 0, 0, 0
@@ -50,12 +52,12 @@ local function buildButton()
 		Parent = UI.root("HubSwing", 9),
 	})
 	local full = UI.new("UICorner", { CornerRadius = UDim.new(1, 0) })
-	local box = UI.new("Frame", {
+	box = UI.new("Frame", {
 		Name = "Box",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(100, 100),
-		BackgroundColor3 = Color3.fromHex("5FCB3A"),
+		BackgroundColor3 = GREEN,
 		ZIndex = 2,
 		Parent = button,
 	}, { full, UI.stroke(5), UI.shadow(6, 5) })
@@ -156,12 +158,14 @@ local function step(dt: number)
 		chain, last, before = 0, 0, 0
 		Swinger.chain(0, 0)
 	end
-	local text = if reading then nil else Swinger.word()
+	local wait = Swinger.wait
+	local text = if reading then nil elseif wait then tostring(math.max(math.ceil(wait), 1)) else Swinger.word()
+	box.BackgroundColor3 = if wait then UI.Colors.Line else GREEN
 	button.Visible = text ~= nil
 	if text then
 		place()
 	end
-	beckon(text ~= nil and not Swinger.busy())
+	beckon(text ~= nil and not wait and not Swinger.busy())
 	if text and word.Text ~= text then
 		word.Text = text
 	end

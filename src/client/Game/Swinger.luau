@@ -43,6 +43,7 @@ local WORDS = { Swing = "SWING", Launch = "LAUNCH" } :: { [string]: string }
 
 local Swinger = {}
 Swinger.target = nil :: Anchor? -- what the hook would take right now
+Swinger.wait = nil :: number? -- a swing is in reach, but it comes back only after so many seconds: the last one was held too long
 
 local site: Site? = nil
 local time = 0
@@ -51,6 +52,7 @@ local pending: { at: number, anchor: Anchor }? = nil -- the hook is on its way
 local on: Anchor? = nil
 local rest: number? = nil -- the last anchor does not take the hook again at once
 local restUntil = 0
+local tiredUntil = 0 -- no swings before that, launches still work
 local flyUntil = 0 -- speed lines after a launch
 local rays = RaycastParams.new()
 rays.FilterType = Enum.RaycastFilterType.Include
@@ -115,7 +117,17 @@ local function worldOf(s: Site, a: Anchor): Vector3
 	return s.origin + Vector3.new(a.x, a.y, a.z)
 end
 
-local function look(s: Site): Anchor?
+local function ofKind(s: Site, kind: string): { Anchor }
+	local list = {}
+	for _, a in s.anchors do
+		if a.kind == kind then
+			table.insert(list, a)
+		end
+	end
+	return list
+end
+
+local function look(s: Site, kind: string?): Anchor?
 	local at = Movement.position - s.origin
 	local flying = Movement.flying()
 	local way = if flying then Movement.bearing() else Movement.heading()
@@ -128,12 +140,21 @@ local function look(s: Site): Anchor?
 		way.Z,
 		if flying then Swings.AirCone else Swings.Cone,
 		s.range,
-		s.anchors,
+		if kind then ofKind(s, kind) else s.anchors,
 		if time < restUntil then rest else nil,
 		function(x, y, z)
 			return workspace:Raycast(from, s.origin + Vector3.new(x, y, z) - from, rays) == nil
 		end
 	)
+end
+
+-- what the hook may take now, and whether a swing in reach has to wait
+local function choose(s: Site): (Anchor?, boolean)
+	if time >= tiredUntil then
+		return look(s), false
+	end
+	local a = look(s, "Launch")
+	return a, a == nil and look(s, "Swing") ~= nil
 end
 
 -- "SWING", "LAUNCH" or nil: what the button would do
@@ -156,10 +177,14 @@ function Swinger.press(): boolean
 	elseif on then
 		return true
 	end
-	local a = look(s) -- the mark may be a moment old
-	if not a then
+	local a, waits = choose(s) -- the mark may be a moment old
+	if waits then
+		UI.sound("Error")
+		return true
+	elseif not a then
 		return false
 	end
+	Swinger.wait = nil
 	on, pending = a, { at = time + H.Out, anchor = a }
 	Swinger.target = nil
 	local at = worldOf(s, a)
@@ -185,6 +210,10 @@ local function finish(s: Site)
 	on, pending = nil, nil
 	rest, restUntil = a.id, time + Swings.Rest
 	flyUntil = time + 0.6
+	if a.kind == "Swing" and Parkour.slipped then
+		Parkour.slipped = false
+		tiredUntil = time + Swings.Swing.Tired
+	end
 	lookAt = 0
 	Ropes.free(Players.LocalPlayer)
 	if s.released then
@@ -242,13 +271,13 @@ function Swinger.open(s: Site)
 	Swinger.close()
 	buildSigns()
 	site = s
-	time, lookAt, restUntil, flyUntil, counterUntil = 0, 0, 0, 0, 0
+	time, lookAt, restUntil, tiredUntil, flyUntil, counterUntil = 0, 0, 0, 0, 0, 0
 	rest = nil
 	rays.FilterDescendantsInstances = if s.solid then { s.solid } else {}
 end
 
 function Swinger.close()
-	site, on, pending, Swinger.target = nil, nil, nil, nil
+	site, on, pending, Swinger.target, Swinger.wait = nil, nil, nil, nil, nil
 	CameraRig.setPull(1)
 	if counter then
 		counter.Enabled = false
@@ -278,10 +307,11 @@ function Swinger.step(dt: number, free: boolean)
 		finish(s) -- let go, jumped, slammed or bumped into something
 	end
 	if on or not free then
-		Swinger.target = nil
+		Swinger.target, Swinger.wait = nil, nil
 	elseif time >= lookAt then
 		lookAt = time + LOOK_EVERY
-		Swinger.target = look(s)
+		local a, waits = choose(s)
+		Swinger.target, Swinger.wait = a, if waits then tiredUntil - time else nil
 	end
 	local shown = on or Swinger.target
 	if s.view then

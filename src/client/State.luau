@@ -40,6 +40,7 @@ export type Run = {
 	revives: number, -- free revives left
 	skills: { hook: Skill?, gadget: Skill? }, -- nil = not unlocked yet, no button
 	hookReach: boolean?, -- the HOOK skill is ready and has something to pull on
+	swingWait: number?, -- seconds until a swing in reach works again, after one that was held too long
 	swing: string?, -- "SWING" or "LAUNCH" while an anchor is in reach of the hook, also without the HOOK skill
 	camp: number?, -- 0..1, how long you have been on the same high spot
 }

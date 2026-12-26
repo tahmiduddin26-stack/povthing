@@ -59,6 +59,7 @@ export type Body = {
 
 local Parkour = {}
 Parkour.locked = nil :: string? -- the kind of move that holds the body
+Parkour.slipped = false -- the last swing was held until the rope slipped
 Parkour.lean = nil :: Vector3? -- on a rope: where the head points
 -- Movement fills these in
 Parkour.fling = (function() end) :: (velocity: Vector3, seconds: number, hold: number) -> ()
@@ -447,6 +448,7 @@ function update.Swing(m, dt, body)
 	end
 	local let = m.time > S.Least and m.held ~= nil and not m.held()
 	if let or m.time > S.Time or m.away > S.Stuck then
+		Parkour.slipped = not let and m.time > S.Time
 		letGo(m, false)
 		return false
 	end
@@ -904,6 +906,7 @@ function Parkour.swing(at: Vector3, rope: number, way: Vector3, held: () -> bool
 	end
 	Parkour.cancel()
 	local offset = r.Position - at
+	Parkour.slipped = false
 	local m = blank("Swing", "Swing", way, r.Position, Swings.Swing.Time + 0.2)
 	m.a, m.held, m.aim = at, held, aim
 	m.spin = Swings.start(r.AssemblyLinearVelocity, offset, way)

@@ -18,6 +18,7 @@ local UI = require(script.Parent.UI)
 local Bosses = require(ReplicatedStorage.Shared.Bosses)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Gates = require(ReplicatedStorage.Shared.Gates)
+local Swings = require(ReplicatedStorage.Shared.Swings)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -627,7 +628,15 @@ local function stepSkill(round: Round, skill: State.Skill?, down: boolean)
 end
 
 local function stepButtons(run: State.Run)
-	if run.swing and not run.down then -- an anchor is in reach: free, whatever the hook itself is doing
+	local wait = run.swingWait
+	if wait and not run.down then -- the last swing was held too long
+		hook.button.Visible = true
+		setCharge(hook, 1 - wait / Swings.Swing.Tired)
+		local text = tostring(math.max(math.ceil(wait), 1))
+		if hook.label.Text ~= text then
+			hook.label.Text = text
+		end
+	elseif run.swing and not run.down then -- an anchor is in reach: free, whatever the hook itself is doing
 		hook.button.Visible = true
 		setCharge(hook, 1)
 		if hook.label.Text ~= run.swing then

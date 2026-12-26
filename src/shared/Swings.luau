@@ -17,6 +17,7 @@ Swings.Rest = 1.1 -- seconds until the same anchor takes the hook again
 -- SWING: hold to swing, let go or jump to fly
 Swings.Swing = {
 	Time = 5, -- longest swing, then the rope slips
+	Tired = 5, -- seconds without a swing after it slipped. Letting go in time costs nothing
 	Least = 0.28, -- a short tap still swings this long
 	Shortest = 9, -- of the rope
 	Reel = 60, -- studs per second the rope gets shorter

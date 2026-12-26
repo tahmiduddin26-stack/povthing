@@ -56,6 +56,7 @@ HOOK and GADGET: numbers and target picking in `shared/Skills`, what they do in 
 The pull itself is a parkour move (`Parkour.hook`), so it counts for FLOW and chains into the others.
 HOOK ANCHORS (rings to swing on and launch from, free, for everybody): numbers and physics in `shared/Swings`, places in `shared/Layouts/Anchors` (part of the layout, checked by `tools/check_layouts.py`),
 looks in `Game/Anchors`, aiming, camera and chain counter in `Game/Swinger`, ropes in `Game/Ropes`, knock-overs and chain rewards in `server/Swings`. The hub's are `HubLayout.swings`, run by `client/HubSwing` without the server. It only tells the server which hook it holds (`HubSwing`, relayed by `server/MoveRelay`), so others see the rope.
+A swing held until the rope slips (`Swing.Time`) comes back after `Swing.Tired` seconds, the button counts them down; letting go in time costs nothing and launches always work.
 `RunAction` "Swing" `{ id }` (0 = let go); `RunEvent` `Swing` `{ userId, id }` to everybody, `SwingChain` `{ count, coins }` to the player.
 Numbers and geometry of the moves: `shared/Moves`. Clips are made in `assets/blender/parkour_anim.py`. Team mates see moves through the unreliable `Move` remote (`server/MoveRelay`, which also keeps the FLOW damage bonus).
 
@@ -226,6 +227,7 @@ Admin command `Power { kind }` puts one in front of you.
 - **Training:** `run.school` is there: no waves, lairs, golden monsters or powerups, nobody is hurt, one card break. `Coach` leads through seven lessons and sends `RunAction "Lesson"` ("Shoot", "Slam", "Ult" bring monsters once, `GameConfig.School.Lessons`; "Over" ends it). After `School.Longest` seconds the server ends it by itself.
 - **After it:** `RunEvent` `SchoolOver` `{ lead }`. The clock never goes back: `run.lead` = seconds of training, and sectors, difficulty and the timer count from there. Leaving during the first training saves nothing, it comes again.
 - **Skip:** the SKIP chip, or D-pad up on a controller (input context `School`, on only during the training).
+- **Statistics** (`Progress`, only sent by the published game): custom event `RunEnded` (value = seconds; planet, sector, Won/Died/Left), funnel `Planets` (`MILES`, planets opened), funnel `Robux` (offer opened, bought; item, pass or product, hub or run).
 - **Funnel:** `RunAction "Taught"` and the film log `GameConfig.School.Steps` in order as the funnel "Tutorial" (`Progress.tutorial`), first training only. `School.reached` is the last step logged; do not call it `step`, that is the method.
 
 ## Coming back (server/Reminders, server/Badges, client/Menus/Tomorrow, client/StylePicture)
@@ -251,6 +253,8 @@ The server decides all of it. One object of each per run, on the run clock (stan
   Tiers 0..5: none, HOT, WILD, RAMPAGE, UNSTOPPABLE, MONSTROUS. Over the top of tier 5 = OVERDRIVE.
 - **Bonuses** (fire rate, damage, move speed, pickup reach): `GameConfig.Rampage.Bonus[1..6]`, 6 = overdrive. They travel as the hidden card `Stats.RAMPAGE` ("~Rampage" = 1..6)
   in the usual `Build` message, and `Stats.compute` applies them, so client and server count the same. Lists of cards on screen must skip ids that are in no `Weapons` list.
+- **Monster shots:** `Run.MaxShots` caps those in the air per player they are meant for (`shotsAt` in `server/Horde`), further shooters hold fire. Final monsters are not capped.
+- **Safe dash:** `RunAction` "Dash" makes the hero safe for `Player.DashSafe` seconds, at most every `DashSafeEvery`. "Slammed" does the same when a slam hits the ground (`SlamSafe`, `SlamSafeEvery`).
 - **Dash in overdrive:** the client's Movement must use `GameConfig.Rampage.DashCooldown` instead of `Player.DashCooldown` between `Overdrive` on and off.
 - **Chains** (`GameConfig.Chain`): kills in overdrive and some legendary cards queue booms and bolts. They go off every 0.1 s, with a limit per player and a limit on how far a chain goes.
 - **Golden monster** (`GameConfig.Golden`): an ordinary monster of the planet, one a run, runs in bursts. Everybody gets the coins at once.

@@ -86,6 +86,54 @@ function Progress.tutorial(player: Player, session: string, step: number)
 	end)
 end
 
+-- up to three things the dashboard can be split by
+local function fields(one: string, two: string?, three: string?): { [string]: string }
+	local K = Enum.AnalyticsCustomFieldKeys
+	local all: { [string]: string } = { [K.CustomField01.Name] = one }
+	if two then
+		all[K.CustomField02.Name] = two
+	end
+	if three then
+		all[K.CustomField03.Name] = three
+	end
+	return all
+end
+
+-- how far players get: planets they opened, once each. Only ever add to the end
+local MILES = { 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50 }
+
+local function reached(player: Player, profile: Profile)
+	for step, planet in MILES do
+		local name = `Reached Planet {planet}`
+		if profile.unlocked >= planet and not profile.funnel[name] then
+			profile.funnel[name] = true
+			pcall(function()
+				AnalyticsService:LogFunnelStepEvent(player, "Planets", tostring(player.UserId), step, name)
+			end)
+		end
+	end
+end
+
+-- where runs end, and how: "Won", "Died" or "Left". The value is how long it lasted
+function Progress.runEnded(player: Player, planet: number, sector: number, how: string, seconds: number)
+	pcall(function()
+		AnalyticsService:LogCustomEvent(
+			player,
+			"RunEnded",
+			math.max(math.floor(seconds), 0),
+			fields(string.format("Planet %02d", planet), `Sector {sector}`, how)
+		)
+	end)
+end
+
+-- Robux: Roblox's window came up (1), and they paid (2). `session` = this one offer
+function Progress.offer(player: Player, session: string, step: number, key: string, kind: string)
+	pcall(function()
+		local place = if player:GetAttribute("RunId") then "In a run" else "In the hub"
+		AnalyticsService:LogFunnelStepEvent(player, "Robux", session, step, if step == 1 then "Offer Opened" else "Bought", fields(key, kind, place))
+	end)
+end
+
 -- CURRENCY --------------------------------------------------------------------------------------------------------
 
 local function add(player: Player, profile: Profile, amount: number, why: string)
@@ -432,6 +480,7 @@ function Progress.finishRun(player: Player, result: RunResult): RunRewards
 	if profile.unlocked >= 4 then
 		Progress.step(player, "Planet 4")
 	end
+	reached(player, profile)
 	task.spawn(DataService.save, player)
 	return rewards
 end
@@ -440,6 +489,7 @@ function Progress.init()
 	DataService.onLoaded(function(player, profile)
 		Planets.advance(profile, false) -- the wait for a planet got shorter since they last played
 		Progress.step(player, "Joined")
+		reached(player, profile)
 	end)
 end
 

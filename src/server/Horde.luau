@@ -122,6 +122,7 @@ function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: Opt
 		since = 0,
 		rest = 0,
 		mind = nil,
+		aiming = nil,
 		mx = 0,
 		mz = 0,
 		vx = 0,
@@ -272,8 +273,9 @@ function Horde.blast(self: Horde, x: number, z: number, radius: number, reach: n
 	end
 end
 
-function Horde.bolt(self: Horde, e: Enemy, dx: number, dy: number, dz: number, speed: number, y: number?)
+function Horde.bolt(self: Horde, e: Enemy, dx: number, dy: number, dz: number, speed: number, y: number?, at: Target?)
 	local b = {
+		at = at, -- who it was meant for
 		x = e.x + dx * e.radius,
 		y = y or e.y + e.height * 0.6,
 		z = e.z + dz * e.radius,
@@ -446,22 +448,38 @@ end
 
 BossMoves.setup({ windup = windup, slam = slam, charge = charge })
 
+-- shots in the air for this player, and those about to be fired
+local function shotsAt(self: Horde, t: Target): number
+	local n = 0
+	for _, b in self.bolts do
+		n += if b.at == t then 1 else 0
+	end
+	for _, e in self.list do
+		n += if e.aiming == t and e.action then 1 else 0
+	end
+	return n
+end
+
 local function decide(self: Horde, e: Enemy, t: Target, flat: number)
 	local role = e.monster.role
 	local above = t.y - e.y
 	if role == "boss" or e.final then
 		BossMoves.next(self, e, t)
 	elseif role == "shooter" then
-		if flat < 46 then
+		if flat < 46 and shotsAt(self, t) >= GameConfig.Run.MaxShots then
+			e.cooldown = 0.5 + math.random() * 0.5 -- holds fire until some are gone
+		elseif flat < 46 then
 			local dx, dy, dz = aim(e, t)
+			e.aiming = t
 			windup(self, e, 0.45, function()
+				e.aiming = nil
 				if e.monster.tier == "elite" then
 					for i = -2, 2 do
 						local a = math.rad(i * 14)
-						self:bolt(e, dx * math.cos(a) - dz * math.sin(a), dy, dx * math.sin(a) + dz * math.cos(a), 27)
+						self:bolt(e, dx * math.cos(a) - dz * math.sin(a), dy, dx * math.sin(a) + dz * math.cos(a), 27, nil, t)
 					end
 				else
-					self:bolt(e, dx, dy, dz, 27)
+					self:bolt(e, dx, dy, dz, 27, nil, t)
 				end
 			end)
 			e.cooldown = 2.4 + math.random()
