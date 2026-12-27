@@ -81,15 +81,17 @@ GUN = dict(ra=(50, 0, -14), re=(35, 0, 0))
 
 # ---- on the ground ---------------------------------------------------------------------------------------------------
 IDLE = P(hip=(-3, 0, 0), chest=(-3, 0, 0), rl=(18, 0, 13), rk=-28, rf=(10, 0, -9), ll=(8, 0, -13), lk=-24, lf=(14, 0, 9), la=(30, 0, -14), le=50, **GUN)
-RUN_CONTACT = P(hip=(-9, 12, 0), chest=(-8, -16, 0), head=(8, 0, 0), rl=(56, 0, 2), rk=-18, rf=16, ll=(-46, 0, -2), lk=-42, lf=-34, la=(62, 0, -8), le=70, ra=(-45, 0, 10), re=62)
-RUN_DOWN = P(hip=(-12, 6, -3), chest=(-10, -8, 2), head=(10, 0, 0), rl=(34, 0, 2), rk=-46, rf=10, ll=(-14, 0, -3), lk=-104, lf=-28, la=(34, 0, -12), le=76, ra=(-20, 0, 12), re=70)
-RUN_PASS = P(hip=(-10, 0, -4), chest=(-8, 0, 3), head=(8, 0, 0), rl=(-4, 0, 2), rk=-14, rf=-6, ll=(48, 0, -4), lk=-112, lf=-14, la=(0, 0, -14), le=78, ra=(10, 0, 12), re=74)
-RUN_FLY = P(hip=(-7, -8, -2), chest=(-7, 11, 1), head=(7, 0, 0), rl=(-40, 0, 2), rk=-16, rf=-42, ll=(78, 0, -3), lk=-74, lf=4, la=(-30, 0, -14), le=66, ra=(44, 0, 8), re=68)
+# a long bounding stride: a short push on the ground, then a split in the air. The free (left) arm pumps hard
+RUN_CONTACT = P(hip=(-15, 14, 0), chest=(-9, -26, 0), head=(20, 8, 0), rl=(50, 0, 2), rk=-14, rf=14, ll=(-46, 0, -3), lk=-82, lf=-34, la=(78, 0, -14), le=88, ra=(-45, 0, 10), re=62)
+RUN_DOWN = P(hip=(-19, 7, -4), chest=(-12, -12, 3), head=(24, 4, 0), rl=(16, 0, 2), rk=-36, rf=18, ll=(20, 0, -4), lk=-136, lf=-30, la=(40, 0, -18), le=92, ra=(-20, 0, 12), re=70)
+RUN_PUSH = P(hip=(-18, -4, -3), chest=(-11, 8, 2), head=(22, -3, 0), rl=(-40, 0, 2), rk=-12, rf=-40, ll=(88, 0, -4), lk=-112, lf=-6, la=(-28, 0, -24), le=70, ra=(18, 0, 12), re=74)
+RUN_FLY = P(hip=(-14, -13, 0), chest=(-8, 24, 0), head=(18, -8, 0), rl=(-58, 0, 3), rk=-48, rf=-44, ll=(92, 0, -3), lk=-58, lf=10, la=(-64, 0, -30), le=62, ra=(44, 0, 8), re=68)
+RUN_REACH = P(hip=(-13, -15, 0), chest=(-8, 27, 0), head=(18, -9, 0), rl=(-50, 0, 3), rk=-88, rf=-40, ll=(70, 0, -3), lk=-14, lf=18, la=(-74, 0, -24), le=70, ra=(52, 0, 8), re=64)
 
-JUMP_PUSH = P(hip=(-12, 0, 0), chest=(-10, 0, 0), rl=(-22, 0, 4), rk=-8, rf=-48, ll=(40, 0, -5), lk=-70, lf=-20, la=(120, 0, -30), le=25, **GUN)
-JUMP_UP = P(hip=(-4, 0, 0), chest=(6, 0, 0), rl=(-30, 0, 6), rk=-34, rf=-46, ll=(88, 0, -8), lk=-96, lf=-22, la=(155, 0, -38), le=20, **GUN)
-FALL_A = P(hip=(4, 0, 3), chest=(-8, 0, -4), rl=(48, 0, 16), rk=-62, rf=-10, ll=(-12, 0, -20), lk=-48, lf=-30, la=(150, 0, -62), le=30, **GUN)
-FALL_B = P(hip=(4, 0, -3), chest=(-8, 0, 4), rl=(10, 0, 20), rk=-50, rf=-30, ll=(42, 0, -16), lk=-66, lf=-10, la=(125, 0, -78), le=42, **GUN)
+JUMP_PUSH = P(hip=(-16, 8, 0), chest=(-10, -14, 0), head=(14, 0, 0), rl=(-34, 0, 4), rk=-10, rf=-48, ll=(66, 0, -5), lk=-92, lf=-20, la=(120, 0, -34), le=40, **GUN)
+JUMP_UP = P(hip=(-14, 6, 0), chest=(0, -10, 0), head=(12, 0, 0), rl=(-56, 0, 8), rk=-52, rf=-46, ll=(100, 0, -8), lk=-62, lf=-10, la=(150, 0, -56), le=16, **GUN)
+FALL_A = P(hip=(-4, 6, 5), chest=(-6, -8, -6), head=(10, 0, 0), rl=(68, 0, 18), rk=-70, rf=-10, ll=(-34, 0, -20), lk=-52, lf=-34, la=(130, 0, -84), le=24, **GUN)
+FALL_B = P(hip=(-2, -4, -5), chest=(-10, 6, 6), head=(10, 0, 0), rl=(20, 0, 28), rk=-60, rf=-30, ll=(64, 0, -22), lk=-84, lf=-10, la=(96, 0, -100), le=36, **GUN)
 SQUASH = P(hip=(-22, 0, 0), chest=(-26, 0, 0), head=(26, 0, 0), rl=(92, 0, 26), rk=-112, rf=(42, 0, -20), ll=(82, 0, -26), lk=-112, lf=(50, 0, 20), la=(-30, 0, -62), le=30, **GUN)
 TUCK = P(chest=(-42, 0, 0), head=(-26, 0, 0), rl=(118, 0, 8), rk=-128, rf=-20, ll=(118, 0, -8), lk=-128, lf=-20, la=(62, 0, 16), le=70, ra=(62, 0, -16), re=70)
 SKID = P(hip=(26, 22, -6), chest=(-14, -10, 4), head=(-10, 0, 0), rl=(38, 0, 10), rk=-6, rf=28, ll=(26, 0, -16), lk=-84, lf=16, la=(40, 0, -95), le=20, **GUN)
@@ -116,8 +118,8 @@ def wall(pose, bob):
     return mix(pose, hip=(x + 2, y, -WALL_LEAN), chest=(-6, -y, 9), head=(6, 0, 10), la=(38, 0, -112), le=10, ra=(50, 0, -8), re=40, pos=(0.5, bob, 0))
 
 
-CLIMB_A = P(hip=(6, 0, 9), chest=(-8, 0, -12), head=(26, 0, 4), la=(172, 0, -10), le=8, ra=(98, 0, 26), re=78, rl=(96, 0, 40), rk=-104, rf=10, ll=(4, 0, -12), lk=-20, lf=-30, pos=(0, 0.12, 0))
-CLIMB_B = P(hip=(8, 0, 0), chest=(-10, 0, 0), head=(26, 0, 0), la=(140, 0, -18), le=48, ra=(140, 0, 18), re=48, rl=(48, 0, 28), rk=-64, rf=-6, ll=(48, 0, -28), lk=-64, lf=-6, pos=(0, -0.14, 0))
+CLIMB_A = P(hip=(4, 14, 14), chest=(-6, -18, -18), head=(30, 6, 6), la=(182, 0, -6), le=2, ra=(70, 0, 36), re=96, rl=(122, 0, 46), rk=-128, rf=10, ll=(-18, 0, -10), lk=-8, lf=-40, pos=(0, 0.22, 0))
+CLIMB_B = P(hip=(14, 0, 0), chest=(-16, 0, 0), head=(32, 0, 0), la=(128, 0, -30), le=70, ra=(128, 0, 30), re=70, rl=(56, 0, 40), rk=-92, rf=-6, ll=(56, 0, -40), lk=-92, lf=-6, pos=(0, -0.3, 0))
 
 ZIP_A = P(hip=(18, 14, 15), chest=(-6, -10, -10), head=(8, 0, 0), la=(178, 0, 12), le=2, rl=(84, 0, 10), rk=-42, rf=-22, ll=(62, 0, -8), lk=-78, lf=-20, **GUN)
 ZIP_B = mix(ZIP_A, hip=(24, -10, -13), chest=(-6, 8, 9), rl=(70, 0, 8), rk=-64, ll=(82, 0, -8), lk=-52)
@@ -135,14 +137,18 @@ def bar(turn, leg, knee, **k):
 # name: (frames, loop, plant, meta, keys). plant = the lowest foot rests on the floor, plus the pose's own height.
 # meta: aim = chest turns to the target, level = chest stays upright, right / left = that arm holds the gun at the target
 GROUND_META = dict(aim=1, level=0.45, right=1, left=1)
+# running leans and twists more, and only the gun arm stays on the target
+RUN_META = dict(aim=1, level=0.22, right=1, left=0.1)
 AIR_META = dict(aim=1, level=0.5, right=1, left=0)
 FREE = dict(aim=0, level=0, right=0, left=0)
 ONE_HAND = dict(aim=0.7, level=0.15, right=1, left=0)
 THROW_META = dict(aim=0.25, level=0.1, right=1, left=0)
 
-RUN_KEYS = {0: RUN_CONTACT, 2: RUN_DOWN, 4: RUN_PASS, 6: mix(RUN_FLY, pos=(0, 0.3, 0)), 7: mix(RUN_FLY, rl=(-28, 0, 2), rk=-40, ll=(72, 0, -2), lk=-38, pos=(0, 0.34, 0))}
-RUN_KEYS.update({f + 8: mirror(p) for f, p in list(RUN_KEYS.items())})
-WALL_KEYS = {f: wall(p, 0.1 if f % 8 >= 6 else 0) for f, p in RUN_KEYS.items()}
+# half a cycle is 10 frames: on the ground up to frame 4, then 6 frames of flight
+RUN_KEYS = {0: RUN_CONTACT, 2: mix(RUN_DOWN, pos=(0, -0.2, 0)), 4: mix(RUN_PUSH, pos=(0, 0.35, 0)), 6: mix(RUN_FLY, pos=(0, 0.75, 0)), 8: mix(RUN_REACH, pos=(0, 0.5, 0))}
+RUN_KEYS.update({f + 10: mirror(p) for f, p in list(RUN_KEYS.items())})
+# squeezed to 16 frames: along a wall the hero is faster and takes quicker steps
+WALL_KEYS = {f * 0.8: wall(p, 0.1 if f % 10 >= 6 else 0) for f, p in RUN_KEYS.items()}
 
 CLIPS = {
     "Idle": (44, True, True, GROUND_META, {
@@ -150,22 +156,56 @@ CLIPS = {
         14: mix(IDLE, hip=(-8, 0, -4), chest=(-10, 0, 5), rl=(36, 0, 16), rk=-58, rf=(22, 0, -11), ll=(24, 0, -10), lk=-50, lf=(26, 0, 9)),
         30: mix(IDLE, hip=(-4, 0, 4), chest=(-4, 0, -4), rl=(20, 0, 10), rk=-32, rf=(12, 0, -9), ll=(18, 0, -16), lk=-42, lf=(24, 0, 9)),
     }),
-    "Run": (16, True, True, GROUND_META, RUN_KEYS),
+    "Run": (20, True, True, RUN_META, RUN_KEYS),
     "Jump": (12, False, False, AIR_META, {0: mix(SQUASH, la=(-40, 0, -20)), 2: JUMP_PUSH, 6: JUMP_UP, 12: mix(JUMP_UP, rl=(-16, 0, 8), rk=-52, ll=(76, 0, -8), la=(140, 0, -56))}),
     "Fall": (18, True, False, AIR_META, {0: FALL_A, 9: FALL_B}),
-    "Land": (11, False, True, GROUND_META, {0: mix(SQUASH, hip=(-10, 0, 0), rl=(40, 0, 12), rk=-46, rf=6, ll=(30, 0, -12), lk=-46, lf=16), 2: SQUASH, 6: mix(IDLE, rl=(8, 0, 9), rk=-10, rf=2, ll=(4, 0, -9), lk=-10, lf=6), 11: IDLE}),
+    "Land": (11, False, True, GROUND_META, {
+        0: mix(SQUASH, hip=(-14, 0, 0), rl=(52, 0, 16), rk=-58, rf=8, ll=(12, 0, -16), lk=-58, lf=10, la=(40, 0, -90)),
+        2: P(hip=(-30, 16, 0), chest=(-30, -18, 0), head=(34, 0, 0), rl=(108, 0, 24), rk=-126, rf=44, ll=(-16, 0, -30), lk=-112, lf=-36, la=(78, 0, 6), le=14, ra=(-34, 0, 56), re=30),
+        5: mix(SQUASH, hip=(-16, 6, 0), chest=(-12, -6, 0), rl=(60, 0, 18), rk=-74, rf=18, ll=(14, 0, -18), lk=-60, lf=12, la=(10, 0, -66)),
+        8: mix(IDLE, hip=(4, 0, 0), chest=(4, 0, 0), rl=(8, 0, 9), rk=-8, rf=2, ll=(4, 0, -9), lk=-8, lf=6, la=(40, 0, -26)),
+        11: IDLE,
+    }),
     "Hop": (18, False, False, AIR_META, {
         0: mix(SQUASH, la=(-60, 0, -10)),
-        3: P(hip=(-14, 0, 0), chest=(4, 10, 0), rl=(-52, 0, 0), rk=-10, rf=-50, ll=(70, 0, 0), lk=-60, lf=-30, la=(-40, 0, -50), le=10, **GUN),
-        7: P(hip=(-16, 0, 0), chest=(14, 14, 0), head=(6, 0, 0), rl=(-66, 0, 4), rk=-34, rf=-50, ll=(100, 0, -4), lk=-10, lf=-36, la=(-52, 0, -84), le=8, **GUN),
-        13: P(hip=(-12, 0, 0), chest=(6, 6, 0), rl=(-46, 0, 4), rk=-62, rf=-40, ll=(82, 0, -4), lk=-22, lf=-20, la=(-10, 0, -96), le=20, **GUN),
-        18: mix(FALL_B, la=(60, 0, -80)),
+        3: P(hip=(-18, 8, 0), chest=(-2, -16, 0), head=(14, 0, 0), rl=(-62, 0, 4), rk=-22, rf=-50, ll=(86, 0, -4), lk=-80, lf=-20, la=(100, 0, -44), le=30, **GUN),
+        7: P(hip=(-22, 4, 0), chest=(8, -8, 0), head=(18, 0, 0), rl=(-84, 0, 8), rk=-26, rf=-50, ll=(112, 0, -8), lk=-14, lf=-20, la=(-58, 0, -96), le=6, **GUN),
+        12: P(hip=(-18, 0, 0), chest=(2, 0, 0), head=(14, 0, 0), rl=(-52, 0, 12), rk=-74, rf=-40, ll=(92, 0, -10), lk=-30, lf=-10, la=(10, 0, -104), le=20, **GUN),
+        18: mix(FALL_B, la=(60, 0, -90)),
     }),
+    # the flips. The gun arm lets go of the target for these, like the air jump's flip always did
+    "HopFlip": (19, False, False, FREE, {
+        0: mix(JUMP_PUSH, hip=(6, 0, 0), chest=(16, 0, 0), la=(168, 0, -20), ra=(150, 0, 18)),
+        3: mix(JUMP_UP, hip=(-46, 0, 0), chest=(-10, 0, 0), la=(130, 0, -24), ra=(120, 0, 24), rl=(-30, 0, 10), ll=(90, 0, -8)),
+        6: tuck(-135, chest=(-30, 0, 0), pos=(0, 0.2, 0)),
+        10: tuck(-240, pos=(0, 0.3, 0)),
+        13: tuck(-315, chest=(-6, 0, 0), head=(0, 0, 0), rl=(78, 0, 30), rk=-54, ll=(40, 0, -34), lk=-40, la=(60, 0, -110), ra=(60, 0, 110), le=20, re=20),
+        16: mix(FALL_A, hip=(-356, 0, 0), chest=(6, 0, 0), rl=(74, 0, 22), rk=-34, ll=(-46, 0, -20), lk=-40, la=(110, 0, -100), ra=(40, 0, 70)),
+        19: mix(FALL_A, hip=(-366, 0, 0)),
+    }),
+    "HopSpin": (19, False, False, FREE, {
+        0: mix(JUMP_PUSH, hip=(-10, -20, 0), la=(60, 0, 40), ra=(80, 0, 40)),
+        4: mix(SPREAD, hip=(-30, 90, 16), rl=(48, 0, 26), rk=-20, ll=(-58, 0, -26), lk=-36),
+        9: mix(SPREAD, hip=(-46, 200, 22), rl=(66, 0, 30), rk=-16, ll=(-66, 0, -30), lk=-30, ra=(20, 0, 128), la=(20, 0, -128)),
+        14: mix(SPREAD, hip=(-24, 310, 8), rl=(30, 0, 40), rk=-60, ll=(-30, 0, -36), lk=-70),
+        19: mix(FALL_A, hip=(-10, 360, 0)),
+    }),
+    "HopDive": (20, False, False, FREE, {
+        0: mix(JUMP_PUSH, hip=(-26, 0, 0), la=(60, 0, -20), ra=(60, 0, 20)),
+        4: mix(SUPER, hip=(-74, 0, 0), rl=(-28, 0, 16), rk=-12, ll=(36, 0, -12), lk=-60, la=(166, 0, -26), ra=(166, 0, 26)),
+        8: mix(SUPER, hip=(-104, 0, 0), rl=(-20, 0, 22), rk=-58, ll=(-4, 0, -22), lk=-30, la=(150, 0, -34), ra=(150, 0, 34)),
+        12: tuck(-205),
+        15: tuck(-300, rl=(100, 0, 12), ll=(70, 0, -16), lk=-80),
+        18: mix(FALL_A, hip=(-354, 0, 0), rl=(66, 0, 22), ll=(-30, 0, -20), la=(100, 0, -96), ra=(40, 0, 60)),
+        20: mix(FALL_A, hip=(-362, 0, 0)),
+    }),
+    # the air jump: a fast, very tight front flip that snaps open into a split
     "Flip": (17, False, False, FREE, {
-        0: mix(JUMP_UP, hip=(8, 0, 0), chest=(14, 0, 0), la=(150, 0, -20), ra=(130, 0, 16)),
-        3: tuck(-60, chest=(-26, 0, 0)), 6: tuck(-150), 9: tuck(-235), 12: tuck(-305, rl=(96, 0, 10), ll=(96, 0, -10), rk=-90, lk=-90),
-        15: mix(FALL_A, hip=(-352, 0, 0), chest=(12, 0, 0), rl=(20, 0, 18), rk=-22, ll=(8, 0, -18), lk=-20, la=(60, 0, -100), ra=(50, 0, 40)),
-        17: mix(FALL_A, hip=(-360, 0, 0)),
+        0: mix(JUMP_UP, hip=(14, 0, 0), chest=(22, 0, 0), head=(16, 0, 0), la=(172, 0, -26), ra=(160, 0, 22), rl=(-44, 0, 6), ll=(-6, 0, -6), lk=-72),
+        3: tuck(-70, chest=(-30, 0, 0)), 6: tuck(-165, pos=(0, 0.15, 0)), 9: tuck(-255, pos=(0, 0.15, 0)),
+        12: tuck(-325, chest=(4, 0, 0), head=(10, 0, 0), rl=(84, 0, 24), rk=-30, ll=(-40, 0, -24), lk=-34, la=(40, 0, -112), ra=(40, 0, 112), le=14, re=14),
+        15: mix(FALL_A, hip=(-356, 0, 0), chest=(10, 0, 0), rl=(56, 0, 26), rk=-30, ll=(-42, 0, -24), lk=-40, la=(80, 0, -110), ra=(50, 0, 60)),
+        17: mix(FALL_A, hip=(-362, 0, 0)),
     }),
     "Twist": (22, False, False, FREE, {
         0: mix(SUPER, hip=(-40, 0, 0), la=(90, 0, 10), ra=(90, 0, -10)),
@@ -186,17 +226,17 @@ CLIPS = {
         0: mix(SUPER, hip=(-76, 5, 0)), 8: mix(SUPER, hip=(-72, -5, 0), rl=(6, 0, 4), rk=-22, ll=(-10, 0, -4), lk=-8),
     }),
     "Vault": (13, False, False, dict(aim=0.3, level=0, right=0.8, left=0), {
-        0: P(hip=(-18, 0, 0), chest=(-12, 0, 0), la=(70, 0, -10), le=10, rl=(46, 0, 10), rk=-60, rf=-20, ll=(-34, 0, 0), lk=-20, lf=-40, **GUN),
-        4: P(hip=(-26, 14, 56), chest=(-14, 0, -18), head=(16, 0, -14), la=(24, 0, -34), le=0, rl=(72, 0, 34), rk=-22, rf=-30, ll=(58, 0, 34), lk=-34, lf=-30, pos=(0.3, 0.35, 0), **GUN),
-        7: P(hip=(-14, 6, 36), chest=(-10, 0, -10), head=(8, 0, 0), la=(-24, 0, -24), le=4, rl=(86, 0, 20), rk=-22, rf=-10, ll=(78, 0, 14), lk=-52, lf=-20, pos=(0.2, 0.25, 0), **GUN),
-        10: P(hip=(-8, 0, 4), chest=(-10, 0, 0), la=(-46, 0, -34), le=16, rl=(52, 0, 6), rk=-24, rf=6, ll=(20, 0, 0), lk=-76, lf=-20, **GUN),
+        0: P(hip=(-26, 0, 0), chest=(-16, 0, 0), head=(20, 0, 0), la=(92, 0, -10), le=8, rl=(62, 0, 14), rk=-72, rf=-20, ll=(-50, 0, 0), lk=-24, lf=-40, **GUN),
+        4: P(hip=(-30, 20, 66), chest=(-12, 0, -26), head=(20, 0, -26), la=(14, 0, -30), le=0, rl=(84, 0, 54), rk=-12, rf=-30, ll=(34, 0, 50), lk=-86, lf=-30, pos=(0.4, 0.55, 0), **GUN),
+        7: P(hip=(-8, 10, 50), chest=(-6, 0, -18), head=(10, 0, -12), la=(-30, 0, -40), le=4, rl=(100, 0, 40), rk=-10, rf=-10, ll=(70, 0, 30), lk=-40, lf=-20, pos=(0.3, 0.45, 0), **GUN),
+        10: P(hip=(-16, 0, 6), chest=(-8, 0, -4), head=(16, 0, 0), la=(-60, 0, -58), le=12, rl=(70, 0, 8), rk=-16, rf=10, ll=(-24, 0, -4), lk=-96, lf=-30, **GUN),
         13: RUN_DOWN,
     }),
     "Mantle": (14, False, False, FREE, {
-        0: mix(HANG, hip=(10, 0, 0), rl=(-14, 0, 6), rk=-26, rf=-40, ll=(22, 0, -6), lk=-38, lf=-40),
-        3: mix(HANG, hip=(-6, 0, 0), chest=(-12, 0, 0), la=(142, 0, -16), le=66, ra=(142, 0, 16), re=66, rl=(70, 0, 22), rk=-92, rf=-10, ll=(20, 0, -10), lk=-60, lf=-40),
-        7: P(hip=(-38, 0, 0), chest=(-26, 0, 0), head=(40, 0, 0), la=(42, 0, -28), le=6, ra=(42, 0, 28), re=6, rl=(118, 0, 24), rk=-108, rf=24, ll=(6, 0, -8), lk=-24, lf=-46),
-        11: P(hip=(-26, 0, 0), chest=(-20, 0, 0), head=(26, 0, 0), la=(-24, 0, -30), le=16, ra=(10, 0, 20), re=40, rl=(82, 0, 10), rk=-86, rf=16, ll=(34, 0, -6), lk=-84, lf=-20, pos=(0, -0.25, 0)),
+        0: mix(HANG, hip=(14, 0, 0), chest=(14, 0, 0), rl=(-30, 0, 8), rk=-44, rf=-40, ll=(8, 0, -8), lk=-70, lf=-40),
+        3: mix(HANG, hip=(-4, -10, 12), chest=(-12, 0, -10), la=(130, 0, -30), le=78, ra=(130, 0, 30), re=78, rl=(96, 0, 46), rk=-104, rf=-10, ll=(-14, 0, -8), lk=-22, lf=-40),
+        7: P(hip=(-46, 14, 30), chest=(-20, -10, -12), head=(42, 0, -14), la=(20, 0, -22), le=0, ra=(34, 0, 26), re=8, rl=(108, 0, 62), rk=-66, rf=24, ll=(-40, 0, -14), lk=-58, lf=-46, pos=(0, 0.3, 0)),
+        11: P(hip=(-30, 0, 4), chest=(-20, 0, 0), head=(32, 0, 0), la=(-60, 0, -52), le=20, ra=(-30, 0, 40), re=40, rl=(96, 0, 10), rk=-92, rf=16, ll=(-18, 0, -6), lk=-96, lf=-30, pos=(0, -0.1, 0)),
         14: RUN_DOWN,
     }),
     "WallLeft": (16, True, False, dict(aim=0.7, level=0.1, right=1, left=0), WALL_KEYS),
@@ -215,10 +255,12 @@ CLIPS = {
         0: bar(-62, -4, -30), 4: bar(-40, -30, -52, chest=(12, 0, 0)), 8: bar(0, 10, -30, chest=(8, 0, 0)), 12: bar(42, 62, -8, chest=(-14, 0, 0)), 17: bar(72, 34, -4, chest=(6, 0, 0)),
     }),
     "Roll": (16, False, False, FREE, {
-        0: mix(SQUASH, hip=(-34, 0, 0), la=(80, 0, -10), ra=(80, 0, 10), pos=(0, -0.85, 0)),
-        3: tuck(-95, la=(96, 0, -6), ra=(96, 0, 6), pos=(0, -1.2, 0)), 6: tuck(-180, pos=(0, -1.15, 0)), 9: tuck(-265, pos=(0, -1.15, 0)),
-        12: tuck(-335, chest=(-30, 0, 0), rl=(104, 0, 14), rk=-116, rf=22, ll=(96, 0, -14), lk=-122, lf=20, la=(20, 0, -50), pos=(0, -0.95, 0)),
-        16: mix(RUN_DOWN, hip=(-372, 6, -3), pos=(0, -0.08, 0)),
+        0: mix(SQUASH, hip=(-48, 0, 0), chest=(-14, 0, 0), head=(20, 0, 0), la=(130, 0, -14), ra=(130, 0, 14), le=8, re=8, rl=(60, 0, 10), rk=-48, ll=(-28, 0, -10), lk=-70, pos=(0, -0.6, 0)),
+        3: tuck(-118, la=(100, 0, -20), ra=(120, 0, 10), rl=(96, 0, 14), rk=-96, pos=(0, -1.15, 0)),
+        6: tuck(-205, pos=(0, -1.1, 0)),
+        9: tuck(-285, rl=(104, 0, 10), ll=(84, 0, -18), lk=-104, pos=(0, -1.1, 0)),
+        12: tuck(-345, chest=(-20, 0, 0), head=(16, 0, 0), rl=(98, 0, 18), rk=-108, rf=22, ll=(-12, 0, -18), lk=-108, lf=-20, la=(20, 0, -86), ra=(-10, 0, 60), le=20, re=30, pos=(0, -0.8, 0)),
+        16: mix(RUN_DOWN, hip=(-379, 7, -4), pos=(0, -0.08, 0)),
     }),
     "Slide": (16, True, False, ONE_HAND, {0: SLIDE, 8: mix(SLIDE, hip=(38, 0, 4), chest=(-18, 0, -4), rl=(52, 0, 10), la=(-54, 0, -46), le=26)}),
     "Skid": (10, False, True, dict(aim=0.8, level=0.2, right=1, left=0), {

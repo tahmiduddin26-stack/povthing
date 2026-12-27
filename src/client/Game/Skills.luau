@@ -201,12 +201,13 @@ local function pressHook()
 	end
 end
 
-local function pressGadget()
+-- `way`: where client/Game/Autopilot wants it
+local function pressGadget(way_: Vector3?)
 	local run = free()
 	if not run or not run.skills.gadget or clock < gadgetAt then
 		return
 	end
-	local way = Movement.heading()
+	local way = way_ or Movement.heading()
 	gadgetAt = clock + 1 -- until the server answers with the real one
 	pose("GadgetThrow", way)
 	Remotes.event("RunAction"):FireServer("Gadget", { dx = way.X, dz = way.Z })

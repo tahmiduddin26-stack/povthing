@@ -23,7 +23,7 @@ local Vfx = require(script.Parent.Parent.Vfx)
 
 type Anchor = Swings.Anchor
 export type Site = {
-	action: string, -- the input that is held
+	action: string?, -- the input that is held, nil = only client/Game/Autopilot swings
 	anchors: { Anchor },
 	origin: Vector3,
 	limit: Vector2, -- how far out a flight may end, X and Z
@@ -43,6 +43,7 @@ local WORDS = { Swing = "SWING", Launch = "LAUNCH" } :: { [string]: string }
 
 local Swinger = {}
 Swinger.target = nil :: Anchor? -- what the hook would take right now
+Swinger.auto = nil :: boolean? -- set: this holds the rope instead of a button (client/Game/Autopilot)
 Swinger.wait = nil :: number? -- a swing is in reach, but it comes back only after so many seconds: the last one was held too long
 
 local site: Site? = nil
@@ -232,7 +233,11 @@ local function grab(s: Site, a: Anchor)
 		Sound.play("HookYank", Movement.position)
 	else
 		started = Movement.swing(at, a.rope, function()
-			return Input.held(s.action)
+			local auto = Swinger.auto
+			if auto ~= nil then
+				return auto
+			end
+			return s.action ~= nil and Input.held(s.action)
 		end, aim)
 		Sound.play("Swing", Movement.position)
 	end
@@ -278,6 +283,7 @@ end
 
 function Swinger.close()
 	site, on, pending, Swinger.target, Swinger.wait = nil, nil, nil, nil, nil
+	Swinger.auto = nil
 	CameraRig.setPull(1)
 	if counter then
 		counter.Enabled = false
@@ -315,6 +321,7 @@ function Swinger.step(dt: number, free: boolean)
 	end
 	local shown = on or Swinger.target
 	if s.view then
+		Anchors.veil(s.view, workspace.CurrentCamera.CFrame.Position, CameraRig.subjects(), dt)
 		Anchors.step(s.view, if shown then shown.id else nil, dt)
 	end
 	local fast = on ~= nil or time < flyUntil

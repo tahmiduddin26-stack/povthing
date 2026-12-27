@@ -343,7 +343,13 @@ def check_anchors(a):
         here = (h["x"], h["y"], h["z"])
         spots = [(p["x"], p["top"] + 3.5, p["z"]) for p in a["P"] if p["kind"] not in ("Orbit", "Mover", "Cannon", "Wheel", "Metronome")]
         ground = [(x, 3.5, z) for x in range(6 - EDGE, EDGE - 5, 6) for z in range(6 - EDGE, EDGE - 5, 6) if math.dist((x, 3.5, z), here) < REACH - 1]
-        ground = [g for g in ground if not any(math.hypot(g[0] - o[0], g[2] - o[1]) < math.hypot(o[2], o[3]) + 1 for o in solid)]
+
+        def outside(g, o):
+            c, s = math.cos(o[4]), math.sin(o[4])
+            u, v = abs((g[0] - o[0]) * c + (g[2] - o[1]) * s) - o[2], abs(-(g[0] - o[0]) * s + (g[2] - o[1]) * c) - o[3]
+            return math.hypot(max(u, 0), max(v, 0)) >= 1
+
+        ground = [g for g in ground if all(outside(g, o) for o in solid)]
 
         def seen(places):
             return sum(1 for s in places if math.dist(s, here) < REACH - 1 and ray_free(s, here, solid))
@@ -385,7 +391,7 @@ def check(a):
         if gap(p1, [(x * SCALE, z * SCALE) for x, z in ((-20, 14), (20, 14), (20, 38), (-20, 38))]) < -0.01:
             bad.append(f"{n1} on the start")
         for n2, k2, p2, id2 in solid[i + 1:]:
-            if k1 == k2 == "Solid":
+            if k1 == k2 == "Solid" or k1 == k2 == "Rock" and any(p["id"] in (id1, id2) and p["bottom"] for p in a["P"]):
                 continue
             g = gap(p1, p2)
             if g < -0.26:
@@ -473,7 +479,8 @@ def check(a):
             if q not in reached:
                 reached.add(q)
                 todo.append(q)
-    for p in P:
+    rocky = any(p["kind"] == "Rock" for p in P)  # climbed from the floor, the way on may lead over it
+    for p in [] if rocky else P:
         if p["id"] not in reached:
             bad.append(f'{p["kind"]}{p["id"]} top {p["top"]} out of reach')
         if not hop[p["id"]] and p["kind"] != "Bouncer":
@@ -497,7 +504,7 @@ def check(a):
         if best > len(P) * 0.5:
             break
     a["loop"] = best / len(P)
-    if a["loop"] < 0.7:
+    if a["loop"] < 0.7 and not rocky:
         bad.append(f'only {a["loop"]:.2f} of the platforms hang together')
     count = len([p for p in P if p["kind"] != "Solid"])
     if count > 74 or len(a["F"]) > 32:

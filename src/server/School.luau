@@ -44,6 +44,7 @@ local function circle(self: School, count: number, ring: number, gems: number)
 		local angle = turn + i / count * math.pi * 2
 		local x = math.clamp(t.x + math.cos(angle) * ring, -Arena.PLAY_HALF, Arena.PLAY_HALF)
 		local z = math.clamp(t.z + math.sin(angle) * ring, -Arena.PLAY_HALF, Arena.PLAY_HALF)
+		x, z = Arena.beside(world.host.layout, x, z, 3)
 		local e = world.horde:spawn(world.regulars[(i - 1) % 2 + 1], x, z)
 		e.speed *= School.Speed
 		e.gem = if i <= gems then 2 else 1

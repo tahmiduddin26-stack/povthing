@@ -236,12 +236,14 @@ end
 type TeamRow = { bar: UI.Bar, text: string }
 
 local hpBar: UI.Bar
+local ultBar: UI.Bar
 local heart: ImageLabel
 local shownHp = -1
 local teamRows: { TeamRow } = {}
 
 local function buildHealth()
 	hpBar = UI.bar({ Position = UDim2.fromOffset(34, 48), Size = UDim2.fromOffset(240, 32), Color = C.Pink, TextSize = 24, Parent = root })
+	ultBar = UI.bar({ Size = UDim2.fromOffset(240, 18), Color = C.Yellow, TextSize = 15, Value = 0, Text = "ULT", Visible = false, Parent = root })
 	heart = UI.icon("heart", 50, { AnchorPoint = CENTER, Position = UDim2.fromOffset(32, 64), ZIndex = 4, Parent = root })
 	for i = 1, GameConfig.MaxParty - 1 do
 		local bar =
@@ -261,6 +263,26 @@ local function stepHealth(run: State.Run)
 		hpBar.label.Text = `{hp} / {math.ceil(run.maxHp)}`
 	end
 	hpBar.set(if run.maxHp > 0 then run.hp / run.maxHp else 0, 0.12)
+end
+
+-- planets where the ULT fires by itself: how full it is
+local ultFull = false
+local function stepUltBar(run: State.Run)
+	local flow = GameConfig.Flow.Planets[run.level.world] == true
+	ultBar.frame.Visible = flow
+	if not flow then
+		return
+	end
+	ultBar.set(run.ult, 0.2)
+	local full = run.ult >= 1
+	if full ~= ultFull then
+		ultFull = full
+		ultBar.label.Text = if full then "ULT READY" else "ULT"
+		ultBar.color(if full then C.Orange else C.Yellow)
+		if full then
+			UI.pop(ultBar.frame, 1.12)
+		end
+	end
 end
 
 local function stepTeam()
@@ -677,6 +699,10 @@ local function stepButtons(run: State.Run)
 	end
 	jump.button.Visible = not run.down and run.gate == nil and Input.mode() == "Gamepad"
 	ult.button.Visible = not run.down and run.gate == nil
+	if GameConfig.Flow.Planets[run.level.world] then -- stick and JUMP, nothing else
+		smart.button.Visible, ult.button.Visible = false, false
+		hook.button.Visible, gadget.button.Visible = false, false
+	end
 end
 
 local function jumpButton(): GuiObject?
@@ -1408,6 +1434,8 @@ local function placeTop()
 	banner.Position = UDim2.new(0.5, 0, 0, if turned then hpY + 1 + BANNER_UNDER else BANNER_Y)
 	local free = root.AbsoluteSize.X / UI.scaleOf(root) / 2 - 75 - 14 - (34 + by) -- up to the timer
 	hpBar.frame.Size = UDim2.fromOffset(math.clamp(free, 150, 240), 32)
+	local under = if ultBar.frame.Visible then 24 else 0 -- the ULT hangs below the health
+	ultBar.frame.Position, ultBar.frame.Size = UDim2.fromOffset(54 + by, hpY + 36), UDim2.fromOffset(math.clamp(free, 150, 240) - 20, 18)
 	heart.Position = UDim2.fromOffset(32 + by, hpY + 16)
 	local room = 2 * (root.AbsoluteSize.X / UI.scaleOf(root) / 2 - (34 + by + 240) - 18)
 	local beside = room >= BOSS_LEAST
@@ -1420,8 +1448,8 @@ local function placeTop()
 	if turned then
 		width, beside = BOSS_WIDTH, false
 	end
-	teamY = if not turned then TEAM_Y elseif bossBar.frame.Visible then hpY + TEAM_UNDER_BOSS else hpY + TEAM_UNDER
-	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if turned then math.max(hpY + 43, 118) elseif beside then 34 else 88)
+	teamY = under + (if not turned then TEAM_Y elseif bossBar.frame.Visible then hpY + TEAM_UNDER_BOSS else hpY + TEAM_UNDER)
+	bossBar.frame.Position = UDim2.new(0.5, 0, 0, if turned then math.max(hpY + 43 + under, 118) elseif beside then 34 else 88 + under)
 	bossBar.frame.Size = UDim2.fromOffset(width, 38)
 	for i, row in teamRows do
 		row.bar.frame.Position = UDim2.fromOffset(14 + by, teamY + (i - 1) * 33)
@@ -1452,6 +1480,7 @@ local function step(dt: number)
 	stepXp(run, dt)
 	stepTimer(run)
 	stepHealth(run)
+	stepUltBar(run)
 	stepScore(run)
 	stepCombo(run)
 	stepButtons(run)

@@ -9,8 +9,8 @@ local Models = require(Shared.Models)
 local Rigs = require(Shared.Rigs)
 local Swings = require(Shared.Swings)
 
-type Look = { core: BasePart, color: Color3, hoop: BasePart?, hoopHome: CFrame, lit: number, spin: number }
-export type View = { looks: { [number]: Look }, group: Folder }
+type Look = { core: BasePart, color: Color3, hoop: BasePart?, hoopHome: CFrame, lit: number, spin: number, parts: { BasePart }, veil: number }
+export type View = { looks: { [number]: Look }, group: Folder, hidden: boolean }
 
 local Anchors = {}
 
@@ -19,6 +19,7 @@ Anchors.COLORS = { Swing = Color3.fromHex("7CF23F"), Launch = Color3.fromHex("FF
 
 local FACE = CFrame.Angles(-math.rad(GameConfig.Camera.Pitch), 0, 0) -- its +Z looks into the camera
 local CORE = 2.4
+local VEIL, VEIL_NEAR, VEIL_SPEED = 0.82, 5.5, 8 -- how clear one gets, studs beside the line of sight, per second
 local HOOP = 0.5 -- of the parkour hoop, which is 11.8 studs wide
 
 local function part(shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance): Part
@@ -41,7 +42,10 @@ end
 
 local FLAT, ROUND = CFrame.Angles(0, 0, math.pi / 2), CFrame.Angles(0, math.pi / 2, 0)
 
-local function build(a: Swings.Anchor, origin: Vector3, parent: Instance): Look
+local function build(a: Swings.Anchor, origin: Vector3, group: Instance): Look
+	local parent = Instance.new("Folder") -- all that hangs up there, the disc on the floor is not in the way
+	parent.Name = "Up"
+	parent.Parent = group
 	local color = Anchors.COLORS[a.kind]
 	local at = CFrame.new(origin + Vector3.new(a.x, a.y, a.z)) * FACE
 	disc(2.7, 0.3, at * CFrame.new(0, 0, -1) * ROUND, INK, Enum.Material.SmoothPlastic, parent)
@@ -71,9 +75,15 @@ local function build(a: Swings.Anchor, origin: Vector3, parent: Instance): Look
 		end
 	end
 	local floor = CFrame.new(origin + Vector3.new(a.x, 0, a.z))
-	disc(2.4, 0.16, floor * CFrame.new(0, 0.1, 0) * FLAT, INK, Enum.Material.SmoothPlastic, parent)
-	disc(1.9, 0.2, floor * CFrame.new(0, 0.12, 0) * FLAT, color, Enum.Material.SmoothPlastic, parent)
-	return { core = core, color = color, hoop = hoop, hoopHome = home, lit = 0, spin = 0 }
+	disc(2.4, 0.16, floor * CFrame.new(0, 0.1, 0) * FLAT, INK, Enum.Material.SmoothPlastic, group)
+	disc(1.9, 0.2, floor * CFrame.new(0, 0.12, 0) * FLAT, color, Enum.Material.SmoothPlastic, group)
+	local parts: { BasePart } = {}
+	for _, p in parent:GetChildren() do
+		if p:IsA("BasePart") then
+			table.insert(parts, p)
+		end
+	end
+	return { core = core, color = color, hoop = hoop, hoopHome = home, lit = 0, spin = 0, parts = parts, veil = 0 }
 end
 
 -- origin = the point the anchors are measured from
@@ -81,7 +91,7 @@ function Anchors.build(list: { Swings.Anchor }, origin: Vector3, parent: Instanc
 	local group = Instance.new("Folder")
 	group.Name = "Anchors"
 	group.Parent = parent
-	local view: View = { looks = {}, group = group }
+	local view: View = { looks = {}, group = group, hidden = false }
 	for _, a in list do
 		view.looks[a.id] = build(a, origin, group)
 	end
@@ -90,9 +100,38 @@ end
 
 -- out of the way while the camera is close to a hero
 function Anchors.hide(view: View, hidden: boolean)
-	for _, p in view.group:GetChildren() do
+	view.hidden = hidden
+	for _, p in view.group:GetDescendants() do
 		if p:IsA("BasePart") then
 			p.LocalTransparencyModifier = if hidden then 1 else 0
+		end
+	end
+	for _, look in view.looks do
+		look.veil = 0
+	end
+end
+
+-- one that hangs between the camera and something worth seeing gets clear
+function Anchors.veil(view: View, eye: Vector3, seen: { Vector3 }, dt: number)
+	if view.hidden then
+		return
+	end
+	for _, look in view.looks do
+		local at = look.core.Position - eye
+		local want = 0
+		for _, target in seen do
+			local line = target - eye
+			local k = at:Dot(line) / line:Dot(line)
+			if k > 0 and k < 0.95 and (at - line * k).Magnitude < VEIL_NEAR then
+				want = 1
+				break
+			end
+		end
+		if want ~= look.veil then
+			look.veil += math.clamp(want - look.veil, -dt * VEIL_SPEED, dt * VEIL_SPEED)
+			for _, p in look.parts do
+				p.LocalTransparencyModifier = look.veil * VEIL
+			end
 		end
 	end
 end

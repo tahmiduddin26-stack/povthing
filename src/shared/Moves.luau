@@ -35,6 +35,12 @@ Moves.clips = {
 	"Tube", -- the clip is Superman
 	"Portal", -- the clip is Twist
 	"Geyser", -- the clip is Star
+	-- the looks of a jump from platform to platform
+	"HopFlip",
+	"HopSpin",
+	"HopDive",
+	"Leap", -- the clip is HopFlip
+	"Tumble", -- the clip is Roll
 }
 Moves.idOf = {} :: { [string]: number }
 for i, name in Moves.clips do
@@ -65,6 +71,10 @@ Moves.counts = {
 	Tube = "Tube",
 	Portal = "Portal",
 	Geyser = "Geyser",
+	-- only other looks of the hop
+	HopFlip = "Hop",
+	HopSpin = "Hop",
+	HopDive = "Hop",
 } :: { [string]: string }
 
 Moves.Flow = {
@@ -110,6 +120,9 @@ Moves.Wall = {
 }
 -- cables and rails end behind or at the edge of the platform they lead to: Stop = let go this far before the end, and arrive slowly enough to land on it
 Moves.Climb = { Snap = 2.6, Gap = 1.75, Speed = 21, Side = 10, Time = 4, OverUp = 44, OverSpeed = 22, KickOut = 26, KickUp = 58 }
+-- up a rock, only by running into it (planets of GameConfig.Flow). Into = how straight, After = seconds of pushing on the ground,
+-- Least = lower than this is a vault
+Moves.Scale = { Snap = 2.3, Gap = 1.75, Into = 0.75, After = 0.09, Least = 3.8, Speed = 23, Side = 10, Time = 3, Stuck = 0.25 }
 Moves.Zip = { Snap = 3.6, Speed = 36, Top = 64, Gain = 48, Time = 9, Up = 20, JumpUp = 60, Hands = 3.6, Stop = 7, Ease = 20, EndSpeed = 20 }
 Moves.Rail =
 	{ Snap = 2.4, Below = 1.6, Above = 2.2, Speed = 38, Top = 46, Gain = 40, Slope = 26, Time = 8, Up = 24, JumpUp = 62, Stop = 0, Ease = 26, EndSpeed = 24 }

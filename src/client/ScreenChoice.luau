@@ -1,9 +1,9 @@
 --!strict
--- PORTRAIT OR LANDSCAPE? Phones and tablets are asked once, right after the loading picture. Each choice has a box under it in which a fight
--- plays the way it looks then (client/ScreenDemo). The answer turns the screen, locks it and is saved (settings.screen); SETTINGS changes it.
+-- PORTRAIT OR LANDSCAPE? Phones and tablets are asked once, after their first run: until then they play upright. Each choice has a box under
+-- it in which a fight plays the way it looks then (client/ScreenDemo). The answer turns the screen, locks it and is saved (settings.screen); SETTINGS changes it.
 -- Computers and consoles never see this, they are always landscape.
 --
--- ScreenChoice.wait()      asks if it has to, and comes back when the way round is known
+-- ScreenChoice.wait()      asks if it has to, and comes back when the screen is the right way round
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -29,8 +29,10 @@ local WIDE = 600 -- of the buttons and the lying box
 local SHAPES = { portrait = 9 / 19.5, landscape = 19.5 / 9 } -- of a phone
 local TURN_TIME = 0.8 -- at most so long until the phone has turned
 local LOAD_TIME = 4
+local DEFAULT = "portrait" -- until they are asked. The loading picture already stands this way
+local BACK_IN_HUB = 1.5 -- seconds after the results, when the curtain has gone
 
-local decided, asking = false, false
+local ready, decided, asking = false, false, false
 
 local function round(parent: Instance, x: number, y: number, size: number, color: Color3)
 	UI.new("Frame", {
@@ -214,21 +216,25 @@ local function ask(): string
 end
 
 function ScreenChoice.wait()
-	if asking then
-		while not decided do
-			task.wait()
-		end
+	local first = State.waitForProfile()
+	while asking do
+		task.wait()
 	end
 	if decided then
 		return
 	end
-	asking = true
-	local settings = State.waitForProfile().settings
+	ready = true
+	local profile = State.profile or first
+	local settings = profile.settings
 	if not Screen.handheld() then
 		Screen.lock("landscape")
 	elseif settings.screen == "portrait" or settings.screen == "landscape" then
 		Screen.lock(settings.screen)
+	elseif profile.stats.runs == 0 then
+		Screen.lock(DEFAULT)
+		return -- not decided: asked after the first run
 	else
+		asking = true
 		local ok, answer = pcall(ask)
 		if ok then
 			save(answer)
@@ -236,6 +242,7 @@ function ScreenChoice.wait()
 			warn(`[ScreenChoice] {answer}`)
 			Screen.lock("landscape")
 		end
+		asking = false
 	end
 	decided = true
 end
@@ -244,10 +251,16 @@ function ScreenChoice.init()
 	-- changed in SETTINGS
 	Bus.on("Profile", function(profile)
 		local mode = profile.settings.screen
-		if decided and Screen.handheld() and mode and mode ~= "" then
+		if ready and not asking and Screen.handheld() and mode and mode ~= "" then
 			Screen.lock(mode)
 		end
 	end)
+	-- back in the hub after the first run
+	for _, message in { "ResultsClosed", "RunClosed" } do
+		Bus.on(message, function()
+			task.delay(BACK_IN_HUB, ScreenChoice.wait)
+		end)
+	end
 end
 
 return ScreenChoice

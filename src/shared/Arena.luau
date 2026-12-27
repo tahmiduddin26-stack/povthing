@@ -4,6 +4,7 @@
 
 local GameConfig = require(script.Parent.GameConfig)
 local Anchors = require(script.Parent.Layouts.Anchors)
+local Big = require(script.Parent.Layouts.Big)
 local Builder = require(script.Parent.Layouts.Builder)
 local Recipes = require(script.Parent.Layouts.Recipes)
 local P = GameConfig.Platform
@@ -22,6 +23,7 @@ export type Layout = {
 	anchors: { Anchor },
 	landmark: Landmark?,
 	scenery: { Scenery },
+	chests: { Vector3 }, -- on top of the rocks
 	perches: { Platform }, -- tops of walls and of the centrepiece: monsters pile up against them too
 	props: { Prop },
 	half: number,
@@ -125,7 +127,11 @@ function Arena.make(seed: number, planet: number?, area: number?): Layout
 	local half = if area == BOSS_AREA then BOSS_HALF else HALF
 	local scale = (half - EDGE) / Arena.PLAY_HALF
 	local builder = Builder.new(rng, piece, scale)
-	recipe.draw(builder)
+	if GameConfig.Flow.Planets[home] then
+		Big.pick(home, area or 1, recipe.id)(builder)
+	else
+		recipe.draw(builder)
+	end
 	builder:fit()
 	local mark = builder.mark
 	return {
@@ -134,12 +140,41 @@ function Arena.make(seed: number, planet: number?, area: number?): Layout
 		anchors = Anchors.place(seed, builder.platforms, builder.features, builder.scenery, half - EDGE),
 		landmark = if mark and piece then { model = `Landmark{recipe.id}`, x = mark.x, z = mark.z, turn = mark.turn } else nil,
 		scenery = builder.scenery,
+		chests = builder.chests,
 		perches = Arena.perches(builder.platforms, builder.features, builder.scenery),
 		props = scatterProps(rng, half),
 		half = half,
 		play = half - EDGE,
 		scale = scale,
 	}
+end
+
+-- inside a rock, or closer to one than `room`
+function Arena.inRock(layout: Layout, x: number, z: number, room: number): boolean
+	for _, p in layout.platforms do
+		if p.kind == "Rock" and math.abs(x - p.x) < p.half + room and math.abs(z - p.z) < p.halfZ + room then
+			return true
+		end
+	end
+	return false
+end
+
+-- the closest spot next to the rocks, for something that has to stand on the floor
+function Arena.beside(layout: Layout, x: number, z: number, room: number): (number, number)
+	for _ = 1, 3 do
+		for _, p in layout.platforms do
+			local dx, dz = x - p.x, z - p.z
+			local inX, inZ = p.half + room - math.abs(dx), p.halfZ + room - math.abs(dz)
+			if p.kind == "Rock" and inX > 0 and inZ > 0 then
+				if inX < inZ and math.abs(p.x) + p.half + room < layout.play then
+					x += if dx > 0 then inX else -inX
+				else
+					z += if dz > 0 then inZ else -inZ
+				end
+			end
+		end
+	end
+	return x, z
 end
 
 -- the colour of everything a player can use on this planet

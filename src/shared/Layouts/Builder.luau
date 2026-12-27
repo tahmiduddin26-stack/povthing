@@ -8,7 +8,22 @@ local GameConfig = require(script.Parent.Parent.GameConfig)
 local Curve = require(script.Parent.Curve)
 local P = GameConfig.Platform
 
-export type Kind = "Pillar" | "Tower" | "Crumble" | "Mover" | "Bouncer" | "Cannon" | "Slab" | "Lift" | "Orbit" | "Wheel" | "Metronome" | "Solid" | "Perch"
+export type Kind =
+	"Pillar"
+	| "Tower"
+	| "Crumble"
+	| "Mover"
+	| "Bouncer"
+	| "Cannon"
+	| "Slab"
+	| "Lift"
+	| "Orbit"
+	| "Wheel"
+	| "Metronome"
+	| "Solid"
+	| "Rock"
+	| "Perch"
+-- Rock: big, never sinks, heroes climb its sides by running into them. They stand on the floor or on each other, see Big
 -- Perch: the top of a wall or of a part of the centrepiece, see Arena.perches
 export type Platform = {
 	id: number,
@@ -24,7 +39,8 @@ export type Platform = {
 	alongX: boolean, -- movers, wheels, metronomes: moves on X. Orbit: which way round
 	phase: number,
 	angle: number, -- cannons: launch direction, degrees
-	bottom: number?, -- Solid: where its box begins, nil = the floor
+	bottom: number?, -- Solid, Rock: where its box begins, nil = the floor
+	root: number?, -- Rock: the lowest one of its pile
 }
 export type Scenery = { x: number, z: number, bottom: number, top: number, half: number, halfZ: number } -- solid. Its top can be a perch
 export type FeatureKind = "Zip" | "Rail" | "Bar" | "Wall" | "Net" | "Fan" | "Ring" | "Ramp" | "Tube" | "Portal" | "Geyser" | "WheelFrame" | "Arm"
@@ -44,6 +60,7 @@ local LIMIT = GameConfig.Arena.Tiles * GameConfig.Arena.TileSize / 2 - 8 -- the 
 local MARK = 22 -- half of a landmark
 local GAP = 4 -- a player always fits between two platforms
 local CRACK = 3.5 -- closer together than this, two parts of a centrepiece are one
+local LEDGE = 4.5 -- all round a rock on another one, a climber pulls up onto it
 local START, LANDMARK = -1, -2 -- owners of the two blocks that are no platform
 
 local Builder = {}
@@ -116,6 +133,7 @@ function Builder.new(rng: Random, piece: Centrepiece?, scale: number?)
 		flip = if rng:NextNumber() < 0.5 then -1 else 1, -- half of all runs are mirrored
 		platforms = {} :: { Platform },
 		features = {} :: { Feature },
+		chests = {} :: { Vector3 },
 		blocks = {} :: { Block },
 		sweeps = {} :: { Sweep },
 		mark = nil :: { x: number, z: number, turn: number }?,
@@ -157,6 +175,9 @@ function Builder.fit(self: Builder)
 		if f.kind == "Ramp" or f.kind == "WheelFrame" or f.kind == "Arm" then
 			f.half *= scale
 		end
+	end
+	for i, at in self.chests do
+		self.chests[i] = flat(at)
 	end
 	for _, s in self.scenery do
 		s.x, s.z, s.half, s.halfZ = s.x * scale, s.z * scale, s.half * scale, s.halfZ * scale
@@ -218,6 +239,7 @@ local HOLD: { [Kind]: number } = {
 	Wheel = P.TowerHoldTime,
 	Metronome = P.SlabHoldTime,
 	Solid = 0,
+	Rock = 0,
 }
 
 local function place(self: Builder, kind: Kind, x: number, z: number, top: number, half: number, halfZ: number): Platform
@@ -363,8 +385,49 @@ function Builder.tower(self: Builder, x: number, z: number, top: number, half: n
 	return self:add("Tower", x, z, top, half or 6.4, nil, quiet)
 end
 
+function Builder.rock(self: Builder, x: number, z: number, top: number, half: number, halfZ: number, quiet: boolean?): Platform?
+	return self:add("Rock", x, z, top, half, halfZ, quiet)
+end
+
+-- a smaller rock on top of another one. dx, dz = from its middle
+function Builder.upon(self: Builder, under: Platform?, dx: number, dz: number, top: number, half: number, halfZ: number): Platform?
+	if not under then
+		return nil
+	end
+	dx *= self.flip
+	if math.abs(dx) + half > under.half - LEDGE or math.abs(dz) + halfZ > under.halfZ - LEDGE or top <= under.top then
+		refuse("Rock over the edge", under.x + dx, under.z + dz)
+		return nil
+	end
+	local p = place(self, "Rock", under.x + dx, under.z + dz, top, half, halfZ)
+	p.bottom, p.root = under.top, under.root or under.id
+	local block = box(p.x, p.z, half, halfZ, p.top, p.root :: number)
+	block.y0 = under.top
+	table.insert(self.blocks, block)
+	return p
+end
+
+-- something to find up there (server/Chests)
+function Builder.chest(self: Builder, p: Platform?)
+	if p then
+		table.insert(self.chests, Vector3.new(p.x, p.top, p.z))
+	end
+end
+
 function Builder.bouncer(self: Builder, x: number, z: number, quiet: boolean?): Platform?
-	return self:add("Bouncer", x, z, 2.6, 3.6, 3.6, quiet)
+	for far = 0, 14, 7 do -- as close to the spot as it fits
+		for i = 0, if far == 0 then 0 else 7 do
+			local angle = i * math.pi / 4
+			local p = self:add("Bouncer", x + math.cos(angle) * far, z + math.sin(angle) * far, 2.6, 3.6, 3.6, true)
+			if p then
+				return p
+			end
+		end
+	end
+	if not quiet then
+		refuse("Bouncer", x, z)
+	end
+	return nil
 end
 
 -- shoots towards a point
@@ -500,7 +563,7 @@ end
 
 -- whose block may a line cross that starts here?
 local function owner(p: Platform): number
-	return if p.kind == "Solid" then LANDMARK else p.id
+	return if p.kind == "Solid" then LANDMARK else p.root or p.id
 end
 
 -- cable from the higher platform down to the lower one. Its posts stand behind both of them
@@ -599,7 +662,7 @@ function Builder.net(self: Builder, p: Platform?, dx: number, dz: number): Featu
 end
 
 -- a slope from the floor to a platform. dx, dz = the side it lies on
-function Builder.ramp(self: Builder, p: Platform?, dx: number, dz: number, half: number?): Feature?
+function Builder.ramp(self: Builder, p: Platform?, dx: number, dz: number, half: number?, quiet: boolean?): Feature?
 	if not p then
 		return nil
 	end
@@ -608,7 +671,10 @@ function Builder.ramp(self: Builder, p: Platform?, dx: number, dz: number, half:
 	local x, z = p.x + dx * (p.half + 0.1), p.z + dz * (p.halfZ + 0.1)
 	local a, b = vec(x + dx * length, 0, z + dz * length), vec(x, p.top, z)
 	local block = strip(a.X, a.Z, b.X, b.Z, wide, p.top)
-	if not free(self, block, GAP, p.id) then
+	if not free(self, block, GAP, owner(p)) then
+		if p.kind == "Rock" and not quiet then
+			refuse("Ramp", x, z)
+		end
 		return nil
 	end
 	table.insert(self.blocks, block)

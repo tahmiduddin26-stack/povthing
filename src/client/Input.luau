@@ -2,9 +2,9 @@
 -- Every key, pad button and touch button of the game (JumpRequest stays Roblox's own), and the little key hints on the UI.
 --
 -- Input.init()                               call once, after UI.init()
--- Input.on(action, fn) -> disconnect         actions: Smart, Ult, Hook, Gadget / Grab / Card1..Card4, Left, Right, Confirm, Reroll / Continue / Close / Next, Wear / GiveUp
+-- Input.on(action, fn) -> disconnect         actions: Smart, Ult, Hook, Gadget / Card1..Card4, Left, Right, Confirm, Reroll / Continue / Close / Next, Wear / GiveUp
 -- Input.held(action) -> boolean              for everything that is held down
--- Input.setContext(name, on)                 contexts: Play, School, Roof, Cards, Results, Menu, Show, Title. Whoever opens a screen turns its context on and off
+-- Input.setContext(name, on)                 contexts: Play, School, Cards, Results, Menu, Show, Title. Whoever opens a screen turns its context on and off
 -- Input.bindButton(action, guiButton)        pressing that button counts as the action, at the moment of the touch
 -- Input.mode() -> "Keyboard"|"Gamepad"|"Touch"     Input.onMode(fn(mode)) runs now, on every change and when another controller is plugged in
 -- Input.glyph(action) -> string              "E", "X", "SQUARE"..., "" on touch
@@ -17,6 +17,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local GameConfig = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
 local Bus = require(script.Parent.Bus)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
@@ -59,12 +60,6 @@ local CONTEXTS: { [string]: { priority: number, sink: boolean, actions: { [strin
 		priority = 2600,
 		sink = false,
 		actions = { GiveUp = { keys = { K.G }, pad = { K.ButtonB } } },
-	},
-	-- the hook anchors of the hub (client/HubSwing)
-	Roof = {
-		priority = 1900,
-		sink = false,
-		actions = { Grab = { keys = { K.F }, pad = { K.ButtonR1 } } },
 	},
 	Menu = {
 		priority = 2500,
@@ -280,7 +275,8 @@ local function wireRun()
 	for action, message in { Smart = "Smart", Ult = "UltPressed", Hook = "HookPressed", Gadget = "GadgetPressed" } do
 		Input.on(action, function()
 			local run = State.run
-			if run and not run.down and not run.paused then
+			-- a planet with stick and JUMP only: client/Game/Autopilot does the rest
+			if run and not run.down and not run.paused and not GameConfig.Flow.Planets[run.level.world] then
 				Bus.fire(message)
 			end
 		end)

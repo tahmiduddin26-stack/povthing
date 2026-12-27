@@ -26,6 +26,7 @@ type Stand = {
 	touched: number?,
 	hold: number,
 	sinking: boolean,
+	fade: number, -- rocks: 0 = drawn, 1 = as clear as it gets
 	pad: BasePart?,
 	padHome: CFrame,
 	spring: number,
@@ -36,6 +37,7 @@ ArenaView.origin = Vector3.zero
 ArenaView.clock = 0 -- the run clock of this frame
 ArenaView.area = 1 -- which part of the planet stands here, 1 to 5 like the sectors
 ArenaView.layout = nil :: Arena.Layout?
+ArenaView.flow = false -- stick and JUMP only, see GameConfig.Flow
 ArenaView.anchors = nil :: Anchors.View? -- the hook anchors, client/Game/Swinger lights them up
 
 local LAND = 2000 -- the planet's surface around the arena, only seen from far above and past the outer tiles
@@ -167,6 +169,8 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 		if bare then
 			ArenaGear.box(base, p, p.bottom or 0, colors, parent, parts)
 		end
+	elseif p.kind == "Rock" then
+		ArenaGear.rock(base, p, colors, parent, parts)
 	elseif p.kind == "Slab" then
 		ArenaGear.slab(base, p, colors, parent, parts)
 	elseif p.kind == "Lift" or p.kind == "Orbit" or p.kind == "Wheel" or p.kind == "Metronome" then
@@ -228,6 +232,7 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 		touched = nil,
 		hold = p.hold,
 		sinking = false,
+		fade = 0,
 		pad = pad,
 		padHome = if pad then pad.CFrame else CFrame.identity,
 		spring = 0,
@@ -271,6 +276,7 @@ function ArenaView.build(worldIndex: number, seed: number, origin: Vector3, area
 	ArenaView.origin, ArenaView.area = origin, area
 	local layout = Arena.make(seed, worldIndex, area)
 	ArenaView.layout = layout
+	ArenaView.flow = GameConfig.Flow.Planets[worldIndex] == true
 	local at = CFrame.new(origin)
 	if not buildGround(world, layout, at, f) then
 		return
@@ -318,7 +324,7 @@ local NEAR, SMALL = 45, 40
 
 local function setHidden(s: Stand, on: boolean)
 	for _, m in s.parts do
-		m.LocalTransparencyModifier = if on then 1 else 0
+		m.LocalTransparencyModifier = if on then 1 else s.fade * GameConfig.Flow.Fade
 	end
 end
 
@@ -389,6 +395,27 @@ function ArenaView.reveal()
 		p.LocalTransparencyModifier = 0
 	end
 	table.clear(gone)
+end
+
+-- rocks between the usual camera and the hero turn clear, every frame
+function ArenaView.seeThrough(eye: Vector3, hero: Vector3, dt: number)
+	local k = 1 - math.exp(-9 * dt)
+	for _, s in stands do
+		if s.platform.kind ~= "Rock" or hidden[s] then
+			continue
+		end
+		local want = if crosses(s.collider, eye, hero, 0.5) and hero.Y < s.collider.Position.Y + s.collider.Size.Y / 2 + 2 then 1 else 0
+		if want == s.fade then
+			continue
+		end
+		s.fade += (want - s.fade) * k
+		if math.abs(want - s.fade) < 0.02 then
+			s.fade = want
+		end
+		for _, m in s.parts do
+			m.LocalTransparencyModifier = s.fade * GameConfig.Flow.Fade
+		end
+	end
 end
 
 -- what a close camera has to go around: everything solid but the platforms, the floor and the invisible edge

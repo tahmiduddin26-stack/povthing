@@ -5,7 +5,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Arena = require(ReplicatedStorage.Shared.Arena)
-local C = require(ReplicatedStorage.Shared.GameConfig).Camera
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local C, F = GameConfig.Camera, GameConfig.Flow.Camera
 local ArenaView = require(script.Parent.ArenaView)
 local UI = require(script.Parent.Parent.UI)
 local Vfx = require(script.Parent.Parent.Vfx)
@@ -20,6 +21,62 @@ local zoom = 1
 -- 1 = normal, larger = farther away (bosses)
 function CameraRig.setZoom(value: number)
 	zoom = value
+end
+
+-- THE GATE AND THE BOSS, on planets of GameConfig.Flow: the camera sinks, so they stand in the picture instead of being seen from above
+type Show = { Pitch: number, Upright: number, Far: number, Toward: number, Most: number }
+local show: Show? = nil
+local showAt: (() -> Vector3?)? = nil -- in the world, nil = it is not there
+local shownShow, shownToward = 0, Vector3.zero
+local shownNear = 0 -- 0..1: the boss is on this side of the hero, where a low camera does not see far
+local lastShow: Show = F.Gate
+
+function CameraRig.setShow(kind: ("Gate" | "Boss")?, at: (() -> Vector3?)?)
+	if kind and not ArenaView.flow then
+		return
+	end
+	show, showAt = if kind then F[kind] else nil, at
+	lastShow = show or lastShow
+end
+
+-- where the boss stands, for the arrow at the edge of the screen
+function CameraRig.boss(): Vector3?
+	local at = if show == F.Boss and showAt then showAt() else nil
+	return if at then at + Vector3.new(0, 6, 0) else nil
+end
+
+-- what has to be seen: my hero, and the boss or the gate
+function CameraRig.subjects(): { Vector3 }
+	local list = {}
+	if focus then
+		table.insert(list, Vector3.new(focus.X, height, focus.Z))
+	end
+	local thing = if show and showAt then showAt() else nil
+	if thing then
+		table.insert(list, thing + Vector3.new(0, 5, 0))
+		table.insert(list, thing + Vector3.new(0, 12, 0))
+	end
+	return list
+end
+
+-- how much steeper or flatter, how much farther, and how much to the side
+local function stepShow(dt: number, hero: Vector3): (number, number, Vector3)
+	local k = 1 - math.exp(-F.Blend * dt)
+	shownShow += ((if show then 1 else 0) - shownShow) * k
+	local want, thing = Vector3.zero, if show and showAt then showAt() else nil
+	if show and thing then
+		local near = F.Near
+		local side = math.clamp((thing.Z - hero.Z - near.From) / near.Over, 0, 1)
+		shownNear += (side - shownNear) * k
+		local way = Vector3.new(thing.X - hero.X, 0, thing.Z - hero.Z) * (show.Toward + (near.Toward - show.Toward) * shownNear)
+		local most = show.Most + (near.Most - show.Most) * shownNear
+		want = if way.Magnitude > most then way.Unit * most else way
+	else
+		shownNear -= shownNear * k
+	end
+	shownToward = shownToward:Lerp(want, k)
+	local flat = if UI.isUpright() then lastShow.Upright - F.Upright else lastShow.Pitch - F.Pitch
+	return flat * (1 - F.Near.Steeper * shownNear) * shownShow, 1 + (lastShow.Far - 1 + F.Near.Far * shownNear) * shownShow, shownToward
 end
 
 -- THE HERO SHOT: the camera flies down in front of my hero, looks up at the flying gun, comes closer for the catch
@@ -134,6 +191,7 @@ end
 -- the next step starts fresh at the player instead of gliding there
 function CameraRig.jump()
 	focus, shot = nil, nil
+	show, showAt, shownShow, shownToward, shownNear = nil, nil, 0, Vector3.zero, 0
 	ArenaView.reveal()
 	shownZoom, shownPull = zoom, pull
 	close, shownClose = false, 0
@@ -163,13 +221,13 @@ function CameraRig.restFor(inRun: boolean, aspect: number, upright: boolean): (n
 		-- far enough to see `Across` studs from side to side, steeper so that it does not look half the arena ahead
 		local across = if inRun then C.Upright.Across else C.Upright.HubAcross
 		local away = across / (2 * math.tan(math.rad(C.Fov / 2)) * aspect)
-		return if inRun then C.Upright.Pitch else C.Upright.HubPitch, math.max(away, distance * 1.35)
+		return if not inRun then C.Upright.HubPitch elseif ArenaView.flow then F.Upright else C.Upright.Pitch, math.max(away, distance * 1.35)
 	end
 	-- narrow windows see less to the sides, so step back a little
 	if aspect < 1.7 then
 		distance *= math.min(1.7 / aspect, 1.35)
 	end
-	return if inRun then C.Pitch else C.HubPitch, distance
+	return if not inRun then C.HubPitch elseif ArenaView.flow then F.Pitch else C.Pitch, distance
 end
 
 function CameraRig.rest(inRun: boolean): (number, number)
@@ -207,7 +265,14 @@ function CameraRig.follow(dt: number, inRun: boolean)
 	shownClose += ((if close and inRun then 1 else 0) - shownClose) * (1 - math.exp(-4 * dt))
 	target += Vector3.new(0, 0, C.Down.Lift * shownClose)
 	distance *= shownZoom * shownPull * (1 + (C.Down.Near - 1) * shownClose)
+	if inRun and (show or shownShow > 0.001) then
+		local flatter, farther, toward = stepShow(dt, root.Position)
+		pitch, distance, target = pitch + flatter, distance * farther, target + toward * (1 - shownClose)
+	end
 	CameraRig.view(target, pitch, distance)
+	if inRun and ArenaView.flow and not close and not shot then
+		ArenaView.seeThrough(camera.CFrame.Position, root.Position, dt)
+	end
 	if close and inRun and not shot then
 		ArenaView.unveil(camera.CFrame.Position, root.Position)
 	end

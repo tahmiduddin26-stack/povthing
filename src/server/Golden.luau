@@ -4,6 +4,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
+local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
@@ -75,7 +76,12 @@ local function spot(self: Golden, t: Horde.Target): (number, number)
 		local a = math.random() * math.pi * 2
 		x, z = t.x + math.cos(a) * G.At, t.z + math.sin(a) * G.At
 		local blocked = mark and math.abs(x - mark.x) < 24 and math.abs(z - mark.z) < 24
-		if not blocked and math.abs(x) < self.world.host.layout.play * 0.85 and math.abs(z) < self.world.host.layout.play * 0.85 then
+		if
+			not blocked
+			and not Arena.inRock(self.world.host.layout, x, z, 4)
+			and math.abs(x) < self.world.host.layout.play * 0.85
+			and math.abs(z) < self.world.host.layout.play * 0.85
+		then
 			return x, z
 		end
 	end

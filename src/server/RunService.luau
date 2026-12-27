@@ -23,6 +23,7 @@ local DataService = require(script.Parent.DataService)
 local Golden = require(script.Parent.Golden)
 local Horde = require(script.Parent.Horde)
 local Joins = require(script.Parent.Joins)
+local Chests = require(script.Parent.Chests)
 local Lairs = require(script.Parent.Lairs)
 local Legends = require(script.Parent.Legends)
 local MonetizationService = require(script.Parent.MonetizationService)
@@ -99,6 +100,7 @@ type Run = {
 	fighters: { Fighter },
 	horde: Horde.Horde,
 	lairs: Lairs.Lairs,
+	chests: Chests.Chests,
 	host: Horde.Host,
 	skills: Skills.Skills,
 	swings: Swings.Swings,
@@ -614,7 +616,7 @@ local function spawnSpot(run: Run): (number, number, Horde.Target?)
 		local x, z = t.x + math.cos(a) * d, t.z + math.sin(a) * d
 		local mark = run.host.layout.landmark -- not inside the centrepiece
 		local inside = mark and math.abs(x - mark.x) < 24 and math.abs(z - mark.z) < 24
-		if not inside and math.abs(x) < limit and math.abs(z) < limit then
+		if not inside and not Arena.inRock(run.host.layout, x, z, 3) and math.abs(x) < limit and math.abs(z) < limit then
 			local clear = true
 			for _, other in crew do
 				clear = clear and (other.x - x) ^ 2 + (other.z - z) ^ 2 > GameConfig.Crowd.Clear ^ 2
@@ -624,7 +626,8 @@ local function spawnSpot(run: Run): (number, number, Horde.Target?)
 			end
 		end
 	end
-	return if t.x > 0 then t.x - 65 else t.x + 65, math.clamp(t.z, -limit, limit), meant
+	local x, z = Arena.beside(run.host.layout, if t.x > 0 then t.x - 65 else t.x + 65, math.clamp(t.z, -limit, limit), 3)
+	return x, z, meant
 end
 
 local function pickModel(run: Run, twist: Sectors.Twist): string
@@ -647,6 +650,9 @@ end
 -- a regular monster the way the sector wants it
 local function spawnFor(run: Run, twist: Sectors.Twist, model: string, x: number, z: number)
 	local hp = (1 + run.host.plan / 60 * R.HpPerMinute) * (1 + (present(run) - 1) * R.CrewHp) * twist.hp
+	if GameConfig.Flow.Planets[run.level.world] then
+		hp *= if run.level.index <= 2 then GameConfig.Flow.Health.First else GameConfig.Flow.Health.Later
+	end
 	local e = run.horde:spawn(model, x, z, { hpScale = hp, scale = if twist.size ~= 1 then twist.size else nil })
 	e.speed *= twist.speed
 	e.gem = math.min(e.gem + twist.gem, 3)
@@ -664,7 +670,7 @@ local function group(run: Run, count: number, near: number?)
 		for _, other in upright(run) do
 			clear = clear and (other == t or (other.x - nx) ^ 2 + (other.z - nz) ^ 2 >= near ^ 2)
 		end
-		if clear then
+		if clear and not Arena.inRock(run.host.layout, nx, nz, 3) then
 			x, z = nx, nz
 		end
 	end
@@ -819,6 +825,7 @@ local function sweep(run: Run)
 	end
 	run.horde:reset()
 	run.lairs:reset()
+	run.chests:reset()
 	run.golden:reset()
 	run.powerups:clear()
 	run.skills:clear()
@@ -1692,6 +1699,7 @@ local function step(run: Run, dt: number)
 		end
 		if not run.school then
 			run.lairs:step(dt, not run.bossCalled and run.left > run.need * Sectors.SurgeLeft)
+			run.chests:step()
 		end
 	end
 	stepWorld(run, dt)
@@ -1915,6 +1923,9 @@ local function replay(run: Run, player: Player)
 			tell("Lair", { what = "open", id = lair.id, kind = lair.kind, enemy = member.id })
 		end
 	end
+	for id in run.chests.open do
+		tell("Chest", { id = id, quiet = true })
+	end
 	for _, item in run.powerups.items do
 		tell("Power", { what = "spawn", id = item.id, kind = item.kind, x = item.x, z = item.z, seconds = math.max(item.ends - run.clock, 0) })
 	end
@@ -2136,6 +2147,16 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 			addXp(run, xp)
 		end,
 	})
+	run.chests = Chests.new({
+		host = host,
+		pay = run.lairs.world.pay,
+		grow = function(share)
+			addXp(run, GameConfig.xpFor(run.playerLevel) * share * (1 + (present(run) - 1) * R.SpawnPerExtraPlayer))
+		end,
+		tell = function(d)
+			send(run, "Chest", d)
+		end,
+	})
 	run.golden = Golden.new({
 		horde = run.horde,
 		host = host,
@@ -2266,7 +2287,7 @@ end
 
 local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 	-- the arena stands and the hero has landed in it. Until then nothing can hurt them
-	-- a new player on a phone is still asked which way round to play (client/ScreenChoice)
+	-- somebody on a phone is being asked which way round to play, between two runs (client/ScreenChoice)
 	Choosing = function(run, f)
 		if run.state == "loading" and #run.fighters == 1 and not f.choosing then
 			f.choosing = true

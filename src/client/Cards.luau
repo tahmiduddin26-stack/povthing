@@ -41,8 +41,9 @@ type Card = {
 local WIDTH, HEIGHT, GAP = 252, 344, 26
 local CHIP = 37
 local CARD_Y = -4 -- from the middle of the screen
-local ROWS = 184 -- upright there are two rows of cards, this far above and below the middle
-local lift = 0 -- 0 with one row, ROWS with two
+local LONG, LOW, BETWEEN = 640, 172, 22 -- upright every card is a wide row, one under the other
+local wide = false
+local lift = 0 -- how much farther out ribbon and clock go to make room for the rows
 local TILTS = { -4, 2.5, -2.5, 4 }
 
 -- seconds after the level-up
@@ -131,11 +132,38 @@ local function look(choice: Choice): Look
 	}
 end
 
+-- the card that brings this hero most: what is rare first, then what they already have, the closer to its top the better
+local function advise(choices: { Choice }): number
+	local best, most = 1, -1
+	for i, choice in choices do
+		local worth = choice.level
+		if choice.legendary or choice.kind == "legendary" then
+			worth = 100
+		elseif choice.kind == "evolve" then
+			worth = 90
+		elseif Weapons.gunCardById[choice.id] then
+			worth += 3
+		elseif Weapons.abilityById[choice.id] then
+			worth += 2
+		end
+		if worth > most then
+			best, most = i, worth
+		end
+	end
+	return best
+end
+
+-- the numbers in a line of words stand out in green
+local function bright(blurb: string): string
+	local safe = string.gsub(string.gsub(blurb, "&", "&amp;"), "<", "&lt;")
+	return (string.gsub(safe, "[%+%-]?%d[%d%.]*%%?", '<font color="#8CFF5A">%0</font>'))
+end
+
 local function buildPicture(box: Frame, l: Look)
 	local top = UI.new("Frame", {
 		Name = "Picture",
 		Position = UDim2.fromOffset(12, 12),
-		Size = UDim2.new(1, -24, 0, 158),
+		Size = if wide then UDim2.new(0, 158, 1, -24) else UDim2.new(1, -24, 0, 158),
 		BackgroundColor3 = UI.shade(l.color, 0.62),
 		ClipsDescendants = true,
 		ZIndex = 2,
@@ -169,7 +197,7 @@ local function buildPips(box: Frame, l: Look)
 		UI.new("Frame", {
 			Name = "Pip",
 			AnchorPoint = CENTER,
-			Position = UDim2.new(0.5, (i - (most + 1) / 2) * 34, 1, -26),
+			Position = if wide then UDim2.new(0, 200 + (i - 1) * 34, 1, -28) else UDim2.new(0.5, (i - (most + 1) / 2) * 34, 1, -26),
 			Size = UDim2.fromOffset(26, 14),
 			BackgroundColor3 = if not on then C.Ink elseif i == l.level then C.Yellow else l.color,
 			Rotation = -8,
@@ -212,32 +240,59 @@ local function buildLegend(box: Frame)
 	})
 	TweenService:Create(shine, TweenInfo.new(2.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }):Play()
 	for i = -1, 1 do
-		UI.icon("star", if i == 0 then 42 else 32, { AnchorPoint = CENTER, Position = UDim2.new(0.5, i * 42, 1, -26), Parent = box })
+		UI.icon(
+			"star",
+			if i == 0 then 42 else 32,
+			{ AnchorPoint = CENTER, Position = if wide then UDim2.new(0, 248 + i * 42, 1, -28) else UDim2.new(0.5, i * 42, 1, -26), Parent = box }
+		)
 	end
+end
+
+local ADVICE = "RECOMMENDED"
+local function buildAdvice(box: Frame)
+	local sign = UI.new("Frame", {
+		Name = "Advice",
+		AnchorPoint = CENTER,
+		Position = if wide then UDim2.new(1, -96, 1, -4) else UDim2.new(0.5, 0, 1, 6),
+		Size = UDim2.fromOffset(UI.textWidth(ADVICE, 22, "title") + 58, 34),
+		BackgroundColor3 = C.Yellow,
+		ZIndex = 6,
+		Parent = box,
+	}, { UI.cut(10), UI.stroke(4) })
+	UI.icon("star", 24, { AnchorPoint = CENTER, Position = UDim2.new(0, 20, 0.5, 0), Parent = sign })
+	UI.label({
+		Text = ADVICE,
+		TextSize = 22,
+		Role = "title",
+		Dark = true,
+		Fit = false,
+		Position = UDim2.fromOffset(30, 0),
+		Size = UDim2.new(1, -36, 1, 0),
+		Parent = sign,
+	})
 end
 
 local pick: (number) -> ()
 local highlight: (number) -> ()
 
--- in a row, or upright two by two, the odd one in the middle of the second row
+-- side by side, or upright one under the other
 local function seat(index: number, count: number): (number, number)
-	if lift == 0 then
-		return (index - (count + 1) / 2) * (WIDTH + GAP), CARD_Y
+	local place = index - (count + 1) / 2
+	if wide then
+		return 0, CARD_Y + place * (LOW + BETWEEN)
 	end
-	local second = index > 2
-	local inRow = if second then count - 2 else math.min(count, 2)
-	return ((if second then index - 2 else index) - (inRow + 1) / 2) * (WIDTH + GAP), CARD_Y + (if second then ROWS else -ROWS)
+	return place * (WIDTH + GAP), CARD_Y
 end
 
-local function buildCard(choice: Choice, index: number, count: number): Card
+local function buildCard(choice: Choice, index: number, count: number, best: boolean): Card
 	local l = look(choice)
 	local x, y = seat(index, count)
-	local tilt = TILTS[(index - 1) % #TILTS + 1]
+	local tilt = TILTS[(index - 1) % #TILTS + 1] * (if wide then 0.35 else 1)
 	local holder = UI.new("TextButton", {
 		Name = `Card{index}`,
 		AnchorPoint = CENTER,
 		Position = UDim2.new(0.5, 0, 0.5, CARD_Y),
-		Size = UDim2.fromOffset(WIDTH, HEIGHT),
+		Size = if wide then UDim2.fromOffset(LONG, LOW) else UDim2.fromOffset(WIDTH, HEIGHT),
 		Visible = false,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
@@ -281,14 +336,25 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 		Parent = holder,
 	})
 	buildPicture(box, l)
-	UI.label({ Text = choice.title, TextSize = 34, Role = "title", Position = UDim2.fromOffset(12, 178), Size = UDim2.new(1, -24, 0, 40), Parent = box })
+	local align = if wide then "Left" else "Center"
 	UI.label({
-		Text = choice.blurb,
-		TextSize = 20,
+		Text = choice.title,
+		TextSize = if wide then 38 else 34,
+		Role = "title",
+		Align = align,
+		Position = if wide then UDim2.fromOffset(188, 16) else UDim2.fromOffset(12, 178),
+		Size = if wide then UDim2.new(1, -300, 0, 42) else UDim2.new(1, -24, 0, 40),
+		Parent = box,
+	})
+	UI.label({
+		Text = bright(choice.blurb),
+		RichText = true,
+		TextSize = if wide then 23 else 20,
 		Wrap = true,
+		Align = align,
 		Color = C.Soft,
-		Position = UDim2.fromOffset(16, 220),
-		Size = UDim2.new(1, -32, 0, 74),
+		Position = if wide then UDim2.fromOffset(188, 58) else UDim2.fromOffset(16, 220),
+		Size = if wide then UDim2.new(1, -212, 0, 60) else UDim2.new(1, -32, 0, 74),
 		Parent = box,
 	})
 	if l.legendary then
@@ -297,6 +363,9 @@ local function buildCard(choice: Choice, index: number, count: number): Card
 		buildPips(box, l)
 	end
 	buildTag(box, l)
+	if best then
+		buildAdvice(box)
+	end
 	Input.chip(box, `Card{index}`, { Position = UDim2.fromOffset(12, 14), ZIndex = 7 })
 	local press = UI.new("Frame", { -- the pad's sticker, on the card it would take
 		Name = "Press",
@@ -690,7 +759,8 @@ local function dealCards(data: any)
 	clearCards()
 	local fresh = not shown
 	open, shown, picked = true, true, false
-	lift = if UI.isUpright() then ROWS else 0
+	wide = UI.isUpright()
+	lift = if not wide then 0 elseif #data.choices > 3 then 206 else 108
 	ribbon.Position = UDim2.new(0.5, 0, 0.5, -238 - lift)
 	clock.frame.Position = UDim2.new(0.5, 0, 0.5, 206 + lift)
 	rerollButton.Position = UDim2.new(0.5, 0, 0.5, 246 + lift)
@@ -717,8 +787,9 @@ local function dealCards(data: any)
 		beats = badgeBeats(if State.run then State.run.playerLevel else 1, #data.choices)
 	end
 	local start = if fresh then LAUNCH else 0
+	local best = advise(data.choices)
 	for i, choice in data.choices do
-		cards[i] = buildCard(choice, i, #data.choices)
+		cards[i] = buildCard(choice, i, #data.choices, i == best)
 		local more = launchBeats(cards[i], start + (i - 1) * STEP)
 		table.move(more, 1, #more, #beats + 1, beats)
 	end

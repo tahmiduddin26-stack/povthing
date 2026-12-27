@@ -53,7 +53,7 @@ function Anchors.solids(platforms: { Builder.Platform }, features: { Builder.Fea
 			local slideX = if slides and p.alongX then p.travel else 0
 			local slideZ = if slides and not p.alongX then p.travel else 0
 			local top = if p.kind == "Lift" then p.top + p.travel elseif p.kind == "Wheel" then p.top + p.travel * 2 elseif p.kind == "Cannon" then 5 else p.top
-			local solid = p.kind == "Solid"
+			local solid = p.kind == "Solid" or p.kind == "Rock"
 			table.insert(list, box(p.x, p.z, p.half + slideX, p.halfZ + slideZ, if solid then top + 1 else top, if solid then 1 else 0))
 		end
 	end

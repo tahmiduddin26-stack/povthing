@@ -599,18 +599,18 @@ local function fitText(l: TextLabel, most: number, role: string, stroke: number)
 	local size = l.Size
 	local scale = chainScale(l)
 	local width = (if size.X.Scale == 0 then size.X.Offset else l.AbsoluteSize.X / scale) - stroke * 2
-	if width <= 8 or l.Text == "" then
+	if width <= 8 or l.ContentText == "" then
 		return
 	end
 	local best = most
 	if l.TextWrapped then
 		local height = if size.Y.Scale == 0 then size.Y.Offset else l.AbsoluteSize.Y / scale
 		local box = Vector2.new(width * 0.95, 100000)
-		while best > MIN_TEXT and TextService:GetTextSize(l.Text, best, MEASURE[role], box).Y > height do
+		while best > MIN_TEXT and TextService:GetTextSize(l.ContentText, best, MEASURE[role], box).Y > height do
 			best -= 1
 		end
 	else
-		local wide = UI.textWidth(l.Text, most, role)
+		local wide = UI.textWidth(l.ContentText, most, role)
 		if wide > width then
 			best = math.max(math.floor(most * width / wide), math.min(MIN_TEXT, most))
 		end
@@ -1908,6 +1908,16 @@ function UI.toast(text: string, kind: string?)
 		UI.sound("Error")
 	end
 	watchToast(toast)
+end
+
+-- the run is over: what it still had to say is old news
+function UI.dropToasts()
+	table.clear(held)
+	for _, toast in toasts do
+		toast.ends = 0
+		toast.holder.Visible = false
+	end
+	table.clear(toasts)
 end
 
 function UI.holdToasts(who: string, on: boolean)

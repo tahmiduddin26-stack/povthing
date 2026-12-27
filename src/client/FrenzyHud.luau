@@ -6,6 +6,7 @@
 local RunService = game:GetService("RunService")
 
 local Bus = require(script.Parent.Bus)
+local CameraRig = require(script.Parent.Game.CameraRig)
 local Heat = require(script.Parent.Heat)
 local Gates = require(script.Parent.Game.Gates)
 local Hud = require(script.Parent.Hud)
@@ -67,7 +68,7 @@ local function stepMeter()
 	if power ~= shownPower then
 		local up = power > shownPower and shownPower >= 0
 		shownPower = power
-		meterName.Text = if look then look.name else ""
+		meterName.Text = if look then look.name else "STREAK"
 		meterName.TextColor3 = if look then look.color else C.White
 		-- the bar is on its way to the next tier, so it has that one's colour already
 		meterBar.color(if Heat.over then Heat.OVERDRIVE.color else (Heat.TIERS[power + 1] or Heat.OVERDRIVE).color)
@@ -322,11 +323,11 @@ local function onJackpot(data: any)
 end
 
 ---------------------------------------------------------------------------
--- where the golden one is, when it is out of sight
+-- where the gate, the boss or the golden one is, when it is out of sight
 ---------------------------------------------------------------------------
 
 local pointer: Frame
-local pointerCoin: GuiObject, pointerGate: GuiObject
+local pointerCoin: GuiObject, pointerGate: GuiObject, pointerBoss: GuiObject
 local tip: Frame
 local SIDE, TOP, LOW = 64, 118, 60 -- how far the arrow stays from the edges
 local BUTTONS = 330 -- the corner that belongs to the thumb
@@ -355,13 +356,15 @@ local function buildPointer()
 		Parent = pointer,
 	}, { UI.new("UICorner", { CornerRadius = UDim.new(1, 0) }), UI.stroke(4) })
 	pointerCoin = UI.icon("coin", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3, Parent = pointer })
+	pointerBoss = UI.icon("crown", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3, Parent = pointer })
 	pointerGate = UI.icon("wind", 42, { AnchorPoint = CENTER, Position = UDim2.fromScale(0.5, 0.5), ZIndex = 3, Parent = pointer })
 end
 
 local function stepPointer()
 	local run = State.run
 	local gate = if run and run.gate and Gates.at then Gates.at.Position + Vector3.new(0, 5, 0) else nil -- the way out goes first
-	local at, camera = gate or Rare.golden(), workspace.CurrentCamera
+	local boss = CameraRig.boss()
+	local at, camera = gate or boss or Rare.golden(), workspace.CurrentCamera
 	if not at or not camera or (run and run.paused) or Hud.bannerUp() then
 		pointer.Visible = false
 		return
@@ -384,7 +387,7 @@ local function stepPointer()
 	if x > size.X - BUTTONS and y > size.Y - BUTTONS then
 		y = size.Y - BUTTONS
 	end
-	pointerCoin.Visible, pointerGate.Visible = gate == nil, gate ~= nil
+	pointerCoin.Visible, pointerGate.Visible, pointerBoss.Visible = not gate and not boss, gate ~= nil, not gate and boss ~= nil
 	local angle = math.atan2(dy, dx)
 	pointer.Position = UDim2.fromOffset(x, y)
 	tip.Position = UDim2.new(0.5, math.cos(angle) * 27, 0.5, math.sin(angle) * 27)

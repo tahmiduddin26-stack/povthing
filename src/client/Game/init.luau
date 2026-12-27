@@ -18,6 +18,7 @@ local Weapons = require(Shared.Weapons)
 local Worlds = require(Shared.Worlds)
 
 local Bus = require(script.Parent.Bus)
+local Autopilot = require(script.Autopilot)
 local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
 local Intro = require(script.Parent.Intro)
@@ -37,6 +38,7 @@ local MonsterView = require(script.MonsterView)
 local Movement = require(script.Movement)
 local Pickups = require(script.Pickups)
 local Powerups = require(script.Powerups)
+local Chests = require(script.Chests)
 local Skills = require(script.Skills)
 local Threats = require(script.Threats)
 
@@ -150,6 +152,7 @@ local function clear()
 	Skills.clear()
 	MonsterView.clear()
 	Lairs.clear()
+	Chests.clear()
 	Gates.clear()
 	ArenaView.clear()
 	me = nil
@@ -196,7 +199,7 @@ local function preload()
 	local seen: { [string]: boolean } = {} -- one of each is enough
 	for _, folder in { workspace:FindFirstChild("Arena"), workspace:FindFirstChild("Monsters") } do
 		for _, child in folder:GetDescendants() do
-			if child:IsA("MeshPart") and not seen[child.MeshId] then
+			if (child:IsA("MeshPart") or child:IsA("SpecialMesh")) and child.MeshId ~= "" and not seen[child.MeshId] then
 				seen[child.MeshId] = true
 				table.insert(meshes, child)
 			end
@@ -293,6 +296,8 @@ local function build(data: any, current: () -> boolean): boolean
 	Threats.start(data.origin)
 	Arsenal.start(data.origin, combo)
 	Skills.start()
+	Autopilot.start()
+	Chests.start()
 	local skills = nil
 	for _, mate in data.team do
 		local who = Players:GetPlayerByUserId(mate.userId)
@@ -443,6 +448,8 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 	Threats.start(origin)
 	Arsenal.start(origin, combo)
 	Skills.start()
+	Autopilot.start()
+	Chests.start()
 	for _, o in owners do
 		if stillHere(o.player) and not o.preview then
 			local owner = Arsenal.addOwner(o.player, o.loadout, o.cards)
@@ -615,6 +622,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Lair = function(d)
 		Lairs.heard(d)
 	end,
+	-- treasure on a rock was found
+	Chest = function(d)
+		Chests.heard(d)
+	end,
 	-- health packs and power-ups on the floor
 	Power = function(d)
 		Powerups.heard(d, clock)
@@ -623,7 +634,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	Camp = function(d, run)
 		local before = run.camp or 0
 		run.camp = d.heat
-		if before == 0 and d.heat > 0 and not run.school then
+		if before == 0 and d.heat > 0 and not run.school and not run.gate then
 			UI.toast("THEY ARE CLIMBING UP! MOVE!", "bad")
 			Bus.fire("CampWarning")
 		end
@@ -652,6 +663,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		run.boss = { title = m.title, hp = 1, elite = m.tier ~= "boss", phase = 1 }
 		if m.tier == "boss" then
 			CameraRig.setZoom(1.16)
+			CameraRig.setShow("Boss", function()
+				local e = MonsterView.byId[d.id]
+				return if e and not e.deadAt then ArenaView.origin + Vector3.new(e.x, 0, e.z) else nil
+			end)
 		end
 		Bus.fire("Boss", { title = m.title })
 	end,
@@ -666,6 +681,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		cheer()
 		SectorTrip.fetch(run.level.world)
 		Gates.open(Worlds.list[run.level.world].id, ArenaView.origin + Vector3.new(d.x, 0, d.z), d.opens)
+		local gateAt = ArenaView.origin + Vector3.new(d.x, 0, d.z)
+		CameraRig.setShow("Gate", function()
+			return gateAt
+		end)
 		Bus.fire("Gate", d)
 	end,
 	Through = function(d, run)
@@ -700,6 +719,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	BossDown = function(_, run)
 		run.boss = nil
+		CameraRig.setShow(nil)
 		Threats.calm()
 		Pickups.pullAll()
 		Bus.fire("BossDown")
@@ -783,6 +803,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	End = function(d, run)
 		run.paused = true
+		UI.dropToasts()
 		Bus.fire("Cards", nil)
 		Bus.fire("RunEnd", d)
 	end,
@@ -888,6 +909,8 @@ local function step(dt: number)
 			Pickups.step(dt, Movement.position + Vector3.new(0, 2.5, 0), GameConfig.Player.Magnet * owner.stats.magnet)
 			Threats.step(clock, dt, Movement.position)
 			Skills.step(clock, dt)
+			Autopilot.step(run, dt)
+			Chests.step(dt)
 		end
 	end
 	upFor = math.max(upFor - dt, 0)

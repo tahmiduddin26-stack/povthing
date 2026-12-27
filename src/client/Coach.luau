@@ -1,6 +1,7 @@
 --!strict
 -- Teaches the game: one short line at a time, each gone as soon as it was done. The very first run begins with a training
--- (server/School): seven lessons without waves, in which nothing hurts. SETTINGS plays it again.
+-- (server/School): move, shoot and jump without waves, in which nothing hurts. Crystals, hopping, slam and ult come as hints in
+-- the fight that follows. SETTINGS plays all seven as a training again.
 -- The skill buttons get theirs in the first run that has them.
 
 local Players = game:GetService("Players")
@@ -125,7 +126,8 @@ local function nearestPlatform(but: number?, most: number?): (Spot?, Vector3?)
 		local d = (p.x - at.X) ^ 2 + (p.z - at.Z) ^ 2
 		-- one further down the picture lies behind the card with the words
 		local cost = if p.z > at.Z + p.halfZ then d * LOW else d
-		if (p.kind == "Pillar" or p.kind == "Crumble") and p.top < 11 and d < reach and cost < bestD and p.id ~= but then
+		local fits = p.kind == "Pillar" or p.kind == "Crumble" or (p.kind == "Rock" and p.halfZ > 8 and p.half > 8)
+		if fits and p.top < 11 and d < reach and cost < bestD and p.id ~= but then
 			best, bestD = p, cost
 		end
 	end
@@ -248,7 +250,7 @@ end
 
 local function learnJump(mine: number)
 	local _, top = nearestPlatform()
-	say(byMode("JUMP ON THE PLATFORM: SPACE", "JUMP ON THE PLATFORM: A", "JUMP ON THE PLATFORM"))
+	say(if ArenaView.flow then "RUN INTO THE ROCK TO CLIMB IT" else byMode("JUMP ON THE PLATFORM: SPACE", "JUMP ON THE PLATFORM: A", "JUMP ON THE PLATFORM"))
 	Waymark.set(top, 4)
 	until_(mine, 40, function()
 		local at = standing()
@@ -256,7 +258,37 @@ local function learnJump(mine: number)
 	end)
 end
 
+-- the swing that hangs closest
+local function nearestSwing(): Vector3?
+	local at, layout = feet(), ArenaView.layout
+	local best, bestD = nil, math.huge
+	if at and layout then
+		for _, a in layout.anchors do
+			local d = (a.x - at.X) ^ 2 + (a.z - at.Z) ^ 2
+			if d < bestD then
+				best, bestD = ArenaView.origin + Vector3.new(a.x, a.y, a.z), d
+			end
+		end
+	end
+	return best
+end
+
+-- planets with stick and JUMP only
+local function learnSwing(mine: number)
+	local swung, stop = hears("SwingStarted")
+	say("RUN UNDER A SWING TO GRAB IT")
+	until_(mine, 25, function()
+		Waymark.set(nearestSwing(), 2)
+		return swung()
+	end)
+	stop()
+end
+
 local function learnHop(mine: number)
+	if ArenaView.flow then
+		learnSwing(mine)
+		return
+	end
 	local under = nearestPlatform(nil, 14)
 	local _, top = nearestPlatform(if under then under.id else nil, 60)
 	say("PLATFORMS SINK! HOP TO THE NEXT ONE")
@@ -276,8 +308,10 @@ local function learnSlam(mine: number, school: boolean)
 		tellServer("Slam")
 	end
 	local slammed, stop = hears("Slam")
+	local dashed, stopDash = hears("Dash")
+	local flow = ArenaView.flow
 	local key = Input.glyph("Smart")
-	say(if key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
+	say(if flow then "JUMP TWICE TO DASH" elseif key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
 	-- many tap the hint itself: the first tap jumps, the next one slams
 	local wanted = false
 	onTap = function()
@@ -297,9 +331,10 @@ local function learnSlam(mine: number, school: boolean)
 			wanted = false
 			Bus.fire("Smart")
 		end
-		return slammed()
+		return slammed() or (flow and dashed())
 	end)
 	stop()
+	stopDash()
 	tap.Visible, onTap = false, nil
 	Bus.fire("TeachSlam", false)
 end
@@ -311,7 +346,7 @@ local function learnUlt(mine: number, school: boolean)
 	tellServer("Ult")
 	local used, stop = hears("Ult")
 	local key = Input.glyph("Ult")
-	say(if key == "" then "SURROUNDED! TAP ULT!" else `SURROUNDED! PRESS {key} FOR YOUR ULT!`)
+	say(if ArenaView.flow then "SURROUNDED! YOUR ULT FIRES BY ITSELF" elseif key == "" then "SURROUNDED! TAP ULT!" else `SURROUNDED! PRESS {key} FOR YOUR ULT!`)
 	onTap = function()
 		Bus.fire("UltPressed")
 	end
@@ -328,14 +363,16 @@ local function learnUlt(mine: number, school: boolean)
 end
 
 local LESSONS: { (number, boolean) -> () } = { learnMove, learnShoot, learnXp, learnJump, learnHop, learnSlam, learnUlt }
+-- the very first training: only what is needed to start fighting. GameConfig.School.Steps names them for the statistics
+local BASICS: { (number, boolean) -> () } = { learnMove, learnShoot, learnJump }
 
-local function showProgress(n: number?)
+local function showProgress(n: number?, of: number?)
 	leading = n ~= nil
 	head.Visible = leading
 	Input.setContext("School", leading)
-	if n then
-		progress.set((n - 1) / #LESSONS, 0.25)
-		progress.label.Text = `TUTORIAL {n}/{#LESSONS}`
+	if n and of then
+		progress.set((n - 1) / of, 0.25)
+		progress.label.Text = `TUTORIAL {n}/{of}`
 	end
 end
 
@@ -368,9 +405,10 @@ local function teach(mine: number)
 		return
 	end
 	local school = run.school ~= nil
-	for i, lesson in LESSONS do
+	local lessons = if run.school == "first" then BASICS else LESSONS
+	for i, lesson in lessons do
 		if school then
-			showProgress(i)
+			showProgress(i, #lessons)
 			Remotes.event("RunAction"):FireServer("Taught", i + 1) -- 1 was the film
 		end
 		lesson(mine, school)
@@ -384,17 +422,100 @@ local function teach(mine: number)
 		end
 	end
 	if school then
-		Remotes.event("RunAction"):FireServer("Taught", #LESSONS + 2)
+		Remotes.event("RunAction"):FireServer("Taught", #lessons + 2)
 		graduate(run)
 	else
 		Remotes.func("HubAction"):InvokeServer("SetTutorial", { step = LAST })
 	end
 end
 
+-- waits without a hint on screen. True when `test` said yes, or without a test when the time has passed
+local function quietly(mine: number, seconds: number, test: (() -> boolean)?): boolean
+	local left = seconds
+	while token == mine and left > 0 do
+		local passed = task.wait(0.1)
+		if not busy() then
+			if test and test() then
+				return true
+			end
+			left -= passed
+		end
+	end
+	return test == nil and token == mine
+end
+
+-- what the short first training leaves out, one at a time in the fight right after it
+local function teachLater(mine: number)
+	local ultReady, stopReady = hears("UltReady")
+	local ultUsed, stopUsed = hears("Ult")
+	local function finish()
+		Waymark.set(nil)
+		done()
+	end
+
+	local run = State.run
+	if quietly(mine, 4) and run and run.playerLevel <= 1 then
+		learnXp(mine)
+		if token == mine then
+			finish()
+		end
+	end
+	local function onPlatform(): boolean
+		local at = standing()
+		return at ~= nil and at.Y > 5
+	end
+	if quietly(mine, 6) and quietly(mine, 60, onPlatform) then
+		learnHop(mine)
+		if token == mine then
+			finish()
+		end
+	end
+	if quietly(mine, 8) then
+		learnSlam(mine, false)
+		if token == mine then
+			finish()
+		end
+	end
+	local function charged(): boolean
+		local now = State.run
+		return ultReady() or (now ~= nil and now.ult >= 1)
+	end
+	if ArenaView.flow then
+		if quietly(mine, 240, ultUsed) then
+			say("YOUR ULT FIRES BY ITSELF WHEN IT IS FULL")
+			until_(mine, 4, function()
+				return false
+			end)
+			if token == mine then
+				finish()
+			end
+		end
+	elseif quietly(mine, 240, charged) and not ultUsed() then
+		local key = Input.glyph("Ult")
+		say(if key == "" then "TAP ULT!" else `PRESS {key} FOR YOUR ULT!`)
+		onTap = function()
+			Bus.fire("UltPressed")
+		end
+		tap.Visible = true
+		Bus.fire("TeachUlt", true)
+		until_(mine, 20, ultUsed)
+		if token == mine then
+			tap.Visible, onTap = false, nil
+			Bus.fire("TeachUlt", false)
+			finish()
+		end
+	end
+	stopReady()
+	stopUsed()
+end
+
 -- one hint for every skill button that is new
 local function teachSkills(mine: number)
 	while flying and token == mine do
 		task.wait(0.1)
+	end
+	if ArenaView.flow then
+		return -- no buttons here to talk about. They get their hints on the first planet that has them
 	end
 	for _, hint in SKILLS do
 		while busy() and token == mine do
@@ -502,7 +623,10 @@ function Coach.init()
 		token += 1
 		tidy()
 	end
-	Bus.on("SchoolOver", stop) -- also when the server had waited long enough
+	Bus.on("SchoolOver", function() -- also when the server had waited long enough
+		stop()
+		task.spawn(teachLater, token)
+	end)
 	Bus.on("Flight", function()
 		flying = true
 	end)

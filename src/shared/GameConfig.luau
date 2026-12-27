@@ -29,6 +29,45 @@ local GameConfig = {
 	-- up to Cap = not safe, over Cap = too dangerous: nobody can start it. A party counts its strongest member
 	Danger = { Safe = 1, Tough = 2, Cap = 3 },
 
+	-- Planets that play with the stick and JUMP only: big rocks that are climbed by running into them (shared/Layouts/Big),
+	-- swings, ULT, HOOK and GADGET go off by themselves (client/Game/Autopilot), a lower camera (client/Game/CameraRig)
+	Flow = {
+		Planets = table.create(50, true) :: { [number]: boolean }, -- index in Worlds.list: all of them
+		-- health of the regular monsters: with less they die before they are up a rock. The first two planets need more of it, there guns are
+		-- strong for what comes
+		Health = { First = 1.4, Later = 1.15 },
+		Fade = 0.78, -- how clear a rock between the camera and the hero gets
+		Chest = { Coins = 6, Level = 0.25, Near = 5, High = 4 }, -- on top of the rocks: for everybody, and this share of a level
+		-- client/Game/Autopilot. Studs, seconds, studs per second, monsters
+		Auto = {
+			Think = 0.15,
+			SwingUnder = 8, -- studs to the side of a swing: running under it is enough
+			SwingAir = 13, -- the same in the air
+			SwingLeast = 0.35,
+			SwingRise = 16, -- lets go once it goes up this fast
+			SwingMost = 2.6, -- well before the rope slips
+			UltReach = 34,
+			UltMany = 12,
+			UltFew = 4,
+			UltHealth = 0.4,
+			UltPatience = 10, -- after that a few are enough
+			GadgetReach = 30,
+			GadgetMany = 6,
+			HookFall = -24,
+			HookHigh = 22,
+		},
+		-- instead of the numbers in Camera. Lower for the gate and for the boss, and `Toward` them by this share of the way
+		Camera = {
+			Pitch = 47,
+			Upright = 55,
+			Blend = 1.8,
+			Gate = { Pitch = 38, Upright = 46, Far = 1.05, Toward = 0.35, Most = 24 },
+			Boss = { Pitch = 31, Upright = 37, Far = 1.0, Toward = 0.35, Most = 22 },
+			-- when they are on this side of the hero, from `From` studs on and full after `Over` more: nearer to them, farther away, steeper by this share
+			Near = { From = 12, Over = 40, Toward = 0.6, Most = 48, Far = 0.25, Steeper = 0.4 },
+		},
+	},
+
 	-- Movement, for the hub and for runs
 	Player = {
 		WalkSpeed = 25,
@@ -175,7 +214,7 @@ local GameConfig = {
 		Done = 6, -- profile.tutorial from then on
 		Longest = 240, -- seconds, then the fight begins anyway
 		Speed = 0.6, -- monsters are this slow
-		Steps = { "Film", "Move", "Shoot", "Crystals", "Jump", "Hop", "Slam", "Ult", "Done" }, -- the funnel "Tutorial" in the statistics
+		Steps = { "Film", "Move", "Shoot", "Jump", "Done" }, -- the funnel "Tutorial" in the statistics
 		-- count: monsters that come at once, ring: studs around the hero, keep: never fewer than this while it is
 		-- taught, spare: how many may come after the first ones, gems: how many of them drop a bigger crystal
 		Lessons = {

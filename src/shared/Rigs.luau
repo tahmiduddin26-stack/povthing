@@ -63,6 +63,8 @@ Rigs.assets = {
 	powerups = 134683424721372,
 	reef = 118000056312757,
 	reef_env = 74830020426091,
+	rocks = 103467115134813,
+	rocks2 = 80659713427886,
 	sands = 72221274111410,
 	sands_env = 125018850124242,
 	shroom_env = 88772845752126,
@@ -6624,6 +6626,126 @@ Rigs.models = {
 		radius = 3.396,
 		pieces = {
 			Body = { size = v(6.472, 4.125, 5.455), center = v(0.16, 2.06, -0.063), joint = v(0, 0, 0) },
+		},
+	},
+	RockBlock = {
+		set = "rocks",
+		tris = 1597,
+		height = 11.486,
+		radius = 15.25,
+		pieces = {
+			Body = { size = v(29.872, 10, 25.972), center = v(-0.05, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(30.5, 4.186, 26.5), center = v(0, 9.393, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	RockWide = {
+		set = "rocks",
+		tris = 1984,
+		height = 11.495,
+		radius = 24.25,
+		pieces = {
+			Body = { size = v(47.966, 10, 27.967), center = v(0, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(48.5, 4.195, 28.5), center = v(0, 9.397, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	RockRidge = {
+		set = "rocks",
+		tris = 2466,
+		height = 11.492,
+		radius = 34.25,
+		pieces = {
+			Body = { size = v(67.863, 10, 21.974), center = v(-0.056, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(68.5, 4.192, 22.5), center = v(0, 9.396, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	CakeBlock = {
+		set = "rocks2",
+		tris = 1398,
+		height = 10.04,
+		radius = 15.35,
+		pieces = {
+			Body = { size = v(30.642, 10, 26.576), center = v(0, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(30.7, 3.85, 26.7), center = v(0, 8.115, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	CakeWide = {
+		set = "rocks2",
+		tris = 1870,
+		height = 10.04,
+		radius = 24.35,
+		pieces = {
+			Body = { size = v(48.642, 10, 28.576), center = v(0, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(48.7, 3.817, 28.7), center = v(0, 8.131, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	CakeRidge = {
+		set = "rocks2",
+		tris = 2186,
+		height = 10.04,
+		radius = 34.35,
+		pieces = {
+			Body = { size = v(68.642, 10, 22.576), center = v(0, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(68.7, 3.871, 22.7), center = v(0, 8.105, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	IceBlock = {
+		set = "rocks2",
+		tris = 1159,
+		height = 10.054,
+		radius = 15.3,
+		pieces = {
+			Body = { size = v(29.978, 10, 25.978), center = v(0, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(30.6, 2.354, 26.6), center = v(0, 8.877, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	IceWide = {
+		set = "rocks2",
+		tris = 1613,
+		height = 10.074,
+		radius = 24.3,
+		pieces = {
+			Body = { size = v(47.973, 10, 27.977), center = v(-0.003, 4.4, -0.001), joint = v(0, 0, 0) },
+			Extra = { size = v(48.6, 2.374, 28.6), center = v(0, 8.887, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	IceRidge = {
+		set = "rocks2",
+		tris = 1825,
+		height = 10.082,
+		radius = 34.3,
+		pieces = {
+			Body = { size = v(67.977, 10, 21.978), center = v(-0.001, 4.4, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(68.6, 2.382, 22.6), center = v(0, 8.891, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	BuiltBlock = {
+		set = "rocks2",
+		tris = 1818,
+		height = 10.03,
+		radius = 15.2,
+		pieces = {
+			Body = { size = v(30, 9.9, 26), center = v(0, 4.35, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(30.4, 1.33, 26.4), center = v(0, 9.365, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	BuiltWide = {
+		set = "rocks2",
+		tris = 2538,
+		height = 10.03,
+		radius = 24.2,
+		pieces = {
+			Body = { size = v(48, 9.9, 28), center = v(0, 4.35, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(48.4, 1.33, 28.4), center = v(0, 9.365, 0), joint = v(0, 9, 0), parent = "Body" },
+		},
+	},
+	BuiltRidge = {
+		set = "rocks2",
+		tris = 3006,
+		height = 10.03,
+		radius = 34.2,
+		pieces = {
+			Body = { size = v(68, 9.9, 22), center = v(0, 4.35, 0), joint = v(0, 0, 0) },
+			Extra = { size = v(68.4, 1.33, 22.4), center = v(0, 9.365, 0), joint = v(0, 9, 0), parent = "Body" },
 		},
 	},
 	Bonelet = {

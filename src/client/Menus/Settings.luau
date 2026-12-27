@@ -225,7 +225,7 @@ local function buildScreen(menu: any, area: Frame): (any) -> ()
 		Parent = area,
 	})
 	return function(settings: any)
-		label.Text = if settings.screen == "portrait" then "SCREEN: PORTRAIT" else "SCREEN: LANDSCAPE"
+		label.Text = if settings.screen == "landscape" then "SCREEN: LANDSCAPE" else "SCREEN: PORTRAIT" -- "" = upright so far
 	end
 end
 

@@ -51,11 +51,15 @@ export type Rig = {
 local Animator = {}
 
 local COUNT = #AnimData.joints
-local RUN_SPEED = 25 -- the run cycle was made for this speed
+local RUN_SPEED = 23 -- at this speed the planted foot of the run cycle stays put (avatar of the clips)
 local LAND_SPEED = -38 -- falls slower than this land without a squash
 -- moves that make no sense on the ground: landing ends them
 local AIRBORNE = {
 	Hop = true,
+	HopFlip = true,
+	HopSpin = true,
+	HopDive = true,
+	Leap = true,
 	Flip = true,
 	Twist = true,
 	Star = true,
@@ -67,6 +71,8 @@ local AIRBORNE = {
 	Portal = true,
 	Geyser = true,
 }
+-- and these end when the hero jumps out of them
+local GROUNDED = { Roll = true, Tumble = true }
 
 local clips: { [string]: Clip } = {}
 local rigs: { [Model]: Rig } = {}
@@ -108,7 +114,8 @@ end
 clips.Swing = table.clone(clips.Zip)
 clips.Swing.name = "Swing"
 -- so are these
-for name, like in { Tube = "Superman", Portal = "Twist", Geyser = "Star" } do
+-- Leap = the flip off a ledge, Tumble = the roll out of a flip: looks only, they feed no FLOW
+for name, like in { Tube = "Superman", Portal = "Twist", Geyser = "Star", Leap = "HopFlip", Tumble = "Roll" } do
 	clips[name] = table.clone(clips[like])
 	clips[name].name = name
 end
@@ -247,15 +254,18 @@ local function walk(rig: Rig, dt: number, velocity: Vector3, pace: number, fell:
 	if rig.clip.name ~= want then
 		switch(rig, want, fade)
 	end
-	rig.time += dt * (if want == "Run" then math.clamp(pace / RUN_SPEED, 0.45, 1.9) * (if rig.backwards then -1 else 1) else 1)
+	-- the legs keep step with the ground, longer legs take slower steps
+	local stride = math.clamp(pace / (RUN_SPEED * rig.scale), 0.45, 1.9)
+	rig.time += dt * (if want == "Run" then stride * (if rig.backwards then -1 else 1) else 1)
 end
 
-local function act(rig: Rig, dt: number, fell: number)
+local function act(rig: Rig, dt: number, rise: number, fell: number)
 	rig.time += dt * rig.speed
 	local clip = rig.clip
 	local over = os.clock() > rig.expires or (not clip.loop and rig.time >= clip.length)
 	local down = rig.grounded and AIRBORNE[clip.name] and (rig.time > 0.2 or fell < -10)
-	if over or down then
+	local jumped = not rig.grounded and GROUNDED[clip.name] and rise > 20
+	if over or down or jumped then
 		rig.action = nil
 		rig.heading = nil
 	end
@@ -326,7 +336,7 @@ function Animator.step(rig: Rig, dt: number)
 		rig.sink = velocity.Y
 	end
 	if rig.action then
-		act(rig, dt, fell)
+		act(rig, dt, velocity.Y, fell)
 	end
 	if not rig.action then
 		walk(rig, dt, velocity, pace, fell)

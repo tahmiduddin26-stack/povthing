@@ -7,6 +7,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
+local Blocks = require(Shared.Blocks)
 local Curve = require(Shared.Layouts.Curve)
 local GameConfig = require(Shared.GameConfig)
 local GroundColors = require(Shared.GroundColors)
@@ -20,6 +21,7 @@ export type Colors = {
 	accent: Color3, -- everything you can use
 	deck: Color3, -- tops of slabs
 	side: Color3, -- their sides, posts
+	block: Blocks.Block, -- the big rocks
 }
 type Rotor = { part: BasePart, at: (clock: number) -> CFrame }
 type Vent = { feature: Arena.Feature, place: Vector3, steam: ParticleEmitter, hiss: ParticleEmitter, last: number }
@@ -35,6 +37,7 @@ function ArenaGear.colors(world: Worlds.World, planet: number): Colors
 		accent = Arena.accent(planet),
 		deck = world.color:Lerp(WHITE, 0.45),
 		side = world.sky.ground:Lerp(world.color, 0.4):Lerp(Color3.new(0, 0, 0), 0.15),
+		block = Blocks.of(world.id, planet),
 	}
 end
 
@@ -134,6 +137,32 @@ function ArenaGear.floater(base: CFrame, p: Arena.Platform, colors: Colors, pare
 	if p.kind == "Lift" then
 		local tall = p.travel + 6 -- the piston that pushes it up
 		table.insert(parts, plain(Vector3.new(2.4, tall, 2.4), base * CFrame.new(0, p.top - 2.5 - tall / 2, 0), colors.side, parent))
+	end
+end
+
+-- the shape that has to be stretched the least: half its length, half its width. All are 10 high
+local ROCKS = { { "Ridge", 34, 11 }, { "Wide", 24, 14 }, { "Block", 15, 13 } } :: { { any } }
+
+function ArenaGear.rock(base: CFrame, p: Arena.Platform, colors: Colors, parent: Instance, parts: { BasePart })
+	local long, wide = math.max(p.half, p.halfZ), math.min(p.half, p.halfZ)
+	local best, off = ROCKS[1], math.huge
+	for _, r in ROCKS do
+		local d = math.abs(math.log(long / wide * r[3] / r[2]))
+		if d < off then
+			best, off = r, d
+		end
+	end
+	local bottom = p.bottom or 0
+	local turn = (if p.half >= p.halfZ then 0 else 90) + p.id % 2 * 180
+	local at = base * CFrame.new(0, bottom, 0) * CFrame.Angles(0, math.rad(turn), 0)
+	local scale = Vector3.new(long / best[2], (p.top - bottom) / 10, wide / best[3])
+	-- the higher, the more it changes colour: so it is easy to see what is on top
+	local block, up = colors.block, math.clamp((p.top - 7) / 18, 0, 1)
+	local name = block.kind .. best[1]
+	table.insert(parts, piece(name, "Body", at, scale, GroundColors.shade(block.stone, p.id), parent))
+	table.insert(parts, piece(name, "Extra", at, scale, GroundColors.shade(block.low:Lerp(block.high, up), p.id), parent))
+	for _, part in parts do
+		part.CastShadow = true
 	end
 end
 

@@ -74,6 +74,13 @@ local FLOW_COLORS = {
 	Color3.fromHex("FF6FD0"),
 }
 
+-- a jump to another platform takes these looks in turn. Never two big ones within BIG_REST seconds, the split leap fills in
+local BIG_HOPS = { "HopFlip", "HopDive", "HopFlip", "HopSpin" }
+local BIG_REST = 1.6
+local LEAP_DROP = 5 -- running off something at least this high is a flip too
+-- after these the hero rolls out of the landing
+local FLIPS = { Flip = true, HopFlip = true, HopSpin = true, HopDive = true, Leap = true }
+
 local character: Model? = nil
 local humanoid: Humanoid? = nil
 local root: BasePart? = nil
@@ -89,10 +96,15 @@ local lastWall = 0 -- a wall can't be run twice in a row without touching someth
 local ringAt = -10
 local door = nil :: Arena.Feature? -- came through this one and still stands close to it
 local fanAt = -10
+local pushing = 0 -- seconds of running against a rock
 local tickAt = 0
 local sent = ""
 local sentAt = 0
 local skidAt = 0
+local bigAt = -10 -- the last flip
+local bigCount = 0
+local flipped = false -- in the air out of a flip
+local stood = true -- on the ground a frame ago
 local heading = Vector3.zero -- smoothed way of running, for skids
 local rays = RaycastParams.new()
 rays.FilterType = Enum.RaycastFilterType.Include
@@ -100,6 +112,9 @@ rays.FilterType = Enum.RaycastFilterType.Include
 function Parkour.bind(c: Model, h: Humanoid, r: BasePart, attachment: Attachment)
 	character, humanoid, root = c, h, r
 	h:SetStateEnabled(Enum.HumanoidStateType.Climbing, false) -- the game climbs, not Roblox
+	-- nor does it trip heroes: lying down they sink into what they stand on
+	h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 	local v = Instance.new("LinearVelocity")
 	v.Name = "Carry"
 	v.Attachment0 = attachment
@@ -142,11 +157,21 @@ local function showFlow()
 	end
 end
 
--- plays a clip on the hero, tells the team, feeds the flow and lets effects and sounds know
-local function perform(clip: string, direction: Vector3, speed: number?)
+local function mark(look: string)
+	flipped = FLIPS[look] == true
+	if flipped then
+		bigAt = now
+	end
+end
+
+-- plays a clip on the hero, tells the team, feeds the flow and lets effects and sounds know.
+-- `look` = another clip to show for it: the flow and the effects only hear `clip`
+local function perform(clip: string, direction: Vector3, speed: number?, look: string?)
 	local yaw = Animator.yawOf(if direction.Magnitude > 0.1 then direction else heading)
-	Animator.play(character, clip, yaw, speed)
-	send(clip, yaw)
+	local shown = look or clip
+	mark(shown)
+	Animator.play(character, shown, yaw, speed)
+	send(shown, yaw)
 	local position = (root :: BasePart).Position - UP * half
 	if Moves.feed(flow, clip, now) then
 		showFlow()
@@ -164,6 +189,15 @@ local function hush(clip: string?)
 	end
 end
 
+-- the next big look for a hop, nil = one was just shown
+local function bigHop(): string?
+	if now - bigAt < BIG_REST then
+		return nil
+	end
+	bigCount += 1
+	return BIG_HOPS[(bigCount - 1) % #BIG_HOPS + 1]
+end
+
 -- running speed multiplier
 function Parkour.speed(): number
 	return 1 + flow.level * Moves.Flow.Speed
@@ -177,6 +211,8 @@ local function hold(m: Move)
 		return
 	end
 	m.offset = r.Position - m.target
+	pushing = 0
+	flipped, stood = false, false
 	if m.kind ~= "Wall" and m.kind ~= "Climb" then
 		lastWall = 0
 	end
@@ -817,6 +853,84 @@ local function tryLedge(body: Body): boolean
 	return false
 end
 
+-- the side of a rock (or of the centrepiece) in front of the body, `up` studs over its middle
+local function face(way: Vector3, up: number, far: number): RaycastResult?
+	local hit = workspace:Raycast((root :: BasePart).Position + UP * up, way * far, rays)
+	if not hit or math.abs(hit.Normal.Y) > 0.3 or not hit.Instance:IsA("BasePart") or not hit.Instance.CanCollide then
+		return nil
+	end
+	local layout = ArenaView.layout
+	local id = hit.Instance:GetAttribute("Platform")
+	if id then
+		local p = layout and layout.platforms[id]
+		if not p or p.travel > 0 or p.kind == "Bouncer" or p.kind == "Cannon" then
+			return nil
+		end
+	elseif hit.Instance.Name ~= "Scenery" then
+		return nil -- walls and nets have moves of their own, and nobody leaves the arena
+	end
+	return hit
+end
+
+-- run into it and up it goes
+local function tryScale(body: Body, dt: number): boolean
+	local S = Moves.Scale
+	if not ArenaView.flow or now < restUntil or body.steer.Magnitude < 0.4 then
+		pushing = 0
+		return false
+	end
+	local way = body.steer.Unit
+	local hit = face(way, 0, S.Snap)
+	if not hit or -way:Dot(hit.Normal) < S.Into then
+		pushing = 0
+		return false
+	end
+	local part = hit.Instance :: BasePart
+	local r = root :: BasePart
+	if part.Position.Y + part.Size.Y / 2 - (r.Position.Y - half) < S.Least and not face(way, S.Least, S.Snap + 1) then
+		return false -- a vault or a ledge
+	end
+	pushing += dt
+	if body.grounded and pushing < S.After then
+		return false
+	end
+	local m = blank("Scale", "Climb", -hit.Normal, r.Position, S.Time)
+	m.normal = hit.Normal
+	hold(m)
+	return true
+end
+
+function update.Scale(m, dt, body)
+	local S = Moves.Scale
+	local r, c = root :: BasePart, carry :: LinearVelocity
+	if steeredAway(m, dt, body.steer) then
+		release(m.normal * 14, 0.2, 0.2, 0.3)
+		return false
+	end
+	local way = -m.normal
+	local wall = face(way, 0, 4)
+	if not face(way, half * 0.6, 4) then -- the hands are over the top
+		local part, spot = edge(way, S.Gap + 1, -0.6, Moves.Ledge.Reach)
+		if part then
+			startLedge(part, spot, way, "Mantle", Moves.Ledge.Time)
+			return false
+		elseif not wall then
+			release(way * Moves.Climb.OverSpeed + UP * Moves.Climb.OverUp, 0.35, 0.3, 0.1)
+			return false
+		end
+	end
+	-- something over the head: no way up here
+	m.away = if m.time > 0.15 and r.AssemblyLinearVelocity.Y < 3 then math.max(m.away, 0) + dt else m.away
+	if m.away > S.Stuck then
+		release(m.normal * 14, 0.2, 0.2, 0.6)
+		return false
+	end
+	local side = Vector3.new(way.Z, 0, -way.X)
+	local gap = if wall then (S.Gap - wall.Distance) * 12 else 0
+	c.VectorVelocity = side * (body.steer:Dot(side) * S.Side) + m.normal * gap + UP * S.Speed
+	return true
+end
+
 -- CALLED BY MOVEMENT ------------------------------------------------------------------------------------------------------
 
 function Parkour.start()
@@ -826,6 +940,7 @@ function Parkour.start()
 	now, restUntil, lastWall, ringAt, fanAt, tickAt, sentAt, skidAt = 0, 0, 0, -10, -10, 0, 0, 0
 	sent = ""
 	door = nil
+	bigAt, bigCount, flipped, stood = -10, 0, false, true
 	heading = Vector3.zero
 	showFlow()
 end
@@ -855,7 +970,7 @@ function Parkour.jump(): boolean
 	if m.kind == "Wall" then
 		velocity = m.normal * Moves.Wall.KickOut + m.way * Moves.Wall.KickAlong + UP * Moves.Wall.KickUp
 		seconds, keep, trick = 0.4, 0.45, "WallKick"
-	elseif m.kind == "Climb" then
+	elseif m.kind == "Climb" or m.kind == "Scale" then
 		velocity = m.normal * Moves.Climb.KickOut + UP * Moves.Climb.KickUp
 		seconds, keep, trick = 0.4, 0.45, "WallKick"
 	elseif m.kind == "Zip" then
@@ -946,7 +1061,7 @@ end
 
 -- one-off tricks: Movement says what just happened
 function Parkour.trick(clip: string, direction: Vector3?)
-	perform(clip, direction or heading)
+	perform(clip, direction or heading, nil, if clip == "Hop" then bigHop() else nil)
 end
 
 -- something else than the legs is lifting us right now
@@ -960,6 +1075,27 @@ function Parkour.land(fall: number, body: Body)
 		local way = body.steer.Unit
 		Parkour.fling(way * Moves.Roll.Speed, Moves.Roll.Time, 0.2)
 		perform("Roll", way, 1.15)
+	elseif flipped and body.steer.Magnitude > 0.3 then
+		-- out of a flip into a roll and on into the run. Only a picture: nothing pushes or holds the body
+		Animator.play(character, "Tumble", nil, 1.25)
+		send("Tumble", Animator.yawOf(body.steer))
+	end
+	flipped = false
+end
+
+-- ran off a platform without a jump: over in a flip. Only a picture, it feeds no FLOW
+local function leap(body: Body)
+	local left = stood and not body.grounded
+	stood = body.grounded
+	if body.grounded then
+		flipped = false
+	elseif left and body.velocity.Y < 10 and body.above > LEAP_DROP and body.steer.Magnitude > 0.3 then
+		if now - bigAt >= BIG_REST and not Parkour.floating() and sent ~= "Superman" then
+			local yaw = Animator.yawOf(body.steer)
+			mark("Leap")
+			Animator.play(character, "Leap", yaw)
+			send("Leap", yaw)
+		end
 	end
 end
 
@@ -1029,7 +1165,8 @@ function Parkour.step(dt: number, floor: number, body: Body): boolean
 		return move ~= nil
 	end
 	skid(body, dt)
-	if tryFeatures(body, dt) or tryLedge(body) then
+	leap(body)
+	if tryFeatures(body, dt) or tryLedge(body) or tryScale(body, dt) then
 		return true
 	end
 	if fanAt > 0 then

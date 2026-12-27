@@ -143,13 +143,14 @@ local function dash()
 	Bus.fire("Dash", Movement.position)
 end
 
-local function smart()
+-- `only`: which of the two, nil = what fits
+local function smart(only: string?)
 	local run = State.run
 	local r = root
 	if not active or not run or run.paused or run.down or not r then
 		return
 	end
-	if run.airborne and os.clock() - slamAt > P.SlamCooldown then
+	if only ~= "Dash" and run.airborne and os.clock() - slamAt > P.SlamCooldown then
 		slamAt = os.clock()
 		slamming = true
 		slamFrom = r.Position.Y
@@ -162,6 +163,24 @@ local function smart()
 	else
 		dash()
 	end
+end
+
+-- one button for everything: in the air JUMP dashes where the stick points, and slams without one. False = neither is ready, so it flips
+local function trick(): boolean
+	local run = State.run
+	if not ArenaView.flow or not run or slamming then
+		return false
+	elseif body.steer.Magnitude > 0.3 then
+		if os.clock() - dashAt < dashCooldown() then
+			return false
+		end
+		smart("Dash")
+		return true
+	elseif run.airborne and os.clock() - slamAt > P.SlamCooldown then
+		smart()
+		return true
+	end
+	return false
 end
 
 local function jumpRequest()
@@ -178,6 +197,9 @@ local function jumpRequest()
 	elseif not fresh or not r or not run or run.down or run.paused then
 		return
 	elseif Parkour.jump() or grounded then
+		return
+	end
+	if now - leftGround > 0.12 and trick() then
 		return
 	end
 	if airJumps > 0 and now - leftGround > 0.12 and not slamming then
@@ -253,6 +275,10 @@ function Movement.bearing(at: Vector3?): Vector3
 	return Movement.heading()
 end
 
+function Movement.steering(): boolean
+	return body.steer.Magnitude > 0.3
+end
+
 -- in the air, or on a rope
 function Movement.flying(): boolean
 	return not body.grounded
@@ -264,7 +290,9 @@ function Movement.init()
 	end
 	player.CharacterAdded:Connect(setup)
 	UserInputService.JumpRequest:Connect(jumpRequest)
-	Bus.on("Smart", smart)
+	Bus.on("Smart", function()
+		smart()
+	end)
 	Parkour.fling = flingOff
 	Parkour.refresh = function()
 		airJumps = P.AirJumps

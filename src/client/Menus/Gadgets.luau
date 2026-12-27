@@ -1,5 +1,5 @@
 --!strict
--- The GADGETS part of the WEAPONS page: what the GADGET button throws. They come free with their planet, or earlier for coins.
+-- The GADGETS part of the WEAPONS page: what the hero throws by itself in runs. They come free with their planet, or earlier for coins.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -97,7 +97,7 @@ function Gadgets.build(menu: any, area: Frame): any
 		end
 		local missing = chosen.coins - profile.coins
 		if profile.unlocked < Skills.GADGET_PLANET then
-			how.Text = `THE BUTTON COMES WITH PLANET {Skills.GADGET_PLANET}`
+			how.Text = `OPENS ON PLANET {Skills.GADGET_PLANET}, THROWS BY ITSELF`
 		elseif not owned and missing > 0 then
 			how.Text = `NEED {UI.number(missing)} MORE COINS`
 		else

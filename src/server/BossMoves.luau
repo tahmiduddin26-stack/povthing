@@ -4,6 +4,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
+local Arena = require(Shared.Arena)
 local Bosses = require(Shared.Bosses)
 local Protocol = require(Shared.Protocol)
 local Climb = require(script.Parent.Climb)
@@ -207,6 +208,7 @@ local function jump(self: any, e: Enemy, t: Target, left: number)
 			toX, toZ = mark.x + dx * LANDMARK, mark.z + dz * LANDMARK
 		end
 	end
+	toX, toZ = Arena.beside(self.host.layout, toX, toZ, 6)
 	local started = self.host.clock
 	e.state = STATE.Leap
 	self.host.send("Circle", { x = toX, z = toZ, radius = L.Radius, time = L.Hang })

@@ -331,7 +331,7 @@ function Climb.survey(self: Climb)
 	local edges = {} :: { { any } }
 	local steps = {}
 	for i, p in platforms do
-		if p.kind == "Solid" or i > self.perched then
+		if p.kind == "Solid" or p.kind == "Rock" or i > self.perched then
 			table.insert(steps, i)
 		end
 	end
@@ -1073,17 +1073,17 @@ end
 
 -- Standing platforms, walls and scenery are solid. `wx, wz` = where it wants to go: it walks round them.
 function Climb.avoid(self: Climb, e: Enemy, wx: number, wz: number, slide: number)
-	if e.radius >= 4.5 then
-		return
+	local big = e.radius >= 4.5 -- they walk over everything but the rocks
+	if not big then
+		avoidBarriers(self, e, wx, wz, slide)
 	end
-	avoidBarriers(self, e, wx, wz, slide)
 	local cell = self.grid[key(e.x, e.z)]
 	if not cell then
 		return
 	end
 	for _, i in cell do
 		local top = self.py[i]
-		if top > e.y + 1.2 and i ~= e.at and i <= self.perched then -- perches are among the barriers
+		if top > e.y + 1.2 and i ~= e.at and i <= self.perched and (not big or self.platforms[i].kind == "Rock") then -- perches are among the barriers
 			local p = self.platforms[i]
 			if p.top - top < p.top - 2 then
 				local ox, oz = e.x - p.x, e.z - p.z
