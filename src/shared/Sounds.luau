@@ -43,6 +43,7 @@ Sounds.clips = {
 	ClickA = owned(97748890908728, 0, 0.2, 2.8),
 	ClickB = owned(122710775713223, 0.055, 0.25, 3.2),
 	Water = shipped("impact_water.mp3", 0.06, 1.5, 0.75),
+	Wind = shipped("action_falling.ogg", 0, 10, 12), -- ten even seconds, but recorded very low
 	Boom = shipped("impact_explosion_03.mp3", 0.04, 1.6, 0.45),
 	-- ElevenLabs pack: cut, softened and set to one loudness in assets/sfx/cut, so the gain stays 1
 	PopRound = owned(81697377449869, 0, 0.1, 1),
@@ -72,6 +73,7 @@ Sounds.clips = {
 	HookYank = owned(81274072144713, 0, 0.6, 1),
 	GadgetThrow = owned(104261974148663, 0, 0.14, 1),
 	GooBombSuck = owned(110458688734842, 0, 1.55, 1),
+	Gulp = owned(110458688734842, 1.27, 1.55, 1), -- the end of GooBombSuck, which gathers for a second first
 	GooBombBurst = owned(116018023522725, 0, 0.78, 1),
 	DecoyInflate = owned(128597623227302, 0, 1.33, 1),
 	DecoyPop = owned(120401313077513, 0, 0.23, 1),
@@ -92,6 +94,7 @@ Sounds.clips = {
 	Step = owned(124089778495981, 0, 0.11, 1),
 	WallKick = owned(71410124327008, 0, 0.27, 1),
 	Zip = owned(127914222610291, 0, 1.15, 1),
+	ZipEnd = owned(127914222610291, 0.8, 1.15, 1), -- only the rush at its end
 	Swing = owned(99745230079871, 0, 0.28, 1),
 	Hoop = owned(118671560791773, 0, 0.37, 1),
 	Draft = owned(139983455040674, 0, 1.33, 1),
@@ -263,6 +266,15 @@ Sounds.slots = {
 	PowerBomb = slot({ "PowerBomb" }, 0.8, 0.97, 1.02, 2, 0.1),
 	PowerEnd = slot({ "PowerEnd" }, 0.34, 1, 1, 2, 0.15, { flat = true }),
 
+	-- the ride between two sectors (client/TripSound), with many of the others
+	TripWind = slot({ "Wind" }, 0.55, 1, 1, 1, 0, { flat = true }), -- both go on, see Sound.bed
+	TripPull = slot({ "BlackHole" }, 0.26, 1, 1, 1, 0, { flat = true }),
+	TripRing = slot({ "Note" }, 0.34, 1, 1, 5, 0, { flat = true }),
+	TripPass = slot({ "Swing" }, 0.3, 0.8, 0.95, 3, 0.08),
+	TripZip = slot({ "ZipEnd" }, 0.6, 0.98, 1.02, 2, 0.1, { flat = true }),
+	Gulp = slot({ "Gulp" }, 0.7, 0.97, 1.03, 2, 0.1, { flat = true }),
+	TripLand = slot({ "PlanetLand" }, 0.5, 1.05, 1.05, 1, 0.3, { layers = { "Shimmer" }, flat = true }),
+
 	-- the countdown to a flight (Sounds.count), and the last seconds of an open gate
 	CountBeat = slot({ "CountBeat" }, 0.62, 1, 1, 3, 0.05, { flat = true }),
 	CountGo = slot({ "CountGo" }, 0.85, 1, 1, 1, 0.5, { flat = true }),
@@ -356,7 +368,6 @@ Sounds.ui = {
 	Tick = "UiTick",
 	GateRise = "PackThump",
 	GateOpen = "Reveal",
-	GateRide = "SkyRush",
 } :: { [string]: string }
 
 -- 5, 4, 3, 2, 1 before a flight, by the seconds left. Longer countdowns are silent until then
@@ -375,6 +386,7 @@ Sounds.powerFar = 0.4 -- how loud a power-up is that somebody else took
 -- client/Music plays them. Files and ids: assets/music
 Sounds.music = {
 	volume = 0.2, -- in the hub
+	hubSpeed = 0.9, -- the hub is for strolling: its tracks play a little slower, and lower, than recorded
 	fightVolume = 0.17, -- the fight tracks are dense, so they sit a little lower under the effects
 	hub = { "rbxassetid://79222705141789", "rbxassetid://138726365241906" },
 	battle = {

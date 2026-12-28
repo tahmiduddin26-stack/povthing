@@ -22,6 +22,7 @@ local CameraRig = require(script.Parent.Game.CameraRig)
 local Flight = require(script.Parent.Flight)
 local Gates = require(script.Parent.Game.Gates)
 local Input = require(script.Parent.Input)
+local TripSound = require(script.Parent.TripSound)
 local UI = require(script.Parent.UI)
 local Vfx = require(script.Parent.Vfx)
 
@@ -54,31 +55,12 @@ local PARKED = Vector3.new(0, -60, 0) -- the real character waits below the floo
 local RINGS, STEP = 15, 9 -- of the tunnel: how many, and studs between them
 local WIDE = 12 -- its radius
 local FAST = 95 -- studs a second
+local LIT = 5 -- every so many rings one is a light
 local PROPS = 7
+local PROP_PACE, PROP_FIRST = 0.8, 20 -- they fly past a little slower than the rings, the first one after so many studs
 local BITS = 16 -- pieces in a splash
 local SEATS = { CFrame.new(-6.2, -1, -8), CFrame.new(6.2, -1, -8), CFrame.new(0, 3.5, -15) } -- team mates on the ride, seen from mine
 local AWAY = CFrame.new(0, -5000, 0)
-
-local SOUNDS: { [string]: string } = {
-	gulp = "GooBombSuck",
-	step = "PackThump",
-	bounce = "SpringBox",
-	dive = "GooBig",
-	run = "Zip",
-	whirl = "Draft",
-	slide = "Tumble",
-	press = "BubbleTrap",
-	fuse = "Cannon",
-	sink = "Goo",
-	beam = "Portal",
-	spit = "GooBombBurst",
-	hatch = "PackThump",
-	drift = "Draft",
-	fountain = "GooBig",
-	surf = "Zip",
-	pop = "DecoyPop",
-	unfold = "BubbleTrap",
-}
 
 local function turn(x: number, y: number?, z: number?): CFrame
 	return CFrame.Angles(math.rad(x), math.rad(y or 0), math.rad(z or 0))
@@ -609,8 +591,10 @@ local function enter(current: Plan, gate: Gates.Gate, at: CFrame)
 	local high = Vector3.zero
 	local last = when + LATE * (#heroes - 1)
 	local long = math.max(1, last + 0.14)
+	TripSound.into(show.enter, when, long, ENTER)
 	play(current, ENTER * long, function(k, dt)
 		k *= long
+		TripSound.at(k)
 		gate.spin += dt * (2 + k * 9)
 		local swell, open = 1, 1
 		for i, figure in heroes do
@@ -632,7 +616,7 @@ local function enter(current: Plan, gate: Gates.Gate, at: CFrame)
 			end
 			if mine >= when and swallowed < i then
 				swallowed = i
-				UI.sound(SOUNDS[show.enter])
+				TripSound.gone(show.enter, i)
 				splash(s.mouth, s.way, show, if show.enter == "fuse" then 34 else 20)
 				Vfx.shake(if show.enter == "fuse" then 0.9 else 0.35, 0.3)
 			end
@@ -660,7 +644,7 @@ local function buildTunnel(world: Worlds.World, show: Shows.Show): Tunnel
 	for i = 1, RINGS do
 		local ring = {}
 		for n = 1, show.sides do
-			local glows = i % 5 == 0
+			local glows = i % LIT == 0
 			local panel = part(Enum.PartType.Block, if glows then show.glow elseif (i + n) % 2 == 0 then show.a else show.b, glows)
 			panel.Size = Vector3.new(wide, 1, STEP * (if glows then 0.3 else 1.02))
 			ring[n] = panel
@@ -742,7 +726,7 @@ local function drawTunnel(tunnel: Tunnel, base: Vector3, show: Shows.Show, facts
 	end
 	local long = RINGS * STEP
 	for _, p in tunnel.props do
-		local ahead = (p.along - d * 0.8) % long - 20
+		local ahead = (p.along - d * PROP_PACE) % long - PROP_FIRST
 		local at = CFrame.new(middle(ahead))
 			* CFrame.Angles(0, 0, p.angle)
 			* CFrame.new(0, WIDE * 0.68, 0)
@@ -776,13 +760,28 @@ local function drawTunnel(tunnel: Tunnel, base: Vector3, show: Shows.Show, facts
 	CameraRig.shot(CFrame.lookAt(eye, middle(14) - Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, roll * 0.5), middle(0), if show.path == "warp" then 84 else 72)
 end
 
+-- how many lights and props the crew has passed after `d` studs: each one is heard
+local function passed(d: number): (number, number)
+	return (d / STEP + 1) // LIT, (d * PROP_PACE + PROP_FIRST) // (RINGS * STEP / PROPS)
+end
+
 local function ride(current: Plan, tunnel: Tunnel, show: Shows.Show, facts: Shows.Facts)
 	local base = current.origin + FAR
 	local time = 0
-	UI.sound("GateRide")
+	local lights, props = passed(tunnel.at)
 	local function part2(dt: number)
 		time += dt
 		tunnel.at += FAST * (if show.path == "warp" then 1.5 else 1) * dt
+		local light, prop = passed(tunnel.at)
+		TripSound.tunnel(show.path)
+		if light > lights then
+			TripSound.ring(show.path, light)
+		end
+		local flew = tunnel.props[(prop - 1) % PROPS + 1]
+		if flew and prop > props and prop % 2 == 0 then -- every second one is enough
+			TripSound.pass(-math.sin(flew.angle))
+		end
+		lights, props = light, prop
 		drawTunnel(tunnel, base, show, facts, time)
 	end
 	play(current, WIPE, function(k, dt)
@@ -799,6 +798,7 @@ local function ride(current: Plan, tunnel: Tunnel, show: Shows.Show, facts: Show
 			part2(dt)
 		end)
 	end
+	TripSound.rise()
 	play(current, WIPE, function(k, dt)
 		part2(dt)
 		wipe(k ^ 2)
@@ -839,14 +839,16 @@ local function leave(current: Plan, gate: Gates.Gate, tunnel: Tunnel)
 	local out1, down = false, 0
 	local rise = Vector3.zero
 	local long = 1 + LATE * (#heroes - 1)
+	TripSound.out(show.leave, when)
 	play(current, LEAVE * long, function(k, dt)
 		k *= long
+		TripSound.at(k)
 		gate.spin += dt * 8
 		local swell = 1 - 0.13 * span(k, 0, 0.12) + 0.3 * span(k, 0.12, 0.17) - 0.17 * span(k, 0.17, 0.34)
 		Gates.put(gate, at, out(span(k, 0.06, if show.leave == "hatch" then 0.4 else 0.16)), swell)
 		if not out1 and k > 0.14 then
 			out1 = true
-			UI.sound(SOUNDS[show.leave])
+			TripSound.burst(show.leave)
 			splash(s.mouth, s.way, show, 26)
 			Vfx.shake(0.5, 0.3)
 		end
@@ -884,7 +886,7 @@ local function leave(current: Plan, gate: Gates.Gate, tunnel: Tunnel)
 			end
 			if mine >= when and down < i then
 				down = i
-				UI.sound("Land")
+				TripSound.landed(i)
 				Vfx.ring(on - Vector3.new(0, 2.3, 0), 7, show.glow, 0.35)
 				Vfx.shake(0.35, 0.2)
 			end
@@ -895,6 +897,7 @@ local function leave(current: Plan, gate: Gates.Gate, tunnel: Tunnel)
 		wipe((1 - span(k, 0, WIPE / LEAVE)) ^ 2)
 	end)
 	landed = true
+	TripSound.closed()
 	play(current, SETTLE, function(k)
 		for i, figure in heroes do
 			if i == 1 then
@@ -916,6 +919,7 @@ local function finish()
 	plan, thread = nil, nil
 	SectorTrip.active = false
 	Bus.fire("Trip", false)
+	TripSound.over()
 	skipContext.Enabled = false
 	GuiService.TouchControlsEnabled = true
 	screen.Enabled, hint.Visible, card.Visible = false, false, false
@@ -964,8 +968,9 @@ local function journey(current: Plan)
 end
 
 function SectorTrip.skip()
-	if canSkip then
+	if canSkip and not hurry then
 		hurry = true
+		TripSound.hurry()
 		hint.Visible = false
 	end
 end

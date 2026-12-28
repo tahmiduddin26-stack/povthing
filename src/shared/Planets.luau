@@ -43,8 +43,19 @@ function Planets.fuelShare(profile: any): number
 	return if need > 0 then math.clamp(math.floor(profile.fuel / need * 100), 0, 100) else 100
 end
 
+-- how much of the rocket the longest run fills, 0 to 100
+function Planets.runShare(profile: any): number
+	local need = Planets.fuelNeed(Planets.open(profile) + 1)
+	return if need > 0 then math.min(math.floor(FUEL_PER_RUN / need * 100), 100) else 100
+end
+
 local function finished(profile: any, index: number): boolean
 	return profile.levels[tostring(index)] ~= nil
+end
+
+-- the planet in front of the rocket: the one before is finished, now it only needs fuel
+function Planets.fuelling(profile: any, index: number): boolean
+	return index == Planets.open(profile) + 1 and finished(profile, index - 1)
 end
 
 -- a finished run of `seconds`, won or lost, goes into the tank. A tank holds one planet's worth
@@ -73,7 +84,7 @@ end
 
 -- what a locked planet asks for
 function Planets.need(index: number, profile: any): string
-	if profile and index == Planets.open(profile) + 1 and finished(profile, index - 1) then
+	if profile and Planets.fuelling(profile, index) then
 		return `ROCKET FUEL {Planets.fuelShare(profile)}%`
 	end
 	return `FINISH {Worlds.level(index - 1).title} FIRST`
