@@ -208,13 +208,72 @@ function Sound.play(name: string, position: Vector3?, pitch: number?)
 	playAt(name, position, pitch or 1, 1)
 end
 
+-- For films, where the camera is far from everything: how loud, and how far to the side (-1..1), instead of a place
+function Sound.cue(name: string, loud: number?, pitch: number?, pan: number?)
+	if started then
+		start(name, loud or 1, pan or 0, pitch or 1, 0)
+	end
+end
+
+---------------------------------------------------------------------------
+-- beds: sounds that go on
+---------------------------------------------------------------------------
+
+type Bed = { sound: Sound, volume: number, pitch: number, ease: number, ends: number }
+local beds: { [string]: Bed } = {}
+
+local function setBed(name: string, loud: number, pitch: number, ease: number, ends: number)
+	local pool, slot = poolOf(name), Sounds.slots[name]
+	if not started or not pool then
+		return
+	end
+	local bed = beds[name]
+	if not bed then
+		bed = { sound = pool.takes[1][1].sound, volume = 0, pitch = 1, ease = 0, ends = 0 }
+		beds[name] = bed
+	end
+	bed.volume = slot.volume * Sounds.clips[slot.clips[1]].gain * loud
+	bed.pitch, bed.ease, bed.ends = pitch, ease, ends
+	local s = bed.sound
+	if loud > 0 and not s.IsPlaying then
+		s.Looped = true
+		s.LoopRegion = s.PlaybackRegion
+		s.PlaybackSpeed = pitch
+		s.Volume = 0
+		s:Play()
+	end
+end
+
+-- Goes on until it is asked for with loud = 0. Comes, goes and changes softly, so it can be called every frame
+function Sound.bed(name: string, loud: number, pitch: number?)
+	local bed = beds[name]
+	setBed(name, loud, pitch or (if bed then bed.pitch else 1), 6, math.huge)
+end
+
+local function bedFrame(dt: number, now: number)
+	for _, bed in beds do
+		local s = bed.sound
+		if s.IsPlaying then
+			local want = if now < bed.ends then bed.volume else 0
+			local near = math.min(1, dt * bed.ease)
+			s.Volume += (want - s.Volume) * near
+			s.PlaybackSpeed += (bed.pitch - s.PlaybackSpeed) * near
+			if want == 0 and s.Volume < 0.01 then
+				s:Stop()
+			end
+		end
+	end
+end
+
 ---------------------------------------------------------------------------
 -- pops, notes and pickups
 ---------------------------------------------------------------------------
 
+-- the pitch of a step of the scale. The clip `Note` and everything tuned to it stay in key
 local function note(step: number): number
 	return 2 ^ (SCALE[math.clamp(step, 1, #SCALE)] / 12)
 end
+Sound.note = note
 
 -- fast at first, then slower: 3 kills = second step, 10 = fourth, 100 = the top
 local function comboStep(combo: number): number
@@ -260,34 +319,8 @@ local function onKill(data: any)
 end
 
 -- the sound of sliding on a rail or a line: goes on while the messages keep coming
-local rideEnds = 0
 local function ride(kind: string)
-	local pool = poolOf("GrindLoop")
-	if not started or not pool then
-		return
-	end
-	rideEnds = os.clock() + 0.2
-	local s = pool.takes[1][1].sound
-	if not s.IsPlaying then
-		s.Looped = true
-		s.LoopRegion = s.PlaybackRegion
-		s.PlaybackSpeed = if kind == "Zip" then 1.25 else 1
-		s.Volume = 0
-		s:Play()
-	end
-end
-
-local function rideFrame(dt: number, now: number)
-	local pool = pools.GrindLoop
-	local s = pool and pool.takes[1][1].sound
-	if not s or not s.IsPlaying then
-		return
-	end
-	local want = if now < rideEnds then Sounds.slots.GrindLoop.volume else 0
-	s.Volume += (want - s.Volume) * math.min(1, dt * 14)
-	if want == 0 and s.Volume < 0.01 then
-		s:Stop()
-	end
+	setBed("GrindLoop", 1, if kind == "Zip" then 1.25 else 1, 14, os.clock() + 0.2)
 end
 
 local gemStep, gemAt = 0, 0
@@ -973,7 +1006,7 @@ function Sound.init()
 		musicFrame(dt, now)
 		lowHealthFrame(now)
 		gateFrame(now)
-		rideFrame(dt, now)
+		bedFrame(dt, now)
 	end)
 	task.spawn(warmUp)
 end

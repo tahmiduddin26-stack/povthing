@@ -9,7 +9,7 @@ local Sounds = require(ReplicatedStorage.Shared.Sounds)
 local Music = {}
 
 type Kind = "hub" | "battle" | "boss"
-type Deck = { sound: Sound, weight: number, volume: number }
+type Deck = { sound: Sound, weight: number, volume: number, speed: number }
 type Bag = { list: { string }, left: { string }, last: string }
 
 local FADE = 1.8 -- seconds from one track to the next
@@ -23,7 +23,7 @@ local function deck(name: string): Deck
 	local s = Instance.new("Sound")
 	s.Name = name
 	s.Volume = 0
-	return { sound = s, weight = 0, volume = 0 }
+	return { sound = s, weight = 0, volume = 0, speed = 1 }
 end
 
 local decks = { deck("TrackA"), deck("TrackB") }
@@ -69,6 +69,7 @@ local function play(which: Kind)
 	local d = decks[live]
 	d.weight = 0
 	d.volume = if which == "hub" then M.volume else M.fightVolume
+	d.speed = if which == "hub" then M.hubSpeed else 1
 	d.sound:Stop()
 	d.sound.SoundId = nextOf(which)
 	d.sound.Looped = which ~= "hub"
@@ -119,7 +120,7 @@ local function rushFrame(dt: number, on: boolean)
 	end
 end
 
--- `speed` is the playing speed of the track, `overdrive` puts the frenzy track over it
+-- `speed` is the playing speed on top of the track's own, `overdrive` puts the frenzy track over it
 function Music.step(dt: number, speed: number, overdrive: boolean)
 	rushFrame(dt, overdrive)
 	local ready = decks[live].sound.IsLoaded -- the old track goes on until the new one is there
@@ -129,7 +130,7 @@ function Music.step(dt: number, speed: number, overdrive: boolean)
 			d.weight = towards(d.weight, if i == live then 1 else 0, dt / FADE)
 		end
 		d.sound.Volume = d.volume * curve(d.weight) * under
-		d.sound.PlaybackSpeed = speed
+		d.sound.PlaybackSpeed = speed * d.speed
 		if i ~= live and d.weight == 0 and d.sound.IsPlaying then
 			d.sound:Stop()
 		end
