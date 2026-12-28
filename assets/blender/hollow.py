@@ -167,7 +167,9 @@ def sheet(m, pts, thick, color, **kw):
 def eye2(m, c, r, look=(0, 1, 0.75), iris="#3A2A6B", white="#FFFFFF", size=0.62, lid=None, lid_open=0.6, tilt=0, seg=(10, 7), slit=False):
     """The kit eye with fewer triangles. tilt > 0 = angry, < 0 = sad."""
     eyeball(m, c, r, look, iris, white, size, seg, slit)
-    if lid:
+    if m.mean:  # kit.mean_eyes makes the lid
+        m.pieces[m.current]["parts"][-1]["eye"]["lid"] = lid
+    elif lid:
         d = Vector(look).normalized()
         right = d.cross(Vector((0, 0, 1))).normalized()
         up = right.cross(d).normalized()

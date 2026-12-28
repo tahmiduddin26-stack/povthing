@@ -48,6 +48,8 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
 INK = "#1B1830"
+MONSTERS = "gardens candy hollow reef docks molten cosmos sands neon diner".split()  # these sets get mean eyes, see mean_eyes()
+FIRE, EMBER = "#FFE11A", "#FF5200"  # their eyes: burning yellow, orange round a slit
 PIECES = "Body Head Jaw ArmL ArmR LegL LegR LegBL LegBR WingL WingR Tail Extra".split()
 TEX = "plain skin goo fur scales stripes spots stone wood metal cloth bone leaf lava crystal feather shell brick glow eye".split()
 
@@ -73,6 +75,7 @@ class Model:
         self.pieces = {}
         self.current = None
         self.ghosts = []
+        self.mean = False
 
     def mannequin(self):
         """Grey Roblox avatar (5 studs tall, faces +Y) shown in previews only, for fitting outfits. Never exported."""
@@ -105,6 +108,9 @@ class Model:
     def _add(self, bm, loc, rot, color, tex="plain", c2=None, ts=1.0, soft="", smooth=True, eye=None):
         assert self.current, "call piece() first"
         assert tex in TEX, f"unknown tex {tex}: {TEX}"
+        if eye and self.mean:
+            color, c2 = FIRE, EMBER
+            eye.update(size=min(eye["size"], 0.45), slit=True)
         bm.transform(Matrix.Translation(Vector(loc)) @ Euler([math.radians(a) for a in rot]).to_matrix().to_4x4())
         bm.normal_update()  # recalc trusts the stored normals, which are stale after moving the shape
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -265,7 +271,9 @@ class Model:
         side = -1 if loc[0] < 0 else 1
         self._add(bm, loc, (0, 0, 0), white, tex="glow" if glow else "eye", c2=iris,
                   eye=None if glow else {"c": Vector(loc), "d": d, "size": size, "slit": slit, "pupil": _lin(pupil)})
-        if lid:
+        if lid and self.mean and not glow:
+            self.pieces[self.current]["parts"][-1]["eye"]["lid"] = lid  # mean_eyes() makes it
+        elif lid:
             # a cap over the back and top of the eye; its rim crosses the iris lid_open of the way up
             right = d.cross(Vector((0, 0, 1))).normalized()
             up = right.cross(d).normalized()
@@ -305,6 +313,40 @@ class Model:
         return self
 
 
+def mean_eyes(m):
+    """Every monster eye gets a dark, heavy lid that dips towards the nose. Runs when the model is finished, so heads
+    that were turned or moved later are right too. Rows of tiny eyes only glow. A single eye gets a flat scowl."""
+    for pn, p in m.pieces.items():
+        eyes = [q for q in p["parts"] if q["eye"]]
+        for q in eyes:
+            q["eye"]["r"] = max((v.co - q["eye"]["c"]).length for v in q["ob"].data.vertices)
+        if not eyes:
+            continue
+        most = max(q["eye"]["r"] for q in eyes)
+        big = [q["eye"] for q in eyes if q["eye"]["r"] > most * 0.5]
+        if len(big) > 5:
+            continue
+        mid = sum(e["c"].x for e in big) / len(big)
+        m.current = pn
+        for e in big:
+            r, d = e["r"], e["d"]
+            right = d.cross(Vector((0, 0, 1))).normalized()
+            up = right.cross(d).normalized()
+            off = e["c"].x - mid
+            side = 0 if abs(off) < r * 0.3 else 1 if off > 0 else -1
+            t = math.radians(27)
+            if side:
+                up = (up * math.cos(t) + Vector((-side, 0, 0)) * math.sin(t)).normalized()
+            cut = math.radians(13 if side else 9)
+            n = math.cos(cut) * up - math.sin(cut) * d
+            bm = bmesh.new()
+            bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=6, radius=r * 1.12)
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -1e-4], context="VERTS")
+            bmesh.ops.contextual_create(bm, geom=[x for x in bm.edges if x.is_boundary])
+            bm.transform(n.to_track_quat("Z", "Y").to_matrix().to_4x4())
+            m._add(bm, e["c"], (0, 0, 0), shade(e.get("lid") or "#5A3F7A", 0.42), tex="plain")
+
+
 # ---------------------------------------------------------------------- painting
 class Painter:
     """Builds the Cycles materials whose emission is the finished, hand-painted looking colour."""
@@ -312,6 +354,7 @@ class Painter:
     def __init__(self, radius, height):
         self.radius, self.height = radius, height
         self.cache = {}
+        self.eyes = []  # mean eyes: they light up the skin around them
 
     def material(self, tex):
         if tex in self.cache:
@@ -587,6 +630,8 @@ class Painter:
             sx = math_("ABSOLUTE", math_("DIVIDE", dot(nr.outputs[0], side.outputs[0]), size))
             pup = mix(slit, ramp(q, 0.6, 0.54), math_("MULTIPLY", ramp(sx, 0.2, 0.14), ramp(q, 0.95, 0.85)))
             irisc = mix(ramp(q, 0.5, 1.0), mix(0.22, col2, (1, 1, 1)), mix(0.35, col2, (0, 0, 0)))
+            if self.eyes:  # fire: almost white by the pupil, a thin orange rim
+                irisc = mix(ramp(q, 0.45, 1.0), (1.0, 0.86, 0.22), col2)
             c = mix(math_("MULTIPLY", ramp(q, 1.25, 1.0), 0.35), col, col2)
             c = mix(ramp(q, 1.04, 0.97), c, irisc)
             c = mix(pup, c, attr("EyeP"))
@@ -598,8 +643,11 @@ class Painter:
             un.operation = "NORMALIZE"
             L(up.outputs[0], un.inputs[0])
             g = math_("DIVIDE", math_("ARCCOSINE", dot(nr.outputs[0], un.outputs[0])), size)
-            c = mix(ramp(g, 0.3, 0.24), c, (1, 1, 1))
-            ao_power, edge_power, light_power = 0.55, 0.0, 0.35
+            if self.eyes:
+                ao_power, edge_power, light_power = 0.0, 0.0, 0.1
+            else:
+                c = mix(ramp(g, 0.3, 0.24), c, (1, 1, 1))
+                ao_power, edge_power, light_power = 0.55, 0.0, 0.35
         elif tex == "glow":
             c = val_shift(col, brush, 0.12)
             ao_power, edge_power, light_power = 0.0, 0.0, 0.25
@@ -634,6 +682,17 @@ class Painter:
             point = math_("MULTIPLY", ramp(geo.outputs["Pointiness"], 0.53, 0.62), attr("Soft", "Fac"))
             e = math_("MULTIPLY", math_("MAXIMUM", crease, point), 0.7 * edge_power, clamp=True)
             c = mix(e, c, bright(c, 1.5, 0.07))
+        if self.eyes and tex != "eye":
+            glow = None
+            for e in self.eyes:
+                far = N("ShaderNodeVectorMath")
+                far.operation = "DISTANCE"
+                L(pos, far.inputs[0])
+                far.inputs[1].default_value = e["c"]
+                q = math_("DIVIDE", far.outputs["Value"], e["r"])
+                one = math_("MULTIPLY", ramp(q, 1.13, 1.17), ramp(q, 1.8, 1.05))
+                glow = one if glow is None else math_("MAXIMUM", glow, one)
+            c = mix(math_("MULTIPLY", glow, 0.6), c, tuple(_lin("#FF9A12")))
         sat = N("ShaderNodeHueSaturation")
         sat.inputs["Saturation"].default_value = 1.0
         L(c, sat.inputs["Color"])
@@ -932,7 +991,10 @@ class Set:
     def _build(self, name, fn, tris, res, draft):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         m = Model(name, tris, res)
+        m.mean = self.name in MONSTERS
         fn(m)
+        if m.mean:
+            mean_eyes(m)
         assert "Body" in m.pieces, name + " needs a Body piece"
         turned = sum(_outward(q["ob"]) for p in m.pieces.values() for q in p["parts"])
         if turned:
@@ -942,6 +1004,8 @@ class Set:
         radius = max(max(abs(p.x), abs(p.y)) for p in pts)
         radius = max(radius, height / 2) * 0.8
         painter = Painter(radius, height)
+        if m.mean:
+            painter.eyes = [q["eye"] for p in m.pieces.values() for q in p["parts"] if q["eye"]][:10]
 
         clock = time.time()
         trees = {pn: [(q, _tree(q["ob"])) for q in p["parts"]] for pn, p in m.pieces.items()}

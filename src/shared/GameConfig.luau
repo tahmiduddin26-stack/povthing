@@ -30,7 +30,7 @@ local GameConfig = {
 	Danger = { Safe = 1, Tough = 2, Cap = 3 },
 
 	-- Planets that play with the stick and JUMP only: big rocks that are climbed by running into them (shared/Layouts/Big),
-	-- swings, ULT, HOOK and GADGET go off by themselves (client/Game/Autopilot), a lower camera (client/Game/CameraRig)
+	-- swings, HOOK and GADGET go off by themselves (client/Game/Autopilot), DASH/SLAM and ULT are pressed by hand, a lower camera (client/Game/CameraRig)
 	Flow = {
 		Planets = table.create(50, true) :: { [number]: boolean }, -- index in Worlds.list: all of them
 		-- health of the regular monsters: with less they die before they are up a rock. The first two planets need more of it, there guns are
@@ -46,13 +46,9 @@ local GameConfig = {
 			SwingLeast = 0.35,
 			SwingRise = 16, -- lets go once it goes up this fast
 			SwingMost = 2.6, -- well before the rope slips
-			UltReach = 34,
-			UltMany = 12,
-			UltFew = 4,
-			UltHealth = 0.4,
-			UltPatience = 10, -- after that a few are enough
 			GadgetReach = 30,
 			GadgetMany = 6,
+			HookFew = 4, -- monsters near that make the pull worth it
 			HookFall = -24,
 			HookHigh = 22,
 		},

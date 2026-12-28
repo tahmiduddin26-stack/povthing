@@ -465,6 +465,12 @@ end
 -- for a screen with one big window: as big as the device allows. room = design pixels it needs, with everything that sticks out
 function UI.fitRoot(gui: ScreenGui, room: Vector2)
 	local scale = gui:FindFirstChild("ScreenScale") :: UIScale
+	local old = fitted[scale]
+	if old then -- the window changed its shape: the screen is already watched
+		old.room = room
+		fitWindow(scale)
+		return
+	end
 	fitted[scale] = { gui = gui, room = room }
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		fitWindow(scale)

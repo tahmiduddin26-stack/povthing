@@ -3,6 +3,7 @@
 -- for playing today, three in a row. All cards are built alike, nothing lies over anything else: name, picture, coins, state.
 -- A whole card is the button. What it says at the bottom is its state: CLAIM, the time that is left, CLAIMED or how many days to go.
 -- A claim pays with a burst and coins that fly into the wallet, a gun or style gets the big reveal.
+-- On a phone held upright both parts are two in a row, day 7 fills its row and the lines over a part stand under each other.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -30,18 +31,15 @@ type Card = {
 	state: State?,
 }
 type Look = { model: string, fill: number } -- fill: how much of the picture's place it takes
+type Shape = { width: number, head: number, dayColumns: number, giftColumns: number, stacked: boolean }
 
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
-local VIEW = Vector2.new(1072, 436) -- the window that scrolls
-local WIDTH, GAP = 1040, 12
-local HEAD = 46 -- a line of words over each part
+local GAP = 12
 local HIGH = 236
-local DAY, LAST = Vector2.new(251, HIGH), Vector2.new(514, HIGH)
-local DAY_COLUMNS, GIFT_COLUMNS = 4, 3
-local GIFT = Vector2.new(338, HIGH)
-local GIFTS_TOP = HEAD + (HIGH + GAP) * 2 + 8
-local HEIGHT = GIFTS_TOP + HEAD + (HIGH + GAP) * 2
+-- head: room for the words over each part. Day 7 is as wide as two cards
+local LYING: Shape = { width = 1040, head = 46, dayColumns = 4, giftColumns = 3, stacked = false }
+local TALL: Shape = { width = 640, head = 80, dayColumns = 2, giftColumns = 2, stacked = true }
 -- inside a card, from the top
 local PLATE_TOP, PLATE_HIGH, COINS_AT = 42, 90, 159
 local STRIP = 42
@@ -259,39 +257,59 @@ local function paint(card: Card, state: State, word: string, share: number?)
 	end
 end
 
-local function line(area: Frame, y: number, align: string): TextLabel
-	return UI.label({
-		TextSize = 32,
-		Role = "title",
-		Align = align,
-		Position = UDim2.fromOffset(if align == "Left" then 4 else WIDTH / 2, y),
-		Size = UDim2.fromOffset(WIDTH / 2 - 4, 34),
-		Parent = area,
-	})
+-- the two lines over a part: side by side, or under each other
+local function lines(area: Frame, y: number, shape: Shape): (TextLabel, TextLabel)
+	local wide = if shape.stacked then shape.width - 8 else shape.width / 2 - 4
+	local function line(x: number, down: number, align: string): TextLabel
+		return UI.label({
+			TextSize = 32,
+			Role = "title",
+			Align = align,
+			Position = UDim2.fromOffset(x, y + down),
+			Size = UDim2.fromOffset(wide, 34),
+			Parent = area,
+		})
+	end
+	if shape.stacked then
+		return line(4, 0, "Center"), line(4, 36, "Center")
+	end
+	return line(4, 0, "Left"), line(shape.width / 2, 0, "Right")
+end
+
+local function placeAt(i: number, columns: number, wide: number, top: number): Vector2
+	return Vector2.new((i - 1) % columns * (wide + GAP), top + (i - 1) // columns * (HIGH + GAP))
 end
 
 -- PAGE --------------------------------------------------------------------------------------------------------------
 
 function Page.build(menu: any, window: Frame): any
-	local list = UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(VIEW.X, VIEW.Y), Parent = window })
+	local shape = if menu.upright() then TALL else LYING
+	local daySize = Vector2.new((shape.width - GAP * (shape.dayColumns - 1)) // shape.dayColumns, HIGH)
+	local big = Vector2.new(daySize.X * 2 + GAP, HIGH)
+	local giftSize = Vector2.new((shape.width - GAP * (shape.giftColumns - 1)) // shape.giftColumns, HIGH)
+	local giftsTop = shape.head + math.ceil((#Economy.DAILY + 1) / shape.dayColumns) * (HIGH + GAP) + 8
+	local height = giftsTop + shape.head + math.ceil(#Economy.GIFTS / shape.giftColumns) * (HIGH + GAP)
+
+	local view = UDim2.fromOffset(window.Size.X.Offset + 12, window.Size.Y.Offset + 18) -- the window that scrolls
+	local list = UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = view, Parent = window })
 	list.ScrollBarThickness = 12
-	local area = UI.new("Frame", { Name = "Cards", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, Parent = list })
+	local area = UI.new("Frame", { Name = "Cards", Size = UDim2.fromOffset(shape.width, height), BackgroundTransparency = 1, Parent = list })
 	local profile: any = nil
 	local days: { Card }, gifts: { Card } = {}, {}
 	local scaledFor, shownFor = 0, ""
-	local streakWords, tomorrow = line(area, 0, "Left"), line(area, 0, "Right")
-	local giftWords, nextGift = line(area, GIFTS_TOP, "Left"), line(area, GIFTS_TOP, "Right")
+	local streakWords, tomorrow = lines(area, 0, shape)
+	local giftWords, nextGift = lines(area, giftsTop, shape)
 	giftWords.Text = "GIFTS FOR PLAYING TODAY"
 
 	for i = 1, #Economy.DAILY do
 		local last = i == #Economy.DAILY
-		local size = if last then LAST else DAY
+		local size = if last then big else daySize
 		days[i] = buildCard(
 			menu,
 			area,
 			{
 				name = `DAY {i}`,
-				at = Vector2.new((i - 1) % DAY_COLUMNS * (DAY.X + GAP), HEAD + (i - 1) // DAY_COLUMNS * (HIGH + GAP)),
+				at = placeAt(i, shape.dayColumns, daySize.X, shape.head),
 				size = size,
 				base = "card",
 				spin = last,
@@ -327,8 +345,8 @@ function Page.build(menu: any, window: Frame): any
 			area,
 			{
 				name = `{gift.minutes} MINUTES`,
-				at = Vector2.new((i - 1) % GIFT_COLUMNS * (GIFT.X + GAP), GIFTS_TOP + HEAD + (i - 1) // GIFT_COLUMNS * (HIGH + GAP)),
-				size = GIFT,
+				at = placeAt(i, shape.giftColumns, giftSize.X, giftsTop + shape.head),
+				size = giftSize,
 				base = "card2",
 				spin = false,
 			},

@@ -28,22 +28,22 @@ local function wornId(style: Extras.Style, profile: any): string
 end
 
 local function statusOf(style: Extras.Style, profile: any): string
-	local what = if style.kind == "trail" then "TRAIL" else "KILLS"
 	if wornId(style, profile) == style.id then
-		return `{what}: ON`
+		return "ON"
 	elseif profile.styles[style.id] then
-		return `{what}: YOURS`
+		return "YOURS"
 	elseif style.prize then
-		return `{what}: DAY {style.prize} ONLY`
+		return `DAY {style.prize} ONLY`
 	end
-	return `{what}: {UI.number(style.coins)} COINS`
+	return `{UI.number(style.coins)} COINS`
 end
 
--- the little film on the plate of the stage. Returns what to show, and the hero to show it with
+-- the little film on the stage. Returns what to show, and the hero to show it with
 local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (string) -> ())
 	local view = UI.new("Frame", {
 		Name = "Film",
-		Position = UDim2.fromOffset(menu.STAGE_AT.X, menu.STAGE_AT.Y),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, menu.STAGE_AT.Y),
 		Size = UDim2.fromOffset(menu.STAGE_SIZE.X, menu.STAGE_SIZE.Y),
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
@@ -59,6 +59,8 @@ local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (strin
 		ZIndex = 2,
 		Parent = view,
 	}, { colors })
+	-- upright it grows with the stage
+	UI.new("UIScale", { Scale = math.min(if menu.upright() then 1.5 else 1, (stage.Size.Y.Offset - menu.STAGE_AT.Y - 58) / menu.STAGE_SIZE.Y), Parent = view })
 	local heroView, setHero = menu.model({
 		AnchorPoint = CENTER,
 		Size = UDim2.fromOffset(210, 230),
@@ -178,14 +180,14 @@ local function buildFilm(menu: any, stage: Frame): ((Extras.Style) -> (), (strin
 	return show, setHero
 end
 
-local function buildWorn(side: Frame, y: number, heading: string, color: Color3): TextLabel
-	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, 80), Parent = side })
+local function buildWorn(side: Frame, x: number, y: number, wide: number, heading: string, color: Color3, headingSize: number): TextLabel
+	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(wide, 80), Parent = side })
 	UI.label({
 		Text = heading,
-		TextSize = 17,
+		TextSize = headingSize,
 		Tone = "soft",
 		Position = UDim2.fromOffset(12, 8),
-		Size = UDim2.fromOffset(350, 22),
+		Size = UDim2.fromOffset(wide - 24, 22),
 		Parent = panel,
 	})
 	return UI.label({
@@ -193,7 +195,7 @@ local function buildWorn(side: Frame, y: number, heading: string, color: Color3)
 		Role = "title",
 		Tone = "strong",
 		Position = UDim2.fromOffset(12, 32),
-		Size = UDim2.fromOffset(350, 38),
+		Size = UDim2.fromOffset(wide - 24, 38),
 		Parent = panel,
 	})
 end
@@ -214,22 +216,25 @@ function Style.build(menu: any, area: Frame): any
 		if profile then
 			paint()
 		end
-	end)
+	end, { strip = 84 })
 	local setHero: (string) -> ()
 	film, setHero = buildFilm(menu, show.stage)
-	local side: Frame = show.side
+	local tall: boolean = menu.upright()
+	local side: Frame, deal: Frame = show.side, show.deal
 	local foot = UI.label({ TextSize = 28, Role = "title", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
 	local theme = UI.themeOf(area) :: UI.Theme
-	local trail = buildWorn(side, 0, "YOUR TRAIL", theme.card)
-	local burst = buildWorn(side, 94, "YOUR KILL EFFECT", theme.card2)
-	UI.label({
-		Text = "JUST FOR LOOKS. ONE OF EACH AT A TIME",
-		TextSize = 18,
-		Position = UDim2.fromOffset(4, 188),
-		Size = UDim2.fromOffset(374, 26),
-		Parent = side,
-	})
-	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, 290), Size = UDim2.fromOffset(374, 28), Parent = side })
+	local wide = side.Size.X.Offset - 8 -- of everything in it
+	local half = (wide - 10) / 2
+	local headingSize = if tall then 18 else 17
+	-- upright side by side
+	local trail = buildWorn(side, 4, 0, if tall then half else wide, "YOUR TRAIL", theme.card, headingSize)
+	local burst =
+		buildWorn(side, if tall then 14 + half else 4, if tall then 0 else 94, if tall then half else wide, "YOUR KILL EFFECT", theme.card2, headingSize)
+	local looks = "JUST FOR LOOKS. ONE OF EACH AT A TIME"
+	if not tall then
+		UI.label({ Text = looks, TextSize = 18, Position = UDim2.fromOffset(4, 188), Size = UDim2.fromOffset(wide, 26), Parent = side })
+	end
+	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, if tall then 4 else 290), Size = UDim2.fromOffset(wide, 28), Parent = deal })
 
 	local main: any
 	local function buy()
@@ -251,8 +256,8 @@ function Style.build(menu: any, area: Frame): any
 	main = menu.priceButton({
 		Name = "Main",
 		TextSize = 40,
-		Position = UDim2.fromOffset(4, 330),
-		Size = UDim2.fromOffset(374, 84),
+		Position = UDim2.fromOffset(4, if tall then 40 else 330),
+		Size = UDim2.fromOffset(wide, if tall then 88 else 84),
 		OnClick = function()
 			if profile.styles[chosen.id] then
 				local on = wornId(chosen, profile) ~= chosen.id
@@ -267,7 +272,7 @@ function Style.build(menu: any, area: Frame): any
 				buy()
 			end
 		end,
-		Parent = side,
+		Parent = deal,
 	})
 
 	function paint()
@@ -281,6 +286,7 @@ function Style.build(menu: any, area: Frame): any
 		missing.Text = if not owned and chosen.prize
 			then "CLAIM YOUR REWARD EVERY DAY"
 			elseif not owned and short > 0 then `NEED {UI.number(short)} MORE COINS`
+			elseif tall then looks
 			else ""
 		if wornId(chosen, profile) == chosen.id then
 			main.set("TAKE OFF", nil, true, "plain")
@@ -301,7 +307,9 @@ function Style.build(menu: any, area: Frame): any
 			sure = 0
 			setHero(new.hero)
 			for _, style in Extras.styles do
-				show.status(style.id, statusOf(style, new), wornId(style, new) == style.id)
+				local kind = if style.kind == "trail" then "TRAIL" else "KILLS"
+				local words = statusOf(style, new)
+				show.status(style.id, if tall then words else `{kind}: {words}`, wornId(style, new) == style.id, kind)
 			end
 			if opening then
 				show.pick(if new.trail ~= "" then new.trail elseif new.burst ~= "" then new.burst else Extras.styles[1].id)

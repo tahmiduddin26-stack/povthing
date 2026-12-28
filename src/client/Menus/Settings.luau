@@ -1,5 +1,6 @@
 --!strict
 -- The SETTINGS page: how loud music and sounds are, screen shake, less flashing, the tutorial once more, which way round the screen is (phones), codes, and test buttons for admins (the server checks them again).
+-- Two columns, upright one under the other.
 
 local Players = game:GetService("Players")
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -12,6 +13,24 @@ local Screen = require(ReplicatedFirst:WaitForChild("First"):WaitForChild("Scree
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
 type Toggle = { key: string, flipped: boolean, button: TextButton, label: TextLabel }
+type Box = { at: UDim2, size: UDim2 }
+-- where everything goes. title, less, bar, more, toggle: inside their row. The rest of codes and admin: inside its panel
+type Places = {
+	row: { width: number, height: number, step: number },
+	volume: { title: Box, less: Box, bar: Box, more: Box, titleText: number },
+	toggle: { title: Box, button: Box, titleText: number },
+	training: Box,
+	trainingShared: Box, -- beside the screen button
+	screen: Box,
+	codes: Box,
+	input: Box,
+	redeem: Box,
+	admin: Box,
+	adminTitle: Box,
+	number: Box,
+	top: Box,
+	command: { at: Vector2, size: Vector2, step: Vector2 },
+}
 
 local C = UI.Colors
 local TOGGLES = {
@@ -21,8 +40,6 @@ local TOGGLES = {
 
 -- how loud: a bar to drag, and a button on each side for a controller
 local VOLUMES = { { key = "music", title = "MUSIC" }, { key = "sfx", title = "SOUNDS" } }
-local ROW = 85
-local TOGGLES_Y = #VOLUMES * ROW
 local STEP = 0.1
 type Volume = { key: string, first: TextButton, busy: () -> boolean, show: (number) -> () }
 
@@ -49,21 +66,84 @@ local function buildBox(parent: Instance, hint: string, props: { [string]: any }
 	return box
 end
 
-local function buildVolumes(menu: any, area: Frame): { Volume }
+local function box(x: number, y: number, width: number, height: number): Box
+	return { at = UDim2.fromOffset(x, y), size = UDim2.fromOffset(width, height) }
+end
+
+local function wide(): Places
+	local under = (#VOLUMES + #TOGGLES) * 85 + 4
+	return {
+		row = { width = 500, height = 73, step = 85 },
+		volume = { title = box(20, 0, 130, 73), less = box(152, 8, 58, 56), bar = box(222, 14, 196, 44), more = box(430, 8, 58, 56), titleText = 30 },
+		toggle = { title = box(20, 0, 290, 73), button = box(340, 9, 144, 56), titleText = 32 },
+		training = box(0, under, 500, 68),
+		trainingShared = box(0, under, 176, 68),
+		screen = box(188, under, 312, 68),
+		codes = box(520, 0, 540, 176),
+		input = box(18, 80, 330, 68),
+		redeem = box(366, 82, 156, 64),
+		admin = box(520, 194, 540, 220),
+		adminTitle = box(18, 10, 120, 44),
+		number = box(150, 12, 176, 44),
+		top = box(340, 10, 176, 48),
+		command = { at = Vector2.new(18, 72), size = Vector2.new(158, 56), step = Vector2.new(170, 70) },
+	}
+end
+
+-- upright everything is under each other. With the admin panel the rows are lower to make room for it
+local function tall(area: Frame, admin: boolean): Places
+	local width, height = area.Size.X.Offset, area.Size.Y.Offset
+	local row = if admin then 84 else (height - 266) // 5 -- five rows, the codes get the rest
+	local step = row + (if admin then 12 else 16)
+	local under = (#VOLUMES + #TOGGLES) * step
+	local codes = under + step
+	local codesHigh = if admin then 176 else height - codes
+	local control = math.min(row - 14, 100)
+	local top = (row - control) // 2
+	local adminTop = codes + codesHigh + 14
+	local commandHigh = (height - adminTop - 122) // 2
+	local commandWide = (width - 56) // 3
+	return {
+		row = { width = width, height = row, step = step },
+		volume = {
+			title = box(20, 0, 150, row),
+			less = box(178, top, 76, control),
+			bar = box(270, (row - 56) // 2, width - 364, 56),
+			more = box(width - 84, top, 72, control),
+			titleText = 36,
+		},
+		toggle = { title = box(20, 0, width - 260, row), button = box(width - 220, top, 204, control), titleText = 36 },
+		training = box(0, under, width, row),
+		trainingShared = box(0, under, 250, row),
+		screen = box(264, under, width - 264, row),
+		codes = box(0, codes, width, codesHigh),
+		input = box(18, 80, width - 230, codesHigh - 100),
+		redeem = box(width - 194, 80, 176, codesHigh - 100),
+		admin = box(0, adminTop, width, height - adminTop),
+		adminTitle = box(18, 10, 120, 72),
+		number = box(150, 10, 230, 72),
+		top = box(width - 254, 10, 236, 72),
+		command = { at = Vector2.new(18, 96), size = Vector2.new(commandWide, commandHigh), step = Vector2.new(commandWide + 10, commandHigh + 12) },
+	}
+end
+
+local function buildVolumes(menu: any, area: Frame, places: Places): { Volume }
+	local at = places.volume
 	local list = {}
 	for i, entry in VOLUMES do
-		local row = UI.panel({ Name = entry.key, Position = UDim2.fromOffset(0, (i - 1) * ROW), Size = UDim2.fromOffset(500, 73), Parent = area })
+		local position, size = UDim2.fromOffset(0, (i - 1) * places.row.step), UDim2.fromOffset(places.row.width, places.row.height)
+		local row = UI.panel({ Name = entry.key, Position = position, Size = size, Parent = area })
 		UI.label({
 			Text = entry.title,
-			TextSize = 30,
+			TextSize = at.titleText,
 			Role = "title",
 			Align = "Left",
-			Position = UDim2.fromOffset(20, 0),
-			Size = UDim2.fromOffset(130, 73),
+			Position = at.title.at,
+			Size = at.title.size,
 			Parent = row,
 		})
 		local value, touched, dragging = 1, 0, false
-		local bar = UI.bar({ Position = UDim2.fromOffset(222, 14), Size = UDim2.fromOffset(196, 44), Color = C.Teal, TextSize = 26, Parent = row })
+		local bar = UI.bar({ Position = at.bar.at, Size = at.bar.size, Color = C.Teal, TextSize = 26, Parent = row })
 		local function show(new: number)
 			value = new
 			bar.set(new)
@@ -129,8 +209,8 @@ local function buildVolumes(menu: any, area: Frame): { Volume }
 			Name = "Less",
 			Text = "-",
 			TextSize = 40,
-			Position = UDim2.fromOffset(152, 8),
-			Size = UDim2.fromOffset(58, 56),
+			Position = at.less.at,
+			Size = at.less.size,
 			OnClick = function()
 				set(value - STEP)
 			end,
@@ -140,8 +220,8 @@ local function buildVolumes(menu: any, area: Frame): { Volume }
 			Name = "More",
 			Text = "+",
 			TextSize = 40,
-			Position = UDim2.fromOffset(430, 8),
-			Size = UDim2.fromOffset(58, 56),
+			Position = at.more.at,
+			Size = at.more.size,
 			OnClick = function()
 				set(value + STEP)
 			end,
@@ -159,24 +239,26 @@ local function buildVolumes(menu: any, area: Frame): { Volume }
 	return list
 end
 
-local function buildToggles(menu: any, area: Frame): { Toggle }
+local function buildToggles(menu: any, area: Frame, places: Places): { Toggle }
 	local toggles = {}
+	local at = places.toggle
 	for i, entry in TOGGLES do
-		local row = UI.panel({ Name = entry.key, Position = UDim2.fromOffset(0, TOGGLES_Y + (i - 1) * ROW), Size = UDim2.fromOffset(500, 73), Parent = area })
+		local position = UDim2.fromOffset(0, (#VOLUMES + i - 1) * places.row.step)
+		local row = UI.panel({ Name = entry.key, Position = position, Size = UDim2.fromOffset(places.row.width, places.row.height), Parent = area })
 		UI.label({
 			Text = entry.title,
-			TextSize = 32,
+			TextSize = at.titleText,
 			Role = "title",
 			Align = "Left",
-			Position = UDim2.fromOffset(20, 0),
-			Size = UDim2.fromOffset(290, 73),
+			Position = at.title.at,
+			Size = at.title.size,
 			Parent = row,
 		})
 		local toggle: Toggle
 		local button, label = UI.button({
 			TextSize = 32,
-			Position = UDim2.fromOffset(340, 9),
-			Size = UDim2.fromOffset(144, 56),
+			Position = at.button.at,
+			Size = at.button.size,
 			OnClick = function()
 				local value = (toggle.label.Text ~= "ON") ~= toggle.flipped
 				menu.act({ button = toggle.button, label = toggle.label, name = "SetSetting", data = { key = entry.key, value = value }, quiet = true })
@@ -190,15 +272,16 @@ local function buildToggles(menu: any, area: Frame): { Toggle }
 end
 
 -- the opening film and the training once more
-local function buildTraining(menu: any, area: Frame)
+local function buildTraining(menu: any, area: Frame, places: Places)
 	local handheld = Screen.handheld() -- shares its row with the screen button
+	local at = if handheld then places.trainingShared else places.training
 	local button, label
 	button, label = UI.button({
 		Name = "Training",
 		Text = if handheld then "TUTORIAL" else "PLAY THE TUTORIAL",
 		TextSize = 32,
-		Position = UDim2.fromOffset(0, TOGGLES_Y + #TOGGLES * ROW + 4),
-		Size = UDim2.fromOffset(if handheld then 176 else 500, 68),
+		Position = at.at,
+		Size = at.size,
 		OnClick = function()
 			menu.act({ button = button, label = label, name = "Training", quiet = true })
 		end,
@@ -207,7 +290,7 @@ local function buildTraining(menu: any, area: Frame)
 end
 
 -- phones and tablets: hold the game upright or on its side. client/ScreenChoice turns the screen when it is saved
-local function buildScreen(menu: any, area: Frame): (any) -> ()
+local function buildScreen(menu: any, area: Frame, places: Places): (any) -> ()
 	if not Screen.handheld() then
 		return function() end
 	end
@@ -216,8 +299,8 @@ local function buildScreen(menu: any, area: Frame): (any) -> ()
 		Name = "Screen",
 		Variant = "teal",
 		TextSize = 30,
-		Position = UDim2.fromOffset(188, TOGGLES_Y + #TOGGLES * ROW + 4),
-		Size = UDim2.fromOffset(312, 68),
+		Position = places.screen.at,
+		Size = places.screen.size,
 		OnClick = function()
 			local other = if Screen.mode == "portrait" then "landscape" else "portrait"
 			menu.act({ button = button, label = label, name = "SetSetting", data = { key = "screen", value = other }, quiet = true })
@@ -229,12 +312,12 @@ local function buildScreen(menu: any, area: Frame): (any) -> ()
 	end
 end
 
-local function buildCodes(menu: any, area: Frame)
+local function buildCodes(menu: any, area: Frame, places: Places)
 	local panel = UI.panel({
 		Name = "Codes",
 		Color = (UI.themeOf(area) :: UI.Theme).card2,
-		Position = UDim2.fromOffset(520, 0),
-		Size = UDim2.fromOffset(540, 176),
+		Position = places.codes.at,
+		Size = places.codes.size,
 		Parent = area,
 	})
 	UI.icon("ticket", 44, { Position = UDim2.fromOffset(16, 12), Parent = panel })
@@ -247,10 +330,10 @@ local function buildCodes(menu: any, area: Frame)
 		Size = UDim2.fromOffset(300, 44),
 		Parent = panel,
 	})
-	local box = buildBox(panel, "TYPE A CODE", { Position = UDim2.fromOffset(18, 80), Size = UDim2.fromOffset(330, 68) })
+	local input = buildBox(panel, "TYPE A CODE", { Position = places.input.at, Size = places.input.size })
 	local redeem, label
 	local function send()
-		if string.gsub(box.Text, "%s", "") == "" then
+		if string.gsub(input.Text, "%s", "") == "" then
 			UI.toast("TYPE A CODE FIRST", "info")
 			return
 		end
@@ -258,11 +341,11 @@ local function buildCodes(menu: any, area: Frame)
 			button = redeem,
 			label = label,
 			name = "RedeemCode",
-			data = { code = string.sub(box.Text, 1, 40) },
+			data = { code = string.sub(input.Text, 1, 40) },
 			sound = "Purchase",
 			done = function()
-				if box.Parent then
-					box.Text = ""
+				if input.Parent then
+					input.Text = ""
 				end
 			end,
 		})
@@ -270,30 +353,31 @@ local function buildCodes(menu: any, area: Frame)
 	redeem, label = UI.button({
 		Text = "REDEEM",
 		TextSize = 32,
-		Position = UDim2.fromOffset(366, 82),
-		Size = UDim2.fromOffset(156, 64),
+		Position = places.redeem.at,
+		Size = places.redeem.size,
 		OnClick = send,
 		Parent = panel,
 	})
-	box.FocusLost:Connect(function(enter: boolean)
+	input.FocusLost:Connect(function(enter: boolean)
 		if enter then
 			send()
 		end
 	end)
 end
 
-local function buildAdmin(menu: any, area: Frame)
-	local panel = UI.panel({ Name = "Admin", Position = UDim2.fromOffset(520, 194), Size = UDim2.fromOffset(540, 220), Color = UI.tint(C.Pink), Parent = area })
+local function buildAdmin(menu: any, area: Frame, places: Places)
+	local panel = UI.panel({ Name = "Admin", Position = places.admin.at, Size = places.admin.size, Color = UI.tint(C.Pink), Parent = area })
+	local command = places.command
 	UI.label({
 		Text = "ADMIN",
 		TextSize = 28,
 		Role = "title",
 		Align = "Left",
-		Position = UDim2.fromOffset(18, 10),
-		Size = UDim2.fromOffset(120, 44),
+		Position = places.adminTitle.at,
+		Size = places.adminTitle.size,
 		Parent = panel,
 	})
-	local box = buildBox(panel, "NUMBER", { Position = UDim2.fromOffset(150, 12), Size = UDim2.fromOffset(176, 44) })
+	local number = buildBox(panel, "NUMBER", { Position = places.number.at, Size = places.number.size })
 	local sure = 0
 	local commands = {
 		{ text = "+ COINS", command = "Coins", arg = "amount", usual = 10000 },
@@ -304,13 +388,14 @@ local function buildAdmin(menu: any, area: Frame)
 		{ text = "TEST POWER", command = "TestPower", top = true }, -- as strong as every planet asks for, to try them all
 	} :: { { text: string, command: string, arg: string?, usual: number?, danger: boolean?, top: boolean? } }
 	for i, entry in commands do
+		local x, y = command.at.X + (i - 1) % 3 * command.step.X, command.at.Y + (i - 1) // 3 * command.step.Y
 		local button, label
 		button, label = UI.button({
 			Text = entry.text,
 			Variant = if entry.danger then "red" else "plain",
 			TextSize = 26,
-			Position = if entry.top then UDim2.fromOffset(340, 10) else UDim2.fromOffset(18 + (i - 1) % 3 * 170, 72 + (i - 1) // 3 * 70),
-			Size = if entry.top then UDim2.fromOffset(176, 48) else UDim2.fromOffset(158, 56),
+			Position = if entry.top then places.top.at else UDim2.fromOffset(x, y),
+			Size = if entry.top then places.top.size else UDim2.fromOffset(command.size.X, command.size.Y),
 			OnClick = function()
 				if entry.danger and os.clock() - sure > 3 then
 					sure = os.clock()
@@ -319,7 +404,7 @@ local function buildAdmin(menu: any, area: Frame)
 				end
 				local args = {}
 				if entry.arg then
-					args[entry.arg] = math.floor(tonumber(box.Text) or entry.usual :: number)
+					args[entry.arg] = math.floor(tonumber(number.Text) or entry.usual :: number)
 				end
 				menu.act({ button = button, label = label, name = "Admin", data = { command = entry.command, args = args }, sound = "Coins" })
 			end,
@@ -329,13 +414,15 @@ local function buildAdmin(menu: any, area: Frame)
 end
 
 function Page.build(menu: any, area: Frame): any
-	local volumes = buildVolumes(menu, area)
-	local toggles = buildToggles(menu, area)
-	buildTraining(menu, area)
-	local showScreen = buildScreen(menu, area)
-	buildCodes(menu, area)
-	if Players.LocalPlayer:GetAttribute("Admin") == true then
-		buildAdmin(menu, area)
+	local admin = Players.LocalPlayer:GetAttribute("Admin") == true
+	local places = if menu.upright() then tall(area, admin) else wide()
+	local volumes = buildVolumes(menu, area, places)
+	local toggles = buildToggles(menu, area, places)
+	buildTraining(menu, area, places)
+	local showScreen = buildScreen(menu, area, places)
+	buildCodes(menu, area, places)
+	if admin then
+		buildAdmin(menu, area, places)
 	end
 	return {
 		first = volumes[1].first,

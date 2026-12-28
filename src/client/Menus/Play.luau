@@ -2,6 +2,7 @@
 -- The GALAXY MAP: every planet along a dotted route, the next one to finish in front. Pick one and fly there alone:
 -- GO starts the same countdown as the portal (HubHud shows it). Locked planets say what to finish first.
 -- Little 3D planets only live while they are on screen. While a model is missing its planet is a painted ball.
+-- Lying, the side card stands beside the map. On a phone held upright it lies under it, with the invite row at the bottom.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +36,7 @@ type Node = {
 }
 type Portrait = { frame: Frame, set: (string?, boolean?) -> () }
 type Card = { show: (number, any) -> (), fly: TextButton, join: TextButton }
+type Box = { at: UDim2, size: UDim2 }
 
 local C = UI.Colors
 local CENTER = Vector2.new(0.5, 0.5)
@@ -54,6 +56,56 @@ local GLOBE = 188 -- a viewport this big shows a globe as big as the painted bal
 local DOTS = { 0.36, 0.45, 0.55, 0.64 }
 local STARS_IN_SKY = 140
 local MOST_MONSTERS = 4 -- one row, the index has them all
+local UPRIGHT_GAP = 8 -- upright: between the map, the card and the invite row
+local FRIENDS_HIGH = 70 -- upright: the invite row
+
+local function box(x: number, y: number, width: number, height: number): Box
+	return { at = UDim2.fromOffset(x, y), size = UDim2.fromOffset(width, height) }
+end
+
+-- where everything stands in the side card, `text` = text sizes
+local LYING = {
+	high = 418,
+	title = box(10, 6, 324, 42),
+	number = box(16, 50, 180, 32),
+	stars = { at = Vector2.new(216, 48), step = 38, size = 34 },
+	monsters = { at = Vector2.new(20, 86), step = 82, size = 58 },
+	final = { at = Vector2.new(20, 150), size = 58 },
+	kind = box(92, 153, 238, 24),
+	finalTitle = box(92, 177, 238, 30),
+	mine = box(14, 216, 154, 62),
+	asked = box(176, 216, 154, 62),
+	caption = { y = 2, high = 20 }, -- in a power box, the number under it
+	value = { y = 22, high = 38 },
+	verdict = box(14, 284, 316, 38),
+	fly = box(14, 336, 316, 70),
+	join = box(176, 336, 154, 70), -- beside it, both this wide
+	word = { y = 1, high = 38 }, -- on the two buttons, a note under it
+	note = { y = 38, high = 22 },
+	over = box(196, 45, 136, 32),
+	text = { title = 36, number = 26, kind = 22, finalTitle = 28, caption = 20, value = 42, verdict = 30, word = 46, note = 20, over = 20 },
+}
+local TALL: typeof(LYING) = {
+	high = 530,
+	title = box(10, 8, 640, 48),
+	number = box(20, 71, 300, 44),
+	stars = { at = Vector2.new(464, 67), step = 60, size = 52 },
+	monsters = { at = Vector2.new(200, 208), step = 114, size = 100 },
+	final = { at = Vector2.new(16, 138), size = 170 },
+	kind = box(200, 138, 444, 30),
+	finalTitle = box(200, 170, 444, 36),
+	mine = box(16, 320, 160, 88),
+	asked = box(186, 320, 160, 88),
+	caption = { y = 6, high = 28 },
+	value = { y = 34, high = 50 },
+	verdict = box(356, 329, 288, 70),
+	fly = box(16, 420, 628, 100),
+	join = box(335, 420, 309, 100),
+	word = { y = 4, high = 56 },
+	note = { y = 60, high = 30 },
+	over = box(436, 58, 208, 70),
+	text = { title = 44, number = 34, kind = 26, finalTitle = 34, caption = 24, value = 52, verdict = 32, word = 56, note = 26, over = 30 },
+}
 
 local Play = { title = "GALAXY" }
 
@@ -260,48 +312,61 @@ local function buildPortrait(menu: any, parent: Instance, at: Vector2, size: num
 end
 
 local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
-	local card = UI.panel({ Name = "Planet", Position = UDim2.fromOffset(716, 0), Size = UDim2.fromOffset(344, 418), Parent = area })
-	local title = UI.label({ TextSize = 36, Role = "title", Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(324, 42), Parent = card })
-	local number =
-		UI.label({ TextSize = 26, Role = "title", Align = "Left", Position = UDim2.fromOffset(16, 50), Size = UDim2.fromOffset(180, 32), Parent = card })
+	local tall = menu.upright()
+	local lay = if tall then TALL else LYING
+	local card = UI.panel({
+		Name = "Planet",
+		Position = if tall then UDim2.fromOffset(0, area.Size.Y.Offset - FRIENDS_HIGH - UPRIGHT_GAP - lay.high) else UDim2.fromOffset(716, 0),
+		Size = UDim2.fromOffset(if tall then area.Size.X.Offset else 344, lay.high),
+		Parent = area,
+	})
+	local title = UI.label({ TextSize = lay.text.title, Role = "title", Position = lay.title.at, Size = lay.title.size, Parent = card })
+	local number = UI.label({ TextSize = lay.text.number, Role = "title", Align = "Left", Position = lay.number.at, Size = lay.number.size, Parent = card })
 	local stars = {}
 	for n = 1, 3 do
-		stars[n] = UI.icon("star", 34, { Position = UDim2.fromOffset(216 + (n - 1) * 38, 48), Parent = card })
+		stars[n] = UI.icon("star", lay.stars.size, { Position = UDim2.fromOffset(lay.stars.at.X + (n - 1) * lay.stars.step, lay.stars.at.Y), Parent = card })
 	end
 	local portraits: { Portrait } = {}
 	for n = 1, MOST_MONSTERS do
-		portraits[n] = buildPortrait(menu, card, Vector2.new(20 + (n - 1) * 82, 86), 58)
+		portraits[n] = buildPortrait(menu, card, lay.monsters.at + Vector2.new((n - 1) * lay.monsters.step, 0), lay.monsters.size)
 	end
-	local final = buildPortrait(menu, card, Vector2.new(20, 150), 58)
-	local kind =
-		UI.label({ TextSize = 22, Role = "title", Align = "Left", Position = UDim2.fromOffset(92, 153), Size = UDim2.fromOffset(238, 24), Parent = card })
+	local final = buildPortrait(menu, card, lay.final.at, lay.final.size)
+	local kind = UI.label({ TextSize = lay.text.kind, Role = "title", Align = "Left", Position = lay.kind.at, Size = lay.kind.size, Parent = card })
 	local finalTitle =
-		UI.label({ TextSize = 28, Role = "title", Align = "Left", Position = UDim2.fromOffset(92, 177), Size = UDim2.fromOffset(238, 30), Parent = card })
+		UI.label({ TextSize = lay.text.finalTitle, Role = "title", Align = "Left", Position = lay.finalTitle.at, Size = lay.finalTitle.size, Parent = card })
 	-- YOUR POWER and NEEDS POWER side by side, the verdict under them
-	local function powerBox(x: number, caption: string): TextLabel
-		local box = UI.panel({
+	local function powerBox(where: Box, caption: string): TextLabel
+		local plate = UI.panel({
 			Name = "Power",
-			Position = UDim2.fromOffset(x, 216),
-			Size = UDim2.fromOffset(154, 62),
+			Position = where.at,
+			Size = where.size,
 			Cut = 10,
 			Outline = 3,
 			Shadow = 0,
 			Parent = card,
 		})
+		local wide = where.size.X.Offset - 8
 		UI.label({
 			Text = caption,
-			TextSize = 20,
+			TextSize = lay.text.caption,
 			Role = "title",
 			Dark = true,
-			Position = UDim2.fromOffset(4, 2),
-			Size = UDim2.fromOffset(146, 20),
-			Parent = box,
+			Position = UDim2.fromOffset(4, lay.caption.y),
+			Size = UDim2.fromOffset(wide, lay.caption.high),
+			Parent = plate,
 		})
-		return UI.label({ TextSize = 42, Role = "title", Dark = true, Position = UDim2.fromOffset(4, 22), Size = UDim2.fromOffset(146, 38), Parent = box })
+		return UI.label({
+			TextSize = lay.text.value,
+			Role = "title",
+			Dark = true,
+			Position = UDim2.fromOffset(4, lay.value.y),
+			Size = UDim2.fromOffset(wide, lay.value.high),
+			Parent = plate,
+		})
 	end
-	local mine = powerBox(14, "YOUR POWER")
-	local asked = powerBox(176, "NEEDS POWER")
-	local verdict = Verdict.chip({ Position = UDim2.fromOffset(14, 284), Size = UDim2.fromOffset(316, 38), Parent = card }, 30)
+	local mine = powerBox(lay.mine, "YOUR POWER")
+	local asked = powerBox(lay.asked, "NEEDS POWER")
+	local verdict = Verdict.chip({ Position = lay.verdict.at, Size = lay.verdict.size, Parent = card }, lay.text.verdict)
 
 	local fly, flyLabel
 	local join, joinLabel
@@ -323,9 +388,9 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		Name = "Fly",
 		Text = "GO!",
 		Variant = "green",
-		TextSize = 46,
-		Position = UDim2.fromOffset(14, 336),
-		Size = UDim2.fromOffset(316, 70),
+		TextSize = lay.text.word,
+		Position = lay.fly.at,
+		Size = lay.fly.size,
 		Sound = false, -- go() sounds: a locked planet answers with Error
 		OnClick = go,
 		Parent = card,
@@ -334,37 +399,37 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		Name = "Join",
 		Text = "JOIN",
 		Variant = "teal",
-		TextSize = 46,
-		Position = UDim2.fromOffset(176, 336),
-		Size = UDim2.fromOffset(154, 70),
+		TextSize = lay.text.word,
+		Position = lay.join.at,
+		Size = lay.join.size,
 		Visible = false,
 		OnClick = function()
 			menu.act({ button = join, label = joinLabel, name = "Join", data = { level = chosen() }, quiet = true, quick = true, done = menu.close })
 		end,
 		Parent = card,
 	})
-	joinLabel.Position = UDim2.fromOffset(12, 1)
-	joinLabel.Size = UDim2.new(1, -24, 0, 38)
+	joinLabel.Position = UDim2.fromOffset(12, lay.word.y)
+	joinLabel.Size = UDim2.new(1, -24, 0, lay.word.high)
 	local help = UI.label({
-		TextSize = 20,
+		TextSize = lay.text.note,
 		Role = "title",
 		Dark = true,
-		Position = UDim2.fromOffset(8, 38),
-		Size = UDim2.fromOffset(138, 22),
+		Position = UDim2.fromOffset(8, lay.note.y),
+		Size = UDim2.fromOffset(lay.join.size.X.Offset - 16, lay.note.high),
 		Parent = join,
 	})
 	help.TextTruncate = Enum.TextTruncate.AtEnd
 	fly.NextSelectionRight = join
 	join.NextSelectionLeft = fly
-	-- only on a planet that was left halfway: over the row of the final monster's title
+	-- only on a planet that was left halfway: where the stars are
 	local over
 	over = UI.button({
 		Name = "StartOver",
 		Text = "START OVER",
 		Variant = "navy",
-		TextSize = 20,
-		Position = UDim2.fromOffset(196, 45),
-		Size = UDim2.fromOffset(136, 32),
+		TextSize = lay.text.over,
+		Position = lay.over.at,
+		Size = lay.over.size,
 		OnClick = function()
 			menu.act({ button = over, name = "StartOver", data = { level = chosen() }, quiet = true })
 		end,
@@ -372,11 +437,11 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	})
 	local solo = UI.label({
 		Text = "PLAY SOLO",
-		TextSize = 20,
+		TextSize = lay.text.note,
 		Role = "title",
 		Dark = true,
-		Position = UDim2.fromOffset(12, 38),
-		Size = UDim2.new(1, -24, 0, 22),
+		Position = UDim2.fromOffset(12, lay.note.y),
+		Size = UDim2.new(1, -24, 0, lay.note.high),
 		Parent = fly,
 	})
 
@@ -413,8 +478,8 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		mine.Text = UI.number(have)
 		asked.Text = UI.number(need)
 		verdict.set(band)
-		flyLabel.Position = UDim2.fromOffset(12, if open then 1 else 0)
-		flyLabel.Size = if open then UDim2.new(1, -24, 0, 38) else UDim2.new(1, -24, 1, 0)
+		flyLabel.Position = UDim2.fromOffset(12, if open then lay.word.y else 0)
+		flyLabel.Size = if open then UDim2.new(1, -24, 0, lay.word.high) else UDim2.new(1, -24, 1, 0)
 		solo.Text = if locked then "PERKS, GUNS AND HEROES HELP" elseif save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"
 		flyLabel.Text = if locked
 			then `GET {UI.number(Power.missing(have, i))} MORE POWER`
@@ -426,12 +491,12 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		local game = Joining.pick(i)
 		choice = game ~= nil
 		join.Visible = choice
-		fly.Size = UDim2.fromOffset(if choice then 154 else 316, 70)
+		fly.Size = if choice then lay.join.size else lay.fly.size
 		if game then
 			help.Text = `HELP {string.upper(game.name)}`
 			flyLabel.Text = if open then "SOLO" else "LOCKED"
-			flyLabel.Position = UDim2.fromOffset(12, 1)
-			flyLabel.Size = UDim2.new(1, -24, 0, 38)
+			flyLabel.Position = UDim2.fromOffset(12, lay.word.y)
+			flyLabel.Size = UDim2.new(1, -24, 0, lay.word.high)
 			solo.Visible = true
 			solo.Text = if locked then "NEED POWER" elseif save then `SECTOR {save.sector}` elseif open then "ON YOUR OWN" else ""
 		end
@@ -441,25 +506,30 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	return { show = show, fly = fly, join = join }
 end
 
--- in the free strip beside the window's title
-local function buildFriends(area: Frame)
-	UI.icon("person", 40, { Position = UDim2.fromOffset(286, -54), Parent = area })
+-- lying: in the free strip beside the window's title. Upright: a row of its own under the card
+local function buildFriends(menu: any, area: Frame)
+	local tall = menu.upright()
+	local y = if tall then area.Size.Y.Offset - FRIENDS_HIGH else -54
+	local icon = if tall then box(8, y + 7, 56, 56) else box(286, y, 40, 40)
+	local words = if tall then box(76, y, 380, FRIENDS_HIGH) else box(332, y, 276, 42)
+	local invite = if tall then box(area.Size.X.Offset - 188, y, 188, FRIENDS_HIGH) else box(614, y - 1, 126, 44)
+	UI.icon("person", icon.size.X.Offset, { Position = icon.at, Parent = area })
 	UI.label({
 		Text = "FRIENDS? USE THE PINK PAD!",
-		TextSize = 26,
+		TextSize = if tall then 32 else 26,
 		Role = "title",
 		Align = "Left",
-		Position = UDim2.fromOffset(332, -54),
-		Size = UDim2.fromOffset(276, 42),
+		Position = words.at,
+		Size = words.size,
 		Parent = area,
 	})
 	UI.button({
 		Name = "Invite",
 		Text = "INVITE",
 		Variant = "teal",
-		TextSize = 28,
-		Position = UDim2.fromOffset(614, -55),
-		Size = UDim2.fromOffset(126, 44),
+		TextSize = if tall then 38 else 28,
+		Position = invite.at,
+		Size = invite.size,
 		OnClick = function()
 			task.spawn(Play.invite)
 		end,
@@ -474,24 +544,26 @@ function Play.build(menu: any, area: Frame): any
 	local chosen = 0
 	local nodes: { Node } = {}
 
-	local map = UI.panel({ Name = "Map", Size = UDim2.fromOffset(MAP.X, MAP.Y), Color = SPACE, Theme = "Space", Parent = area })
+	-- upright the map gets what the card and the invite row leave over
+	local mapSize = if menu.upright() then Vector2.new(area.Size.X.Offset, area.Size.Y.Offset - TALL.high - FRIENDS_HIGH - UPRIGHT_GAP * 2) else MAP
+	local map = UI.panel({ Name = "Map", Size = UDim2.fromOffset(mapSize.X, mapSize.Y), Color = SPACE, Theme = "Space", Parent = area })
 	local scroller = UI.scroller({ Name = "Route", Direction = "X", Size = UDim2.fromScale(1, 1), Parent = map })
 	local route = UI.new("Frame", { Name = "Planets", Size = UDim2.fromOffset(WIDTH, HEIGHT), BackgroundTransparency = 1, Parent = scroller })
 	local card = buildCard(menu, area, function()
 		return chosen
 	end)
-	buildFriends(area)
+	buildFriends(menu, area)
 	buildSky(route)
 
 	-- screen pixels per map pixel, also right while the window still pops in
 	local function pixels(): number
-		return math.max(map.AbsoluteSize.X / MAP.X, 0.01)
+		return math.max(map.AbsoluteSize.X / mapSize.X, 0.01)
 	end
 
 	local function goTo(i: number, smooth: boolean)
 		local k = pixels()
-		local most = math.max(WIDTH + EDGE * 3 - MAP.X, 0)
-		local target = Vector2.new(math.clamp(nodes[i].x + EDGE - MAP.X / 2, 0, most) * k, 0)
+		local most = math.max(WIDTH + EDGE * 3 - mapSize.X, 0)
+		local target = Vector2.new(math.clamp(nodes[i].x + EDGE - mapSize.X / 2, 0, most) * k, 0)
 		if smooth then
 			UI.tween(scroller, 0.3, { CanvasPosition = target })
 		else
@@ -534,7 +606,7 @@ function Play.build(menu: any, area: Frame): any
 		local left = scroller.CanvasPosition.X / pixels()
 		local reach = GLOBE / 2
 		for i, node in nodes do
-			local seen = node.x > left - reach and node.x < left + MAP.X + reach
+			local seen = node.x > left - reach and node.x < left + mapSize.X + reach
 			local wanted = seen and Rigs.models[`Globe{Worlds.list[i].id}`] ~= nil and (i <= Planets.open(profile) or Input.mode() ~= "Touch")
 			if wanted and not node.view then
 				addGlobe(node, i)

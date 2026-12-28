@@ -311,7 +311,7 @@ local function learnSlam(mine: number, school: boolean)
 	local dashed, stopDash = hears("Dash")
 	local flow = ArenaView.flow
 	local key = Input.glyph("Smart")
-	say(if flow then "JUMP TWICE TO DASH" elseif key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
+	say(if key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
 	-- many tap the hint itself: the first tap jumps, the next one slams
 	local wanted = false
 	onTap = function()
@@ -346,7 +346,7 @@ local function learnUlt(mine: number, school: boolean)
 	tellServer("Ult")
 	local used, stop = hears("Ult")
 	local key = Input.glyph("Ult")
-	say(if ArenaView.flow then "SURROUNDED! YOUR ULT FIRES BY ITSELF" elseif key == "" then "SURROUNDED! TAP ULT!" else `SURROUNDED! PRESS {key} FOR YOUR ULT!`)
+	say(if key == "" then "SURROUNDED! TAP ULT!" else `SURROUNDED! PRESS {key} FOR YOUR ULT!`)
 	onTap = function()
 		Bus.fire("UltPressed")
 	end
@@ -480,17 +480,7 @@ local function teachLater(mine: number)
 		local now = State.run
 		return ultReady() or (now ~= nil and now.ult >= 1)
 	end
-	if ArenaView.flow then
-		if quietly(mine, 240, ultUsed) then
-			say("YOUR ULT FIRES BY ITSELF WHEN IT IS FULL")
-			until_(mine, 4, function()
-				return false
-			end)
-			if token == mine then
-				finish()
-			end
-		end
-	elseif quietly(mine, 240, charged) and not ultUsed() then
+	if quietly(mine, 240, charged) and not ultUsed() then
 		local key = Input.glyph("Ult")
 		say(if key == "" then "TAP ULT!" else `PRESS {key} FOR YOUR ULT!`)
 		onTap = function()

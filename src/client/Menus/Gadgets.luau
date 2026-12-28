@@ -19,13 +19,34 @@ local function statusOf(gadget: Skills.Gadget, profile: any): string
 	return `PLANET {gadget.planet}`
 end
 
-local function buildFacts(side: Frame): (Skills.Gadget) -> ()
+-- three facts one under the other, upright side by side
+local function buildFacts(side: Frame, tall: boolean): (Skills.Gadget) -> ()
 	local rows: { TextLabel } = {}
+	local all = side.Size.X.Offset - 8
+	local wide = if tall then (all - 20) // 3 else all
 	for i = 1, 3 do
-		local panel = UI.panel({ Name = "Fact", Position = UDim2.fromOffset(4, (i - 1) * 62), Size = UDim2.fromOffset(374, 52), Parent = side })
-		rows[i] = UI.label({ TextSize = 24, Role = "title", Position = UDim2.fromOffset(12, 6), Size = UDim2.fromOffset(350, 40), Parent = panel })
+		local panel = UI.panel({
+			Name = "Fact",
+			Position = if tall then UDim2.fromOffset(4 + (i - 1) * (wide + 10), 0) else UDim2.fromOffset(4, (i - 1) * 62),
+			Size = UDim2.fromOffset(wide, if tall then 66 else 52),
+			Parent = side,
+		})
+		rows[i] = UI.label({
+			TextSize = 24,
+			Role = "title",
+			Wrap = tall,
+			Position = UDim2.fromOffset(8, if tall then 4 else 6),
+			Size = UDim2.fromOffset(wide - 16, if tall then 58 else 40),
+			Parent = panel,
+		})
 	end
-	local ready = UI.label({ TextSize = 24, Role = "title", Position = UDim2.fromOffset(4, 192), Size = UDim2.fromOffset(374, 32), Parent = side })
+	local ready = UI.label({
+		TextSize = 24,
+		Role = "title",
+		Position = UDim2.fromOffset(4, if tall then 76 else 192),
+		Size = UDim2.fromOffset(all, if tall then 28 else 32),
+		Parent = side,
+	})
 	return function(gadget)
 		for i, row in rows do
 			row.Text = gadget.facts[i]
@@ -47,10 +68,12 @@ function Gadgets.build(menu: any, area: Frame): any
 			paint()
 		end
 	end)
-	local side: Frame = show.side
+	local tall: boolean = menu.upright()
+	local side: Frame, deal: Frame = show.side, show.deal
+	local wide = side.Size.X.Offset - 8 -- of everything in it
 	local foot = UI.label({ TextSize = 24, Role = "title", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
-	local setFacts = buildFacts(side)
-	local how = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, 232), Size = UDim2.fromOffset(374, 32), Parent = side })
+	local setFacts = buildFacts(side, tall)
+	local how = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, if tall then 2 else 232), Size = UDim2.fromOffset(wide, 32), Parent = deal })
 
 	local main: any
 	local function buy()
@@ -72,8 +95,8 @@ function Gadgets.build(menu: any, area: Frame): any
 	main = menu.priceButton({
 		Name = "Main",
 		TextSize = 38,
-		Position = UDim2.fromOffset(4, 276),
-		Size = UDim2.fromOffset(374, 76),
+		Position = UDim2.fromOffset(4, if tall then 40 else 276),
+		Size = UDim2.fromOffset(wide, if tall then 88 else 76),
 		OnClick = function()
 			if Skills.owns(profile, chosen.id) then
 				menu.act({ button = main.button, label = main.label, name = "EquipGadget", data = { id = chosen.id }, sound = "CardPick" })
@@ -81,7 +104,7 @@ function Gadgets.build(menu: any, area: Frame): any
 				buy()
 			end
 		end,
-		Parent = side,
+		Parent = deal,
 	})
 
 	function paint()
@@ -112,7 +135,7 @@ function Gadgets.build(menu: any, area: Frame): any
 			profile = new
 			sure = 0
 			for _, gadget in Skills.gadgets do
-				show.status(gadget.id, statusOf(gadget, new), new.gadget == gadget.id)
+				show.status(gadget.id, statusOf(gadget, new), new.gadget == gadget.id, `EVERY {gadget.cooldown} SECONDS`)
 			end
 			if opening then
 				show.pick(new.gadget)

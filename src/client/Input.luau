@@ -275,8 +275,8 @@ local function wireRun()
 	for action, message in { Smart = "Smart", Ult = "UltPressed", Hook = "HookPressed", Gadget = "GadgetPressed" } do
 		Input.on(action, function()
 			local run = State.run
-			-- a planet with stick and JUMP only: client/Game/Autopilot does the rest
-			if run and not run.down and not run.paused and not GameConfig.Flow.Planets[run.level.world] then
+			-- a planet with stick and JUMP: client/Game/Autopilot does the HOOK and the GADGET, DASH/SLAM and ULT are pressed by hand
+			if run and not run.down and not run.paused and (action == "Smart" or action == "Ult" or not GameConfig.Flow.Planets[run.level.world]) then
 				Bus.fire(message)
 			end
 		end)

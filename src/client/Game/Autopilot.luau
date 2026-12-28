@@ -1,7 +1,7 @@
 --!strict
 -- Planets of GameConfig.Flow have a stick and JUMP, nothing else. This presses the other buttons: it takes a swing
--- when the hero runs or jumps under it and lets go on the way up, throws the GADGET into the thickest crowd, fires the ULT when it is worth it,
--- and pulls a hero who fell short up with the HOOK.
+-- when the hero runs or jumps under it and lets go on the way up, throws the GADGET into the thickest crowd
+-- and pulls a hero who fell short up with the HOOK. The ULT stays the player's own button.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,12 +17,11 @@ local Swinger = require(script.Parent.Swinger)
 local Autopilot = {}
 
 local thinkAt = 0
-local fullFor = 0 -- seconds the ULT has been full
 local swingFor = 0
 local last: any = nil -- the swing that was used: it takes the hero again only after they were away from it
 
 function Autopilot.start()
-	thinkAt, fullFor, swingFor, last = 0, 0, 0, nil
+	thinkAt, swingFor, last = 0, 0, nil
 	Swinger.auto = if ArenaView.flow then false else nil
 end
 
@@ -86,21 +85,12 @@ function Autopilot.step(run: State.Run, dt: number)
 	end
 	local steering = Movement.steering()
 	Autopilot.swing(dt, ArenaView.origin, A.SwingUnder)
-	fullFor = if run.ult >= 1 then fullFor + dt else 0
 	thinkAt -= dt
 	if thinkAt > 0 then
 		return
 	end
 	thinkAt = A.Think
 
-	if run.ult >= 1 then
-		local near = crowd(A.UltReach)
-		local boss = run.boss ~= nil and near > 0
-		local danger = near >= A.UltFew and run.hp < run.maxHp * A.UltHealth
-		if near >= A.UltMany or boss or danger or (near >= A.UltFew and fullFor > A.UltPatience) then
-			Bus.fire("UltPressed")
-		end
-	end
 	local gadget, hook = run.skills.gadget, run.skills.hook
 	if gadget and gadget.left <= 0 then
 		local near, way = crowd(A.GadgetReach)
@@ -110,7 +100,7 @@ function Autopilot.step(run: State.Run, dt: number)
 	end
 	if hook and hook.left <= 0 and run.hookReach and steering and not Parkour.locked and Movement.flying() then
 		local high = Movement.position.Y - ArenaView.origin.Y
-		if speed().Y < A.HookFall and high > 2 and high < A.HookHigh and crowd(A.GadgetReach) >= A.UltFew then
+		if speed().Y < A.HookFall and high > 2 and high < A.HookHigh and crowd(A.GadgetReach) >= A.HookFew then
 			Bus.fire("HookPressed")
 		end
 	end

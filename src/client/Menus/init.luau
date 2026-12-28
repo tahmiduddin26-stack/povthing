@@ -11,6 +11,8 @@
 --                Menus.now() -> server time       Menus.played() -> seconds played today, Menus.today() -> day number
 -- A PAGE         { title, parts: { { section, text } }?, build(menu, area, section?) -> { refresh(profile), first: GuiButton?, shoulder(direction)? }, ready?(menu, profile) -> number }
 --                `menu` is this module, `area` a frame of 1060 x 418. refresh runs after the build and after every change of the save.
+--                On a phone held upright (menu.upright()) the menu fills the screen: `area` is 660 wide and 950 to 1300 high, read area.Size.
+--                Turning the phone builds the window and the page anew.
 -- FOR PAGES      act{ button, label, name, data, sound, quiet, done(message, reward) }   asks the server once, answers with sound and toast
 --                run(button, label, work)         the same guard for longer work    invoke(name, data) -> (ok, message, reward)
 --                buy(button, label, key)          Robux    price(key, fn(text))    onSale(key) -> boolean
@@ -18,7 +20,8 @@
 --                model(props) -> (view, set(name?, dark?))    a 3D picture, meshes arrive one per frame, dark = silhouette
 --                priceButton(props) -> { button, label, set(words, icon?, on, variant?) }
 --                pips(parent, count, props) -> set(n)         rewardRow(parent, reward, size, props) -> Frame
---                showcase(area, items, onPick)    list on the left and a big stage beside it, for Weapons and Heroes
+--                showcase(area, items, onPick, options?)    a list, a big stage and the page's own side, for Weapons and Heroes.
+--                                                 Upright it is Menus/Stand: stage, facts, cards, and a bar for the buttons
 --                later(fn)  every(seconds, fn)    both stop when the page closes
 
 local GuiService = game:GetService("GuiService")
@@ -61,13 +64,32 @@ local PAGES: { [string]: PageModule } = {
 	Settings = require(script.Settings) :: any,
 }
 
-local WIDTH, HEIGHT = 1100, 500
+-- the shape of the window: lying, and on a phone held upright, where it fills the screen (tallShape)
+type Shape = {
+	tall: boolean,
+	size: Vector2,
+	room: Vector2,
+	home: UDim2,
+	band: number, -- height of the coloured header
+	beside: number?, -- upright, when the header shares the row of Roblox's own buttons: where the free part of it begins
+	tabs: Rect,
+	area: number,
+}
+local LYING: Shape = {
+	tall = false,
+	size = Vector2.new(1100, 500),
+	room = Vector2.new(1150, 546),
+	home = UDim2.new(0.5, 0, 0.5, 8),
+	band = 60,
+	tabs = Rect.new(294, 10, 792, 52),
+	area = 68,
+}
+local TALL_WIDE, TALL_LEAST = 700, 1100 -- upright: design pixels, the height follows the screen
+local WALLET_BESIDE = 222 -- its left edge from the right one, there
+local BESIDE = 365 -- the title, the wallet and the cross need this much beside the buttons of Roblox, or they go below
+local TABS_ROW = 50 -- upright the tabs get a row of their own, the page starts this much lower
 local WALK_IN = 0.5 -- seconds without an answer after a menu came up by walking to its stand
-local ROOM = Vector2.new(1150, 546) -- with the ribbon, the close button and the shadow
-local BAND = 60 -- height of the coloured header
 local MOTIFS = 7 -- pictures in it
-local TABS_LEFT, TABS_WIDTH = 294, 498
-local HOME = UDim2.new(0.5, 0, 0.5, 8)
 local AWAY = UDim2.fromOffset(0, 4000) -- hidden things wait down there: unlike Visible this keeps their sizes right
 local FIRST_OPEN = { grow = 0.1, window = 0.12, split = 0.16, cards = 0.08 } -- once per session
 local OPEN = { grow = 0.05, window = 0.06, split = 0.13, cards = 0.08 }
@@ -82,6 +104,7 @@ local BLACK = Color3.new(0.03, 0.03, 0.06)
 local player = Players.LocalPlayer
 
 local ChatTag = require(script.ChatTag)
+local Stand = require(script.Stand)
 
 local Menus = {}
 
@@ -90,6 +113,7 @@ local showWallet: (any) -> ()
 
 local gui: ScreenGui
 local window: Frame
+local shape = LYING -- of the window that stands now
 local dressed = "" -- the menu whose colours the window wears
 local shoulderKeys: { Frame } = {}
 local shoulders: InputContext
@@ -123,6 +147,10 @@ end
 function Menus.played(): number
 	local profile = State.profile
 	return if profile then profile.gifts.played + os.clock() - profileAt else 0
+end
+
+function Menus.upright(): boolean
+	return shape.tall
 end
 
 function Menus.ready(name: string): number
@@ -532,35 +560,40 @@ function Menus.rewardRow(parent: Instance, reward: any, most: number, props: { [
 	return row
 end
 
-export type ShowItem = { id: string, title: string, blurb: string, color: Color3, icon: string? } -- with an icon there is no 3D model: the page fills the stage
-export type Showcase = {
-	first: GuiButton,
-	stage: Frame, -- 384 x 418, with the plate in the item's colour at STAGE_AT
-	foot: Frame, -- bottom of the stage, 372 x 44
-	side: Frame, -- right of the stage, 382 x 418
-	pick: (string) -> (),
-	status: (string, string, boolean) -> (), -- id, words under the name, equipped
-}
-
 Menus.STAGE_AT, Menus.STAGE_SIZE = Vector2.new(10, 84), Vector2.new(364, 270)
 
 local LIST_FULL = 4 -- more than this do not fit: then MORE BELOW gets a place of its own under the list
+local STAGE_WIDE = 384
 
--- the list of things to choose from (left) and the chosen one turning on a stage (middle)
-function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()): Showcase
-	local list =
-		UI.scroller({ Position = UDim2.fromOffset(-6, -6), Size = UDim2.fromOffset(276, if #items > LIST_FULL then 384 else 430), Padding = 12, Parent = area })
-	local stage = UI.panel({ Name = "Stage", Position = UDim2.fromOffset(282, 0), Size = UDim2.fromOffset(384, 418), Parent = area })
-	local plate = UI.plate({
-		Color = C.White,
-		Position = UDim2.fromOffset(Menus.STAGE_AT.X, Menus.STAGE_AT.Y),
-		Size = UDim2.fromOffset(Menus.STAGE_SIZE.X, Menus.STAGE_SIZE.Y),
+-- the list of things to choose from and the chosen one turning on a stage. Lying: stage 384 x 418, side 382 x 418
+function Menus.showcase(area: Frame, items: { Stand.Item }, onPick: (string) -> (), options: Stand.Options?): Stand.Showcase
+	if Menus.upright() then
+		return Stand.build(Menus, area, items, onPick, options)
+	end
+	local wide, high = STAGE_WIDE, Menus.STAGE_SIZE.Y
+	local list = UI.scroller({
+		Position = UDim2.fromOffset(-6, -6),
+		Size = UDim2.fromOffset(276, if #items > LIST_FULL then 384 else 430),
+		Padding = 12,
+		Parent = area,
+	})
+	local stage = UI.panel({
+		Name = "Stage",
+		Position = UDim2.fromOffset(282, 0),
+		Size = UDim2.fromOffset(wide, 418),
+		Parent = area,
+	})
+	local setLight = Stand.light(stage, { cut = 22, podium = Vector2.new(376, 120), up = 104 })
+	Stand.footPlate(stage, 6)
+	local title =
+		UI.label({ TextSize = 46, Role = "title", Color = C.White, Position = UDim2.fromOffset(12, 8), Size = UDim2.fromOffset(wide - 24, 48), Parent = stage })
+	local blurb = UI.label({ TextSize = 18, Color = C.White, Position = UDim2.fromOffset(12, 56), Size = UDim2.fromOffset(wide - 24, 24), Parent = stage })
+	local _, setBig = Menus.model({
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 82),
+		Size = UDim2.fromOffset(280, high + 4),
 		Parent = stage,
 	})
-	UI.rays(plate, C.White, Menus.STAGE_SIZE.Y - 8, { ImageTransparency = 0.6 }) -- turning things are not clipped, so they have to fit
-	local title = UI.label({ TextSize = 46, Role = "title", Position = UDim2.fromOffset(12, 8), Size = UDim2.fromOffset(360, 48), Parent = stage })
-	local blurb = UI.label({ TextSize = 18, Position = UDim2.fromOffset(12, 56), Size = UDim2.fromOffset(360, 24), Parent = stage })
-	local _, setBig = Menus.model({ Position = UDim2.fromOffset(52, 82), Size = UDim2.fromOffset(280, 274), Parent = stage })
 	local cells: { [string]: { button: TextButton, words: TextLabel } } = {}
 	local first: GuiButton? = nil
 
@@ -571,7 +604,7 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			if on then
 				title.Text = entry.title
 				blurb.Text = entry.blurb
-				plate.BackgroundColor3 = UI.plateColor(entry.color)
+				setLight(entry.color)
 				setBig(if entry.icon then nil else id)
 			end
 		end
@@ -580,12 +613,18 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 
 	-- the chosen one is on screen when the page comes up
 	local shown = false
-	local function reveal(id: string)
-		local button = cells[id].button
-		if not shown and list.AbsoluteWindowSize.Y > 0 and button.AbsoluteSize.Y > 0 then
+	local wanted: string? = nil
+	local function reveal()
+		if shown or not wanted then
+			return
+		end
+		local button = cells[wanted].button
+		local at = button.AbsolutePosition - list.AbsolutePosition + list.CanvasPosition
+		-- not before the canvas reaches that far, or the scroll is thrown away
+		if button.AbsoluteSize.Y > 0 and list.AbsoluteCanvasSize.Y >= at.Y + button.AbsoluteSize.Y then
 			shown = true
-			local top = button.AbsolutePosition.Y - list.AbsolutePosition.Y + list.CanvasPosition.Y
-			list.CanvasPosition = Vector2.new(0, math.max(0, top + button.AbsoluteSize.Y / 2 - list.AbsoluteWindowSize.Y / 2))
+			local middle = at + button.AbsoluteSize / 2 - list.AbsoluteWindowSize / 2
+			list.CanvasPosition = Vector2.new(0, math.max(0, middle.Y))
 		end
 	end
 
@@ -600,7 +639,13 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			end,
 			Parent = list,
 		})
-		UI.plate({ Color = entry.color, Position = UDim2.fromOffset(9, 8), Size = UDim2.fromOffset(60, 58), Parent = button })
+		Stand.namePlate(button, 76, 8, 156, 58)
+		Stand.art({
+			Color = entry.color,
+			Position = UDim2.fromOffset(9, 8),
+			Size = UDim2.fromOffset(60, 58),
+			Parent = button,
+		})
 		if entry.icon then
 			UI.icon(entry.icon, 50, { Position = UDim2.fromOffset(14, 12), Parent = button })
 		else
@@ -613,18 +658,26 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			Text = entry.title,
 			TextSize = 26,
 			Role = "title",
+			Color = C.White,
 			Align = "Left",
-			Position = UDim2.fromOffset(80, 8),
-			Size = UDim2.fromOffset(152, 30),
+			Position = UDim2.fromOffset(82, 8),
+			Size = UDim2.fromOffset(146, 30),
 			Parent = button,
 		})
-		local words = UI.label({ TextSize = 18, Align = "Left", Position = UDim2.fromOffset(80, 38), Size = UDim2.fromOffset(152, 26), Parent = button })
+		local words = UI.label({
+			TextSize = 18,
+			Color = C.Yellow,
+			Align = "Left",
+			Position = UDim2.fromOffset(82, 38),
+			Size = UDim2.fromOffset(146, 26),
+			Parent = button,
+		})
 		cells[entry.id] = { button = button, words = words }
 		first = first or button
 	end
 
-	-- there is more below: say so. A fat scroll bar, and a button that pages down and goes once you are at the end
 	list.ScrollBarThickness = 12
+	-- there is more below: say so. A fat scroll bar, and a button that pages down and goes once you are at the end
 	local more = UI.button({
 		Name = "More",
 		Text = "MORE BELOW",
@@ -644,10 +697,19 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 	local function hint()
 		more.Visible = list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y - list.CanvasPosition.Y > 24
 	end
+	list:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(reveal)
 	for _, property in { "CanvasPosition", "AbsoluteCanvasSize", "AbsoluteWindowSize" } do
 		list:GetPropertyChangedSignal(property):Connect(hint)
 	end
 	hint()
+
+	local side = UI.new("Frame", {
+		Name = "Side",
+		Position = UDim2.fromOffset(678, 0),
+		Size = UDim2.fromOffset(382, 418),
+		BackgroundTransparency = 1,
+		Parent = area,
+	})
 
 	return {
 		first = first :: GuiButton,
@@ -660,21 +722,17 @@ function Menus.showcase(area: Frame, items: { ShowItem }, onPick: (string) -> ()
 			ZIndex = 4,
 			Parent = stage,
 		}),
-		side = UI.new("Frame", {
-			Name = "Side",
-			Position = UDim2.fromOffset(678, 0),
-			Size = UDim2.fromOffset(382, 418),
-			BackgroundTransparency = 1,
-			Parent = area,
-		}),
+		side = side,
+		deal = side,
 		pick = function(id: string)
 			pick(id)
-			task.defer(reveal, id)
+			wanted = id
+			task.defer(reveal)
 		end,
-		status = function(id: string, text: string, equipped: boolean)
+		status = function(id: string, text: string, equipped: boolean, _: string?)
 			local words = cells[id].words
 			words.Text = text
-			words.TextColor3 = UI.tone(words, if equipped then "good" else "text")
+			words.TextColor3 = if equipped then C.Teal else C.Yellow
 		end,
 	}
 end
@@ -688,7 +746,8 @@ end
 local function showTabs(name: string, section: string?)
 	local parts = PAGES[name].parts or {}
 	if next(tabButtons) == nil then
-		local width = math.min((TABS_WIDTH - 8 * (#parts - 1)) / math.max(#parts, 1), 170)
+		local row = shape.tabs
+		local width = math.min((row.Width - 8 * (#parts - 1)) / math.max(#parts, 1), 170)
 		for i, part in parts do
 			tabButtons[part.section] = UI.button({
 				Name = part.text,
@@ -696,8 +755,8 @@ local function showTabs(name: string, section: string?)
 				TextSize = 24,
 				Variant = "plain",
 				Sound = "Tab",
-				Position = UDim2.fromOffset(TABS_LEFT + (i - 1) * (width + 8), 10),
-				Size = UDim2.fromOffset(width, 42),
+				Position = UDim2.fromOffset(row.Min.X + (i - 1) * (width + 8), row.Min.Y),
+				Size = UDim2.fromOffset(width, row.Height),
 				ZIndex = 5,
 				OnClick = function()
 					Menus.open(name, part.section)
@@ -722,7 +781,7 @@ local function showShoulders()
 		last = math.max(last, button.Position.X.Offset + button.Size.X.Offset)
 	end
 	if #shoulderKeys == 2 then
-		shoulderKeys[2].Position = UDim2.fromOffset(if last > 0 then last else TABS_LEFT + TABS_WIDTH - 14, 4)
+		shoulderKeys[2].Position = UDim2.fromOffset(if last > 0 then last else shape.tabs.Max.X - 14, shape.tabs.Min.Y - 6)
 	end
 	for _, key in shoulderKeys do
 		key.Visible = there
@@ -806,7 +865,7 @@ local function stopMotion()
 	if old then
 		old:cancel()
 	end
-	window.Position = HOME
+	window.Position = shape.home
 end
 
 -- the button that opened the window, the hero after walking up to something, or the lower edge
@@ -836,7 +895,7 @@ local function enterWindow(frame: Frame)
 	local first = not gooSeen
 	gooSeen = true
 	local beats, restore = cascade(frame, pace.window, pace.cards)
-	window.Position = HOME + AWAY
+	window.Position = shape.home + AWAY
 	local layer: Frame
 	local split: (number) -> ()
 	table.insert(beats, {
@@ -844,7 +903,7 @@ local function enterWindow(frame: Frame)
 		run = function(handle)
 			handle:add(restore)
 			layer = ScreenFx.layer(handle, gui, 20)
-			split = ScreenFx.goo(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().window, pace.grow)
+			split = ScreenFx.goo(handle, layer, shape.home, shape.size, themeNow().window, pace.grow)
 			UI.sound("Open")
 			if first then
 				UI.sound("Goo")
@@ -854,7 +913,7 @@ local function enterWindow(frame: Frame)
 	table.insert(beats, {
 		at = pace.window - 0.001, -- before the first piece
 		run = function(handle)
-			window.Position = HOME
+			window.Position = shape.home
 			split(pace.split)
 			if first then
 				local middle = UDim2.fromScale(0.5, 0.5)
@@ -867,7 +926,7 @@ local function enterWindow(frame: Frame)
 	motion = mine
 	quietUntil = os.clock() + pace.window + pace.split
 	task.delay(LATEST, function()
-		if motion == mine and window.Position ~= HOME then
+		if motion == mine and window.Position ~= shape.home then
 			stopMotion() -- slow frames ate the show: no goo, everything to its place
 		end
 	end)
@@ -883,15 +942,15 @@ end
 
 local function leaveWindow()
 	stopMotion()
-	window.Position = HOME + AWAY
+	window.Position = shape.home + AWAY
 	motion = Timeline.play({
 		{
 			at = 0,
 			run = function(handle)
 				local layer = ScreenFx.layer(handle, gui, 20)
 				local to = origin(layer)
-				ScreenFx.shell(handle, layer, HOME, Vector2.new(WIDTH, HEIGHT), themeNow().window, to, CLOSE)
-				ScreenFx.burst(handle, layer, HOME, { count = 8, color = themeNow().accent, speed = 900, size = 34, life = 0.3 })
+				ScreenFx.shell(handle, layer, shape.home, shape.size, themeNow().window, to, CLOSE)
+				ScreenFx.burst(handle, layer, shape.home, { count = 8, color = themeNow().accent, speed = 900, size = 34, life = 0.3 })
 			end,
 		},
 		{
@@ -905,7 +964,7 @@ local function leaveWindow()
 	}, {
 		length = CLOSE,
 		onDone = function()
-			window.Position = HOME
+			window.Position = shape.home
 			gui.Enabled = false
 		end,
 	})
@@ -927,13 +986,34 @@ function Menus.isOpen(): boolean
 	return page ~= nil
 end
 
+-- the page itself, in the window that stands now
+local function mount(name: string, section: string?): Frame
+	local module = PAGES[name]
+	local top = shape.area + (if shape.tall and module.parts then TABS_ROW else 0)
+	local frame = UI.new("Frame", {
+		Name = name,
+		Position = UDim2.fromOffset(20, top),
+		Size = UDim2.fromOffset(shape.size.X - 40, shape.size.Y - top - (if shape.tall then 8 else 14)),
+		BackgroundTransparency = 1,
+		Parent = window,
+	})
+	local new: Page = { name = name, section = section, frame = frame, handle = nil }
+	page = new
+	showTabs(name, section)
+	local handle = module.build(Menus, frame, section)
+	new.handle = handle
+	if State.profile then
+		handle.refresh(State.profile)
+	end
+	return frame
+end
+
 function Menus.open(name: string, section: string?)
 	local module = PAGES[name]
 	if not module or inRun() then
 		return
 	end
-	local profile = State.profile
-	if not profile then
+	if not State.profile then
 		UI.toast("LOADING YOUR SAVE", "info")
 		return
 	end
@@ -949,20 +1029,10 @@ function Menus.open(name: string, section: string?)
 		stopMotion()
 		dress(name)
 	end
-	local frame = UI.new("Frame", {
-		Name = name,
-		Position = UDim2.fromOffset(20, 68),
-		Size = UDim2.fromOffset(1060, 418),
-		BackgroundTransparency = 1,
-		Parent = window,
-	})
-	local new: Page = { name = name, section = section, frame = frame, handle = nil }
-	page = new
 	gui.Enabled = true
 	if not before then
 		Bus.fire("MenuShown", true)
 	end
-	showTabs(name, section)
 	if not before then
 		openedByWalking = false
 		Input.setContext("Menu", true)
@@ -970,9 +1040,7 @@ function Menus.open(name: string, section: string?)
 		local button, pressedAt = UI.pressed()
 		source = if button and os.clock() - pressedAt < 0.5 and not button:IsDescendantOf(gui) then button else nil
 	end
-	local handle = module.build(Menus, frame, section)
-	new.handle = handle
-	handle.refresh(profile)
+	local frame = mount(name, section)
 	if before then
 		enterPage(frame)
 	else
@@ -1031,8 +1099,8 @@ local function buildWallet()
 		Theme = "Coins",
 		Color = themeNow().card,
 		Icon = "coin",
-		Position = UDim2.fromOffset(852, 7),
-		Size = UDim2.fromOffset(192, 46),
+		Position = UDim2.fromOffset(shape.size.X - (if shape.beside then WALLET_BESIDE elseif shape.tall then 276 else 248), shape.band / 2 - 23),
+		Size = UDim2.fromOffset(if shape.beside then 142 else 192, 46),
 		TextSize = 34,
 		ZIndex = 5,
 		Parent = window,
@@ -1063,7 +1131,7 @@ local function buildShoulderKeys()
 		local key = UI.new("Frame", {
 			Name = code.Name,
 			AnchorPoint = CENTER,
-			Position = UDim2.fromOffset(if i == 1 then TABS_LEFT else TABS_LEFT + TABS_WIDTH - 14, 4),
+			Position = UDim2.fromOffset(if i == 1 then shape.tabs.Min.X else shape.tabs.Max.X - 14, shape.tabs.Min.Y - 6),
 			Size = UDim2.fromOffset(38, 38),
 			BackgroundTransparency = 1,
 			ZIndex = 11,
@@ -1088,24 +1156,59 @@ local function listenShoulders()
 	shoulders.Parent = ReplicatedStorage
 end
 
+-- upright the page is as high as this screen allows
+local function shapeNow(): Shape
+	local upright = UI.isUpright()
+	local screen, free = gui.AbsoluteSize, GuiService.TopbarInset
+	local scale = math.max(math.min(screen.X / TALL_WIDE, screen.Y / TALL_LEAST), 0.01)
+	local left = math.max(free.Min.X / scale - (screen.X / scale - TALL_WIDE) / 2, 0)
+	local beside = upright and free.Height > 0 and TALL_WIDE - left >= BESIDE
+	local insets = if beside then Enum.ScreenInsets.DeviceSafeInsets else Enum.ScreenInsets.CoreUISafeInsets
+	if gui.ScreenInsets ~= insets then
+		gui.ScreenInsets = insets -- the screen gets another size from this, then turned() asks again
+	end
+	if not upright then
+		return LYING
+	end
+	local size = Vector2.new(TALL_WIDE, math.max(TALL_LEAST, math.floor(screen.Y / scale)))
+	local band = if beside then math.floor(free.Height / scale) else 60
+	return {
+		tall = true,
+		size = size,
+		room = size,
+		home = UDim2.fromScale(0.5, 0.5),
+		band = band,
+		beside = if beside then left else nil,
+		tabs = Rect.new(20, band + 12, 680, band + 62),
+		area = band + 12,
+	}
+end
+
 -- the coloured header with the menu's own picture, big and pale, in a loose row
 local function buildBand(theme: UI.Theme)
 	local corner = UDim.new(0, 0)
+	local out = if shape.tall then Stand.BLEED else 0 -- upright it reaches the edges of the screen, behind Roblox's own buttons too
 	local band = UI.new("Frame", {
 		Name = "Band",
-		Size = UDim2.new(1, 0, 0, BAND),
+		Position = UDim2.fromOffset(-out, -out),
+		Size = UDim2.new(1, out * 2, 0, shape.band + out),
 		BackgroundColor3 = theme.face,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = window,
 	}, {
-		UI.new("UICorner", { TopLeftRadius = UDim.new(0, 24), TopRightRadius = UDim.new(0, 5), BottomLeftRadius = corner, BottomRightRadius = corner }),
+		UI.new("UICorner", {
+			TopLeftRadius = if shape.tall then corner else UDim.new(0, 24),
+			TopRightRadius = if shape.tall then corner else UDim.new(0, 5),
+			BottomLeftRadius = corner,
+			BottomRightRadius = corner,
+		}),
 	})
 	for i = 1, MOTIFS do
 		UI.icon(theme.motif, 78, {
 			Name = "Motif",
 			AnchorPoint = CENTER,
-			Position = UDim2.fromOffset(300 + (i - 1) * 118, if i % 2 == 1 then 18 else 44),
+			Position = UDim2.fromOffset(out + (if shape.tall then 40 else 300) + (i - 1) * 118, out + (if i % 2 == 1 then 18 else 44)),
 			Rotation = if i % 2 == 1 then -14 else 12,
 			ImageColor3 = UI.shade(theme.face, 1.5),
 			ImageTransparency = 0.45,
@@ -1115,8 +1218,8 @@ local function buildBand(theme: UI.Theme)
 	end
 	UI.new("Frame", {
 		Name = "Line",
-		Position = UDim2.fromOffset(0, BAND),
-		Size = UDim2.new(1, 0, 0, 4),
+		Position = UDim2.fromOffset(-out, shape.band),
+		Size = UDim2.new(1, out * 2, 0, 4),
 		BackgroundColor3 = theme.edge,
 		BorderSizePixel = 0,
 		Parent = window,
@@ -1129,17 +1232,19 @@ function dress(name: string)
 		window:Destroy()
 	end
 	dressed = name
+	shape = shapeNow()
 	table.clear(tabButtons)
 	local theme = themeNow()
 	window = UI.panel({
 		Name = "Window",
 		Theme = name,
 		AnchorPoint = CENTER,
-		Position = HOME,
-		Size = UDim2.fromOffset(WIDTH, HEIGHT),
+		Position = shape.home,
+		Size = UDim2.fromOffset(shape.size.X, shape.size.Y),
 		Color = theme.window,
-		Cut = 28,
-		Outline = 5,
+		Cut = if shape.tall then 0 else 28,
+		Outline = if shape.tall then 0 else 5,
+		Shadow = if shape.tall then 0 else nil,
 		Active = true, -- a tap inside never reaches the dark cover
 		SelectionGroup = true,
 		SelectionBehaviorUp = Enum.SelectionBehavior.Stop,
@@ -1148,21 +1253,67 @@ function dress(name: string)
 		SelectionBehaviorRight = Enum.SelectionBehavior.Stop,
 		Parent = gui,
 	})
+	if shape.tall then
+		UI.new("Frame", {
+			Name = "Ground",
+			Position = UDim2.fromOffset(-Stand.BLEED, -Stand.BLEED),
+			Size = UDim2.new(1, Stand.BLEED * 2, 1, Stand.BLEED * 2),
+			BackgroundColor3 = theme.window,
+			BorderSizePixel = 0,
+			ZIndex = 0,
+			Parent = window,
+		})
+	end
 	buildBand(theme)
-	UI.ribbon({
-		Text = PAGES[name].title,
-		Position = UDim2.fromOffset(40, -16),
-		Size = UDim2.fromOffset(194, 58),
-		TextSize = 42,
-		ZIndex = 8,
-		Parent = window,
-	})
+	local left = shape.beside
+	if left then -- no room for the ends of a ribbon
+		UI.label({
+			Text = PAGES[name].title,
+			TextSize = 46,
+			Role = "title",
+			Color = C.White,
+			Position = UDim2.fromOffset(left + 6, 0),
+			Size = UDim2.fromOffset(shape.size.X - WALLET_BESIDE - left - 14, shape.band),
+			ZIndex = 8,
+			Parent = window,
+		})
+	else
+		UI.ribbon({
+			Text = PAGES[name].title,
+			Position = UDim2.fromOffset(40, if shape.tall then 0 else -16),
+			Size = UDim2.fromOffset(194, 58),
+			TextSize = 42,
+			ZIndex = 8,
+			Parent = window,
+		})
+	end
 	buildWallet()
 	if State.profile then
 		showWallet(State.profile)
 	end
-	Input.chip(UI.closeButton(window, Menus.close), "Close", { Position = UDim2.new(0, 2, 1, -2) })
+	local close = UI.closeButton(window, Menus.close)
+	if shape.tall then
+		close.Position = UDim2.new(1, -40, 0, shape.band / 2 + 1)
+	end
+	Input.chip(close, "Close", { Position = UDim2.new(0, 2, 1, -2) })
 	buildShoulderKeys()
+	UI.fitRoot(gui, shape.room)
+end
+
+-- the phone was turned, or the screen has another height: the window and its page are built again in the new shape
+local function turned()
+	local new = shapeNow()
+	if new.size == shape.size and new.beside == shape.beside then
+		return
+	end
+	stopMotion()
+	local current = page
+	clearPage()
+	dress(dressed)
+	if current then
+		mount(current.name, current.section)
+		focus()
+	end
 end
 
 local function onProfile(profile: any)
@@ -1176,8 +1327,10 @@ end
 
 function Menus.init()
 	gui = UI.root("Menus", 50)
-	UI.fitRoot(gui, ROOM)
 	gui.Enabled = false
+	gui.ClipToDeviceSafeArea = false -- upright the colours go on under the notch
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(turned)
+	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(turned)
 	UI.dim(gui, closeWithSound)
 	UI.blurWhile("Menus", function()
 		return page ~= nil and gui.Enabled

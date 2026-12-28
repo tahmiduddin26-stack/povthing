@@ -25,6 +25,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local GameConfig = require(Shared.GameConfig)
+local HubLayout = require(Shared.HubLayout)
 local Models = require(Shared.Models)
 local Remotes = require(Shared.Remotes)
 local Rigs = require(Shared.Rigs)
@@ -1412,6 +1413,7 @@ function PackShow.await(productId: number)
 end
 
 local WARM_TIME = 20 -- seconds
+local WARM_UNDER = 10 -- studs under the hero's middle: below any floor they stand on
 
 local function preload()
 	Models.waitReady()
@@ -1432,7 +1434,7 @@ local function preload()
 	ContentProvider:PreloadAsync(list)
 
 	-- a mesh colour that has never been drawn in 3D comes up grey for its first seconds. Draw each one once, as a
-	-- copy under the hub floor, inside the camera view, while the title and the hub are on screen
+	-- copy under the floor, inside the camera view, while the title and the hub are on screen
 	local specks: { BasePart } = {}
 	local seen: { [string]: boolean } = {}
 	for _, item in list do
@@ -1449,8 +1451,14 @@ local function preload()
 	while os.clock() < until_ do
 		local camera = workspace.CurrentCamera
 		if camera then
+			local root = player.Character and player.Character.PrimaryPart
+			local low = (if root then root.Position.Y else HubLayout.FLOOR) - WARM_UNDER
+			local eye = camera.CFrame.Position
 			for i, speck in specks do
-				speck.CFrame = camera.CFrame * CFrame.new((i - #specks / 2) * 1.2, -8, -90) -- in view, under the floor
+				-- along its line of sight until it is under the floor, however high the camera is
+				local way = camera.CFrame:PointToWorldSpace(Vector3.new((i - #specks / 2) * 1.2, -8, -90)) - eye
+				local far = if way.Y < 0 then math.max(1, (eye.Y - low) / -way.Y) else 1
+				speck.CFrame = camera.CFrame.Rotation + eye + way * far
 				speck.Parent = camera
 			end
 		end

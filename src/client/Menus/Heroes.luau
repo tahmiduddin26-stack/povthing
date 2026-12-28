@@ -24,16 +24,17 @@ local function statusOf(hero: Weapons.Hero, profile: any, robuxPrice: string?): 
 	return `{UI.number(hero.coins)} COINS`
 end
 
-local function buildInfo(side: Frame, y: number, height: number, heading: string, icon: string, color: Color3): Info
-	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(4, y), Size = UDim2.fromOffset(374, height), Parent = side })
+-- `small` = the size of the heading and of the words under the name
+local function buildInfo(side: Frame, x: number, y: number, wide: number, height: number, heading: string, icon: string, color: Color3, small: Vector2): Info
+	local panel = UI.panel({ Name = heading, Color = color, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(wide, height), Parent = side })
 	UI.icon(icon, 54, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = panel })
 	UI.label({
 		Text = heading,
-		TextSize = 16,
+		TextSize = small.X,
 		Tone = "soft",
 		Align = "Left",
 		Position = UDim2.fromOffset(78, 6),
-		Size = UDim2.fromOffset(286, 20),
+		Size = UDim2.fromOffset(wide - 88, 20),
 		Parent = panel,
 	})
 	return {
@@ -43,15 +44,15 @@ local function buildInfo(side: Frame, y: number, height: number, heading: string
 			Tone = "strong",
 			Align = "Left",
 			Position = UDim2.fromOffset(78, 24),
-			Size = UDim2.fromOffset(286, 32),
+			Size = UDim2.fromOffset(wide - 88, 32),
 			Parent = panel,
 		}),
 		words = UI.label({
-			TextSize = 17,
+			TextSize = small.Y,
 			Align = "Left",
 			Wrap = true,
 			Position = UDim2.fromOffset(78, 56),
-			Size = UDim2.fromOffset(286, height - 60),
+			Size = UDim2.fromOffset(wide - 88, height - 60),
 			Parent = panel,
 		}),
 	}
@@ -71,27 +72,34 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		if profile then
 			paint()
 		end
-	end)
+	end, { strip = 132 })
 	local side: Frame = show.side
 	local theme = UI.themeOf(area) :: UI.Theme
+	local wide = side.Size.X.Offset - 8 -- of everything in it
 	local bonus = UI.label({ TextSize = 32, Role = "title", Tone = "good", Size = UDim2.fromOffset(372, 40), Parent = show.foot })
-	local starts = buildInfo(side, 0, 92, "STARTS EVERY RUN WITH", "star", theme.card)
-	local ultimate = buildInfo(side, 104, 110, "ULTIMATE", "flame", theme.card2)
-	UI.label({
-		Text = "FILL THE ULTIMATE BY DEFEATING MONSTERS",
-		TextSize = 17,
-		Position = UDim2.fromOffset(4, 222),
-		Size = UDim2.fromOffset(374, 24),
-		Parent = side,
-	})
-	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, 290), Size = UDim2.fromOffset(374, 28), Parent = side })
+	local tall: boolean = menu.upright()
+	local deal: Frame = show.deal
+	local small = if tall then Vector2.new(18, 18) else Vector2.new(16, 17)
+	local half = (wide - 10) / 2
+	-- upright side by side, under the stage
+	local starts = if tall
+		then buildInfo(side, 4, 0, half, 128, "RUN STARTS WITH", "star", theme.card, small)
+		else buildInfo(side, 4, 0, wide, 92, "STARTS EVERY RUN WITH", "star", theme.card, small)
+	local ultimate = if tall
+		then buildInfo(side, 14 + half, 0, half, 128, "ULTIMATE", "flame", theme.card2, small)
+		else buildInfo(side, 4, 104, wide, 110, "ULTIMATE", "flame", theme.card2, small)
+	local how = "FILL THE ULTIMATE BY DEFEATING MONSTERS"
+	if not tall then
+		UI.label({ Text = how, TextSize = 17, Position = UDim2.fromOffset(4, 222), Size = UDim2.fromOffset(wide, 24), Parent = side })
+	end
+	local missing = UI.label({ TextSize = 20, Position = UDim2.fromOffset(4, if tall then 4 else 290), Size = UDim2.fromOffset(wide, 28), Parent = deal })
 
 	local main: any
 	main = menu.priceButton({
 		Name = "Main",
 		TextSize = 42,
-		Position = UDim2.fromOffset(4, 330),
-		Size = UDim2.fromOffset(374, 84),
+		Position = UDim2.fromOffset(4, if tall then 40 else 330),
+		Size = UDim2.fromOffset(wide, if tall then 88 else 84),
 		OnClick = function()
 			if profile.heroes[chosen.id] then
 				menu.act({ button = main.button, label = main.label, name = "EquipHero", data = { id = chosen.id }, sound = "CardPick" })
@@ -101,7 +109,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 				menu.act({ button = main.button, label = main.label, name = "BuyHero", data = { id = chosen.id }, sound = "Purchase", quiet = true })
 			end
 		end,
-		Parent = side,
+		Parent = deal,
 	})
 
 	function paint()
@@ -111,7 +119,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		starts.words.Text = if ability then ability.blurb else "ALL ABILITIES ARE FOUND IN THE RUN"
 		ultimate.title.Text = chosen.ultTitle
 		ultimate.words.Text = chosen.ultBlurb
-		missing.Text = ""
+		missing.Text = if tall then how else ""
 		if profile.hero == chosen.id then
 			main.set("EQUIPPED", nil, false)
 		elseif profile.heroes[chosen.id] then
@@ -121,7 +129,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		else
 			local short = chosen.coins - profile.coins
 			main.set(`BUY {UI.number(chosen.coins)}`, "coin", short <= 0, "yellow")
-			missing.Text = if short > 0 then `NEED {UI.number(short)} MORE COINS` else ""
+			missing.Text = if short > 0 then `NEED {UI.number(short)} MORE COINS` elseif tall then how else ""
 		end
 	end
 
@@ -129,7 +137,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 		menu.price(key, function(text: string)
 			robuxPrices[id] = text
 			if profile then
-				show.status(id, statusOf(Weapons.heroById[id], profile, text), profile.hero == id)
+				show.status(id, statusOf(Weapons.heroById[id], profile, text), profile.hero == id, Weapons.heroById[id].bonus)
 				if chosen.id == id then
 					paint()
 				end
@@ -143,7 +151,7 @@ function Page.build(menu: any, area: Frame, section: string?): any
 			local opening = profile == nil
 			profile = new
 			for _, hero in Weapons.heroes do
-				show.status(hero.id, statusOf(hero, new, robuxPrices[hero.id]), new.hero == hero.id)
+				show.status(hero.id, statusOf(hero, new, robuxPrices[hero.id]), new.hero == hero.id, hero.bonus)
 			end
 			if opening then
 				show.pick(new.hero)
