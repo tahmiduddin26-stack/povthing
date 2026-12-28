@@ -1,5 +1,5 @@
 --!strict
--- PORTRAIT OR LANDSCAPE? Phones and tablets are asked once, after their first run: until then they play upright. Each choice has a box under
+-- PORTRAIT OR LANDSCAPE? Phones and tablets are asked once, right after the first loading screen. Each choice has a box under
 -- it in which a fight plays the way it looks then (client/ScreenDemo). The answer turns the screen, locks it and is saved (settings.screen); SETTINGS changes it.
 -- Computers and consoles never see this, they are always landscape.
 --
@@ -29,8 +29,6 @@ local WIDE = 600 -- of the buttons and the lying box
 local SHAPES = { portrait = 9 / 19.5, landscape = 19.5 / 9 } -- of a phone
 local TURN_TIME = 0.8 -- at most so long until the phone has turned
 local LOAD_TIME = 4
-local DEFAULT = "portrait" -- until they are asked. The loading picture already stands this way
-local BACK_IN_HUB = 1.5 -- seconds after the results, when the curtain has gone
 
 local ready, decided, asking = false, false, false
 
@@ -230,9 +228,6 @@ function ScreenChoice.wait()
 		Screen.lock("landscape")
 	elseif settings.screen == "portrait" or settings.screen == "landscape" then
 		Screen.lock(settings.screen)
-	elseif profile.stats.runs == 0 then
-		Screen.lock(DEFAULT)
-		return -- not decided: asked after the first run
 	else
 		asking = true
 		local ok, answer = pcall(ask)
@@ -255,12 +250,6 @@ function ScreenChoice.init()
 			Screen.lock(mode)
 		end
 	end)
-	-- back in the hub after the first run
-	for _, message in { "ResultsClosed", "RunClosed" } do
-		Bus.on(message, function()
-			task.delay(BACK_IN_HUB, ScreenChoice.wait)
-		end)
-	end
 end
 
 return ScreenChoice
