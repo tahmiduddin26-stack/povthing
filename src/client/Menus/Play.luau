@@ -1,6 +1,7 @@
 --!strict
 -- The GALAXY MAP: every planet along a dotted route, the next one to finish in front. Pick one and fly there alone:
--- GO starts the same countdown as the portal (HubHud shows it). Locked planets say what to finish first.
+-- GO starts the same countdown as the portal (HubHud shows it). Locked planets say what to finish first,
+-- the one that only waits for rocket fuel says how to get it.
 -- Little 3D planets only live while they are on screen. While a model is missing its planet is a painted ball.
 -- Lying, the side card stands beside the map. On a phone held upright it lies under it, with the invite row at the bottom.
 
@@ -78,12 +79,28 @@ local LYING = {
 	caption = { y = 2, high = 20 }, -- in a power box, the number under it
 	value = { y = 22, high = 38 },
 	verdict = box(14, 284, 316, 38),
+	fuel = box(14, 216, 316, 106), -- instead of the power boxes and the verdict
+	fuelTitle = box(8, 5, 300, 26),
+	tips = { at = Vector2.new(10, 33), step = 23, size = 22, wide = 270 },
 	fly = box(14, 336, 316, 70),
 	join = box(176, 336, 154, 70), -- beside it, both this wide
 	word = { y = 1, high = 38 }, -- on the two buttons, a note under it
 	note = { y = 38, high = 22 },
 	over = box(196, 45, 136, 32),
-	text = { title = 36, number = 26, kind = 22, finalTitle = 28, caption = 20, value = 42, verdict = 30, word = 46, note = 20, over = 20 },
+	text = {
+		title = 36,
+		number = 26,
+		kind = 22,
+		finalTitle = 28,
+		caption = 20,
+		value = 42,
+		verdict = 30,
+		fuelTitle = 26,
+		tip = 22,
+		word = 46,
+		note = 20,
+		over = 20,
+	},
 }
 local TALL: typeof(LYING) = {
 	high = 530,
@@ -99,12 +116,28 @@ local TALL: typeof(LYING) = {
 	caption = { y = 6, high = 28 },
 	value = { y = 34, high = 50 },
 	verdict = box(356, 329, 288, 70),
+	fuel = box(16, 314, 628, 98),
+	fuelTitle = box(8, 4, 236, 90),
+	tips = { at = Vector2.new(252, 5), step = 30, size = 28, wide = 332 },
 	fly = box(16, 420, 628, 100),
 	join = box(335, 420, 309, 100),
 	word = { y = 4, high = 56 },
 	note = { y = 60, high = 30 },
 	over = box(436, 58, 208, 70),
-	text = { title = 44, number = 34, kind = 26, finalTitle = 34, caption = 24, value = 52, verdict = 32, word = 56, note = 26, over = 30 },
+	text = {
+		title = 44,
+		number = 34,
+		kind = 26,
+		finalTitle = 34,
+		caption = 24,
+		value = 52,
+		verdict = 32,
+		fuelTitle = 34,
+		tip = 27,
+		word = 56,
+		note = 26,
+		over = 30,
+	},
 }
 
 local Play = { title = "GALAXY" }
@@ -254,8 +287,7 @@ local function paintNode(node: Node, i: number, profile: any)
 	local earned = profile.levels[tostring(i)] or 0
 	node.ball.BackgroundColor3 = if open then world.color else UI.shade(world.color, 0.28)
 	node.lock.Visible = not open
-	-- the planet in front of the rocket: finished the one before, now it only needs fuel
-	local fuelling = i == Planets.open(profile) + 1 and profile.levels[tostring(i - 1)] ~= nil
+	local fuelling = Planets.fuelling(profile, i)
 	node.title.Text = if open then world.title elseif fuelling then "ROCKET FUEL" else "FINISH"
 	node.title.TextColor3 = if open then C.White else C.Soft
 	node.line.Visible = not open
@@ -309,6 +341,41 @@ local function buildPortrait(menu: any, parent: Instance, at: Vector2, size: num
 	})
 	local _, set = menu.model({ Position = UDim2.fromOffset(2, 2), Size = UDim2.fromOffset(size - 4, size - 4), Spin = false, Parent = frame })
 	return { frame = frame, set = set }
+end
+
+-- HOW TO GET FUEL: every way there is (shared/Planets.refuel). Returns the box and what repaints it
+local function buildFuel(parent: Instance, lay: typeof(LYING)): (Frame, (any) -> ())
+	local plate = UI.panel({ Name = "Fuel", Position = lay.fuel.at, Size = lay.fuel.size, Cut = 10, Outline = 3, Shadow = 0, Parent = parent })
+	UI.label({
+		Text = "HOW TO GET FUEL",
+		TextSize = lay.text.fuelTitle,
+		Role = "title",
+		Tone = "strong",
+		Position = lay.fuelTitle.at,
+		Size = lay.fuelTitle.size,
+		Parent = plate,
+	})
+	local tips = lay.tips
+	local function tip(n: number, icon: string, text: string): TextLabel
+		local y = tips.at.Y + (n - 1) * tips.step
+		UI.icon(icon, tips.size, { Position = UDim2.fromOffset(tips.at.X, y), Parent = plate })
+		return UI.label({
+			Text = text,
+			TextSize = lay.text.tip,
+			Role = "title",
+			Dark = true,
+			Align = "Left",
+			Position = UDim2.fromOffset(tips.at.X + tips.size + 6, y),
+			Size = UDim2.fromOffset(tips.wide, tips.size),
+			Parent = plate,
+		})
+	end
+	tip(1, "flame", "PLAY ANY PLANET, WIN OR LOSE")
+	local longer = tip(2, "clock", "")
+	tip(3, "person", "RUNS WITH FRIENDS COUNT TOO")
+	return plate, function(profile: any)
+		longer.Text = `LAST LONGER: UP TO {Planets.runShare(profile)}% A RUN`
+	end
 end
 
 local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
@@ -367,6 +434,7 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 	local mine = powerBox(lay.mine, "YOUR POWER")
 	local asked = powerBox(lay.asked, "NEEDS POWER")
 	local verdict = Verdict.chip({ Position = lay.verdict.at, Size = lay.verdict.size, Parent = card }, lay.text.verdict)
+	local fuel, setFuel = buildFuel(card, lay)
 
 	local fly, flyLabel
 	local join, joinLabel
@@ -478,6 +546,12 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		mine.Text = UI.number(have)
 		asked.Text = UI.number(need)
 		verdict.set(band)
+		local fuelling = Planets.fuelling(profile, i)
+		fuel.Visible = fuelling
+		setFuel(profile)
+		for _, gui in { mine.Parent, asked.Parent, verdict.frame } :: { any } do
+			gui.Visible = not fuelling
+		end
 		flyLabel.Position = UDim2.fromOffset(12, if open then lay.word.y else 0)
 		flyLabel.Size = if open then UDim2.new(1, -24, 0, lay.word.high) else UDim2.new(1, -24, 1, 0)
 		solo.Text = if locked then "PERKS, GUNS AND HEROES HELP" elseif save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"

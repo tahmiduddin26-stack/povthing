@@ -235,6 +235,7 @@ Admin command `Power { kind }` puts one in front of you.
 
 - Planet 3 opens the moment planet 2 is beaten. Planets 4 to 6 need 5, 8 and 11 minutes of runs, later ones 15 to 50
   (`shared/Planets`, the same numbers in `tools/balance.py`: 4 planets in 30 minutes, the whole game in 37 hours).
+  The galaxy map says HOW TO GET FUEL on the planet that waits for it (`Menus/Play`, `buildFuel`). A new way to earn fuel needs a line there.
 - `daily.streak` counts the days played: a missed day costs nothing. Who leaves without claiming gets that day's reward with the
   next visit (`payForgotten` in `RewardService`), so what a screen promises for tomorrow is always true (`Economy.tomorrow`).
 - Day 2 gives the BUZZ gun (`Economy.DAILY_GUNS`), coins for who has it. Days 7, 8 and 14 add a style never for sale: `prize = day`
