@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local DataService = require(script.Parent.DataService)
 local HubService = require(script.Parent.HubService)
 local RunService = require(script.Parent.RunService)
+local Trial = require(script.Parent.Trial)
 
 local CharacterService = {}
 
@@ -46,7 +47,7 @@ function CharacterService.init()
 		-- unless they came to a friend: then they start in the hub, where the friend can take them along
 		local withFriend = (player:GetJoinData().ReferredByPlayerId or 0) > 0 or player.FollowUserId > 0
 		local profile = DataService.get(player)
-		if not withFriend and profile and profile.stats.runs == 0 and profile.tutorial == 0 then
+		if (not withFriend or Trial.is(player)) and profile and profile.stats.runs == 0 and profile.tutorial == 0 then
 			RunService.start({ player }, 1)
 		end
 	end)

@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local DataService = require(script.Parent.DataService)
+local Trial = require(script.Parent.Trial)
 
 local EARNED: { [string]: (DataService.Profile) -> boolean } = {
 	FirstRun = function(profile)
@@ -62,6 +63,9 @@ local function give(player: Player, id: number)
 end
 
 local function check(player: Player, profile: DataService.Profile)
+	if Trial.is(player) then
+		return
+	end
 	local mine = asked[player]
 	if not mine then
 		if not player.Parent then

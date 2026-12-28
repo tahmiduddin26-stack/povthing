@@ -15,6 +15,7 @@ local Stats = require(ReplicatedStorage.Shared.Stats)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 local DataService = require(script.Parent.DataService)
+local Trial = require(script.Parent.Trial)
 
 export type RunResult = {
 	level: number,
@@ -59,6 +60,9 @@ local TRANSACTIONS = {
 } :: { [string]: Enum.AnalyticsEconomyTransactionType }
 
 local function logEconomy(player: Player, flow: Enum.AnalyticsEconomyFlowType, currency: string, amount: number, balance: number, why: string)
+	if Trial.is(player) then
+		return
+	end
 	local kind = TRANSACTIONS[string.split(why, ":")[1]]
 	pcall(function()
 		AnalyticsService:LogEconomyEvent(player, flow, currency, amount, balance, if kind then kind.Name else "Other", why)
@@ -69,6 +73,9 @@ end
 local FUNNEL = { "Joined", "First Run", "First Upgrade", "First Win", "First Gun Or Hero", "Planet 4" }
 
 function Progress.step(player: Player, name: string)
+	if Trial.is(player) then
+		return
+	end
 	local profile = DataService.get(player)
 	local step = table.find(FUNNEL, name)
 	if profile and step and not profile.funnel[name] then
@@ -81,6 +88,9 @@ end
 
 -- where players leave the training. A funnel of its own: the onboarding funnel may only grow at its end
 function Progress.tutorial(player: Player, session: string, step: number)
+	if Trial.is(player) then
+		return
+	end
 	pcall(function()
 		AnalyticsService:LogFunnelStepEvent(player, "Tutorial", session, step, GameConfig.School.Steps[step])
 	end)
@@ -103,6 +113,9 @@ end
 local MILES = { 2, 3, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50 }
 
 local function reached(player: Player, profile: Profile)
+	if Trial.is(player) then
+		return
+	end
 	for step, planet in MILES do
 		local name = `Reached Planet {planet}`
 		if profile.unlocked >= planet and not profile.funnel[name] then
@@ -116,6 +129,9 @@ end
 
 -- where runs end, and how: "Won", "Died" or "Left". The value is how long it lasted
 function Progress.runEnded(player: Player, planet: number, sector: number, how: string, seconds: number)
+	if Trial.is(player) then
+		return
+	end
 	pcall(function()
 		AnalyticsService:LogCustomEvent(
 			player,
@@ -128,6 +144,9 @@ end
 
 -- Robux: Roblox's window came up (1), and they paid (2). `session` = this one offer
 function Progress.offer(player: Player, session: string, step: number, key: string, kind: string)
+	if Trial.is(player) then
+		return
+	end
 	pcall(function()
 		local place = if player:GetAttribute("RunId") then "In a run" else "In the hub"
 		AnalyticsService:LogFunnelStepEvent(player, "Robux", session, step, if step == 1 then "Offer Opened" else "Bought", fields(key, kind, place))

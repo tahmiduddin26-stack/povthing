@@ -287,6 +287,7 @@ Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i 
 - The level up screen is calm on purpose: no rings, stars, toasts or stamps over the cards. The cards picked so far are shown there (YOUR CARDS), not during the fight.
 - Planets 26 to 30 have their own kits, centrepieces and layouts: wheels (Carnival), tea geysers (Teapot), tubes (Lab), portals (Topsy), metronome arms (Music). Their monsters are mixes of existing ones.
 - Admin: TEST POWER makes your runs as strong as each planet asks for.
+- Admin: PLAY AS NEW (`server/Trial`) goes to a reserved server as a new player: empty save in memory, and no saving, leaderboards, badges, reminders, statistics or buying. MY SAVE leads back. New code that keeps or counts something about a player asks `DataService.canSave` or `Trial.is` first. In Studio: attribute `Trial` = true on ServerStorage before Play.
 
 ## Levels in a run, crews, settings
 - **Levels:** `GameConfig` `xpFor`, `LevelsPerSector` (3, then the bar stays full until the next sector), `CardGap` (seconds between two card screens), `CardTime` (when it runs out, `pickFor` takes a random card of the offer). All in `RunService.addXp`, one level at a time.

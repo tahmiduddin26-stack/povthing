@@ -25,6 +25,7 @@ end)
 
 local SERVICES = {
 	"HubActions",
+	"Trial",
 	"DataService",
 	"Progress",
 	"ShopService",

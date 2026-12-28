@@ -12,10 +12,9 @@ local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 local DataService = require(script.Parent.DataService)
 local HubActions = require(script.Parent.HubActions)
-local MonetizationService = require(script.Parent.MonetizationService)
 local Progress = require(script.Parent.Progress)
-local RewardService = require(script.Parent.RewardService)
 local Runs = require(script.Parent.RunService)
+local Trial = require(script.Parent.Trial)
 
 local OWNER_RANK = 254
 local MAX_AMOUNT = 1e9
@@ -107,11 +106,9 @@ local COMMANDS = {
 		Remotes.event("HubEvent"):FireClient(player, "PackShow")
 		return true, "HERE IT COMES"
 	end,
-	ResetData = function(player)
-		DataService.reset(player)
-		MonetizationService.applyPasses(player)
-		RewardService.refresh(player)
-		return true, "SAVE IS NEW AGAIN"
+	-- a visit as a new player on a server of its own, and back again. The real save is not touched
+	NewPlayer = function(player)
+		return Trial.go(player, not Trial.is(player))
 	end,
 } :: { [string]: (Player, DataService.Profile, { [any]: any }) -> (boolean, string) }
 

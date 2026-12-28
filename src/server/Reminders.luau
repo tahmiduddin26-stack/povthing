@@ -15,6 +15,7 @@ local Extras = require(ReplicatedStorage.Shared.Extras)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local DataService = require(script.Parent.DataService)
+local Trial = require(script.Parent.Trial)
 
 local API = "https://apis.roblox.com/cloud/v2"
 local LAUNCH = "daily" -- comes back with a player who tapped the notification
@@ -63,7 +64,7 @@ end
 
 local function schedule(player: Player)
 	local profile = DataService.get(player)
-	if not profile or profile.stats.runs == 0 then
+	if not profile or profile.stats.runs == 0 or Trial.is(player) then
 		return
 	end
 	local now = os.time()
@@ -90,6 +91,9 @@ local function cancel(player: Player)
 end
 
 local function joined(player: Player)
+	if Trial.is(player) then
+		return
+	end
 	if player:GetJoinData().LaunchData == LAUNCH then
 		player:SetAttribute("OpenRewards", true) -- client/HubHud
 	end

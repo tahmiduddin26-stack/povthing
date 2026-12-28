@@ -17,6 +17,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Skills = require(ReplicatedStorage.Shared.Skills)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
+local Trial = require(script.Parent.Trial)
 
 export type QuestState = { id: string, text: string, goal: number, have: number, reward: Economy.Reward, claimed: boolean }
 export type Profile = {
@@ -224,6 +225,9 @@ end
 
 -- the saved data (nil for a new player) and why it may not be saved later, if so
 local function claim(player: Player, id: string): (any, string?)
+	if Trial.is(player) then
+		return nil, "trial" -- the real save stays closed
+	end
 	if not store then
 		return nil, if RunService:IsStudio() then "studio" else "failed"
 	end
@@ -356,21 +360,6 @@ function DataService.onChanged(fn: Listener)
 	table.insert(changedListeners, fn)
 end
 
--- back to a new save, for testing. What was bought with Robux stays
-function DataService.reset(player: Player)
-	local profile = DataService.get(player) :: any
-	if not profile then
-		return
-	end
-	local passes, receipts, starterPack = profile.passes, profile.receipts, profile.starterPack
-	table.clear(profile)
-	for key, value in newProfile() :: any do
-		profile[key] = value
-	end
-	profile.passes, profile.receipts, profile.starterPack = passes, receipts, starterPack
-	DataService.changed(player)
-end
-
 local function send(player: Player, profile: Profile)
 	for _, fn in changedListeners do
 		task.spawn(fn, player, profile)
@@ -405,7 +394,7 @@ local function open(player: Player)
 		task.spawn(fn, player, profile)
 	end
 	DataService.changed(player)
-	if blocked then
+	if blocked and blocked ~= "trial" then
 		task.wait(4)
 		if player.Parent then
 			DataService.toast(player, if blocked == "studio" then "SAVING IS OFF IN STUDIO" else "YOUR SAVE DID NOT LOAD. PLEASE JOIN AGAIN!", "bad")

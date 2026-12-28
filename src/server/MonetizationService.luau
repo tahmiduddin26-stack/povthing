@@ -14,6 +14,7 @@ local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local DataService = require(script.Parent.DataService)
 local HubActions = require(script.Parent.HubActions)
 local Progress = require(script.Parent.Progress)
+local Trial = require(script.Parent.Trial)
 
 local RECEIPTS_KEPT = 200
 
@@ -267,6 +268,8 @@ local function buyWithRobux(player: Player, data: any): (boolean, string)
 		return false, "YOU ARE NOT DOWN"
 	elseif key == "REVIVE" and (profile.boosts.Revive or 0) > 0 then
 		return false, "USE YOUR EXTRA REVIVE FIRST"
+	elseif Trial.is(player) then
+		return false, "NOTHING CAN BE BOUGHT AS A TEST PLAYER"
 	elseif not RunService:IsStudio() and not DataService.canSave(player) then
 		return false, "YOUR SAVE DID NOT LOAD. PLEASE JOIN AGAIN!"
 	end
@@ -295,6 +298,9 @@ function MonetizationService.init()
 	MarketplaceService.ProcessReceipt = processReceipt
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(onPassPrompt)
 	DataService.onLoaded(function(player)
+		if Trial.is(player) then
+			return -- a new player owns no passes
+		end
 		MonetizationService.applyPasses(player)
 		for key, pass in Economy.PASSES do
 			task.spawn(checkPass, player, key, pass.id)

@@ -378,30 +378,25 @@ local function buildAdmin(menu: any, area: Frame, places: Places)
 		Parent = panel,
 	})
 	local number = buildBox(panel, "NUMBER", { Position = places.number.at, Size = places.number.size })
-	local sure = 0
+	local trial = Players.LocalPlayer:GetAttribute("Trial") == true -- here as a new player right now
 	local commands = {
 		{ text = "+ COINS", command = "Coins", arg = "amount", usual = 10000 },
 		{ text = "SET PLANET", command = "SetLevel", arg = "level", usual = Worlds.COUNT },
 		{ text = "UNLOCK ALL", command = "UnlockAll" },
 		{ text = "STARTER SHOW", command = "PackShow" }, -- plays the show of the starter pack again, gives nothing
-		{ text = "RESET SAVE", command = "ResetData", danger = true },
+		{ text = if trial then "MY SAVE" else "PLAY AS NEW", command = "NewPlayer", variant = "teal" }, -- a visit as a new player, and back. The save is safe
 		{ text = "TEST POWER", command = "TestPower", top = true }, -- as strong as every planet asks for, to try them all
-	} :: { { text: string, command: string, arg: string?, usual: number?, danger: boolean?, top: boolean? } }
+	} :: { { text: string, command: string, arg: string?, usual: number?, variant: string?, top: boolean? } }
 	for i, entry in commands do
 		local x, y = command.at.X + (i - 1) % 3 * command.step.X, command.at.Y + (i - 1) // 3 * command.step.Y
 		local button, label
 		button, label = UI.button({
 			Text = entry.text,
-			Variant = if entry.danger then "red" else "plain",
+			Variant = entry.variant or "plain",
 			TextSize = 26,
 			Position = if entry.top then places.top.at else UDim2.fromOffset(x, y),
 			Size = if entry.top then places.top.size else UDim2.fromOffset(command.size.X, command.size.Y),
 			OnClick = function()
-				if entry.danger and os.clock() - sure > 3 then
-					sure = os.clock()
-					UI.toast("PRESS AGAIN TO ERASE THE SAVE", "info")
-					return
-				end
 				local args = {}
 				if entry.arg then
 					args[entry.arg] = math.floor(tonumber(number.Text) or entry.usual :: number)
