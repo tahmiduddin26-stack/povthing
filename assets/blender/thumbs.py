@@ -1,6 +1,8 @@
 """Layouts for the store thumbnails, from the game's own guns and monsters.
 
-blender.exe -b --factory-startup --python assets/blender/thumbs.py -- [--only floor,boss] [--small]
+blender.exe -b --factory-startup --python assets/blender/thumbs.py -- [--only floor,boss] [--small] [--open]
+
+--open: fewer monsters, so the ground shows. Only for the pictures with a horde; saved as *_open.png.
 
 Writes assets/marketing/thumbs/*.png. They are layouts: an image tool repaints them with the prompts in
 assets/marketing/thumbs/PROMPTS.md, so the figures only show who stands where, in which pose and colours.
@@ -20,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "marketing" / "thumbs"
 ARGS = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 SCALE = 0.5 if "--small" in ARGS else 1.0
+OPEN = "--open" in ARGS
 ONLY = ARGS[ARGS.index("--only") + 1].split(",") if "--only" in ARGS else None
 FONT = "C:/Windows/Fonts/ariblk.ttf"
 RAINBOW = ["FF2D2D", "FF8A12", "FFE21A", "3FE04A", "19D8E8", "3E7BFF", "B23CFF", "FF35D0"]
@@ -137,9 +140,10 @@ def group(parts, matrix):
     return e
 
 
-def place(at, turn=0.0, scale=1.0, lean=0.0):
+def place(at, turn=0.0, scale=1.0, lean=0.0, roll=0.0):
     return (
         Matrix.Translation(at)
+        @ Matrix.Rotation(math.radians(roll), 4, "Y")
         @ Matrix.Rotation(math.radians(turn), 4, "Z")
         @ Matrix.Rotation(math.radians(lean), 4, "X")
         @ Matrix.Scale(scale, 4)
@@ -164,6 +168,28 @@ def model(set_, name):
 def put(set_, name, matrix):
     for data, own in model(set_, name):
         o = link(bpy.data.objects.new(name, data))
+        o.matrix_world = matrix @ own
+
+
+def gear(name, matrix, hex_, set_="parkour"):
+    """The parkour pieces are almost white; the game tints them per planet and so do we"""
+    for data, own in model(set_, name):
+        if (name, hex_) not in MATS:
+            me = data.copy()
+            for i, m in enumerate(me.materials):
+                m = me.materials[i] = m.copy()
+                nt = m.node_tree
+                into = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"]
+                mix = nt.nodes.new("ShaderNodeVectorMath")
+                mix.operation = "MULTIPLY"
+                if into.is_linked:
+                    nt.links.new(into.links[0].from_socket, mix.inputs[0])
+                else:
+                    mix.inputs[0].default_value = into.default_value[:3]
+                mix.inputs[1].default_value = [c * 1.7 for c in srgb(hex_)[:3]]
+                nt.links.new(mix.outputs[0], into)
+            MATS[(name, hex_)] = me
+        o = link(bpy.data.objects.new(name, MATS[(name, hex_)]))
         o.matrix_world = matrix @ own
 
 
@@ -250,9 +276,9 @@ def hair(girl, parts):
             lock((0.48 * math.sin(a), 0.35 + 0.48 * math.cos(a), 6.62), (0.34, 0.3, 0.8), (-14, 0, -math.degrees(a)), i)
 
 
-def hero(at, turn=0.0, scale=1.0, lean=0.0, girl=False, mood="happy", right=None, left=None, feet=None):
-    """turn 0 looks at the camera. right, left: where the hands go in the scene. feet: two (x, y, z) of the figure"""
-    root = place(at, turn, scale, lean)
+def hero(at, turn=0.0, scale=1.0, lean=0.0, girl=False, mood="happy", right=None, left=None, feet=None, roll=0.0):
+    """turn 0 looks at the camera. roll tips the head to the right of the picture. right, left: where the hands go in the scene. feet: two (x, y, z) of the figure"""
+    root = place(at, turn, scale, lean, roll)
     back, parts = root.inverted(), []
     coat, shirt, legs = ("23527F", "E4E0DA", "7A2A3C") if girl else ("17181C", "1E86E8", "1C4A34")
     feet = feet or ((-0.55, 0, 0.3), (0.55, 0, 0.3))
@@ -504,7 +530,7 @@ def shot(name, eye, look, lens, build, w=1920, colours=DAY, light=1.0, night=Fal
         sun.rotation_euler = tuple(map(math.radians, rot))
     build()
     sky(cam, **colours)
-    path = OUT / f"{name}.png"
+    path = OUT / f"{name}{'_open' if OPEN else ''}.png"
     sc.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
     print("DONE", path.name)
@@ -540,6 +566,59 @@ def stitch(a, b, name):
 # ------------------------------------------------------------------ the thumbnails
 
 
+def horde(hole=lambda x, y: False, first=-5.5, seed=6, gap=(4.3, 4.0), loose=OPEN, who=SMALL, trees=True):
+    """monsters from the camera to the horizon. hole: where none may stand"""
+    rnd, n = random.Random(seed), 0
+    if loose:  # loose groups with grass between them, thinning out before the horizon
+        y, row = first + 0.5, 0
+        while y < 62:
+            wide = gap[0] * (1.75 + max(0, y) * 0.022)
+            for col in range(-9, 10):
+                x = (col + (row % 2) * 0.5) * wide + rnd.uniform(-1.3, 1.3)
+                at = y + rnd.uniform(-1.3, 1.3)
+                front = first > -10 and at < -2.5 and abs(x) < 7.5  # nobody in front of the hero
+                if front or hole(x, at) or abs(x) > 14 + (y + 8) * 0.75:
+                    continue
+                s, m = who[(n * 5 + row) % len(who)]
+                n += 1
+                monster(s, m, (x, at, 0), max(-45, min(45, -x * 3)), rnd.uniform(1.0, 1.25))
+            y += gap[1] * (1.45 + max(0, y) * 0.03)
+            row += 1
+        for x, y, size in () if not trees else ((-52, 84, 2.4), (-31, 92, 2.0), (-12, 98, 2.2), (17, 96, 2.0), (36, 90, 2.4), (56, 86, 2.1)):
+            tree((x, y, 0), size)
+        return
+    for row in range(24):
+        y = first + row * gap[1]
+        for col in range(-13, 14):
+            x = col * gap[0] + (row % 2) * gap[0] * 21 / 43 + rnd.uniform(-0.5, 0.5)
+            if hole(x, y) or abs(x) > 12 + (y + 8) * 0.75:
+                continue
+            s, m = SMALL[(n * 5 + row) % len(SMALL)]
+            n += 1
+            monster(s, m, (x, y + rnd.uniform(-0.6, 0.6), 0), max(-45, min(45, -x * 3)), rnd.uniform(1.0, 1.25))
+
+
+def brick(x, y, top, wide, deep, low="FF8A12", high="FFD21A", stud="FFE05A", base=0.0):
+    """a studded block to stand on; top is where the feet go"""
+    box((wide - 0.4, deep - 0.4, top - 0.6 - base), (x, y, (top - 0.6 + base) / 2), low, bevel=0.25)
+    box((wide, deep, 0.7), (x, y, top - 0.45), high, bevel=0.2)
+    nx, ny = max(1, round(wide / 2.2)), max(1, round(deep / 1.8))
+    for i in range(nx):
+        for j in range(ny):
+            cyl(0.6, 0.3, (x + (i - (nx - 1) / 2) * 2.2, y + (j - (ny - 1) / 2) * 1.7, top), stud)
+
+
+def rope(a, b, hex_, radius=0.13):
+    a, b = Vector(a), Vector(b)
+    o = cyl(radius, (b - a).length, (0, 0, 0), hex_, bevel=0, sides=12)
+    o.matrix_world = Matrix.Translation((a + b) / 2) @ Vector((0, 0, 1)).rotation_difference(b - a).to_matrix().to_4x4()
+
+
+def sky_blocks(*spots):
+    for x, z in spots or ((-35, 24), (35, 21)):
+        cloud((x, 82, z), 1.9)
+
+
 def floor():
     """the game in one picture: safe on a small platform, monsters as far as you see"""
 
@@ -554,17 +633,7 @@ def floor():
                 cyl(0.6, 0.3, (x, y, 4.2), "FFE05A")
         r, l, tip = gun("GunBoomtube", (0.4, -1.5, 5.9), (-0.92, -0.38, -0.10), 0.85)
         hero((0.4, 0.2, 4.2), -14, girl=False, mood="shock", right=r, left=l, feet=((-0.75, 0.1, 0.3), (0.8, -0.2, 0.3)))
-        rnd = random.Random(6)
-        n = 0
-        for row in range(24):
-            y = -5.5 + row * 4.0
-            for col in range(-13, 14):
-                x = col * 4.3 + (row % 2) * 2.1 + rnd.uniform(-0.5, 0.5)
-                if abs(x) < 5.4 and -4.0 < y < 4.8 or abs(x) > 12 + (y + 8) * 0.75:
-                    continue
-                s, m = SMALL[(n * 5 + row) % len(SMALL)]
-                n += 1
-                monster(s, m, (x, y + rnd.uniform(-0.6, 0.6), 0), max(-45, min(45, -x * 3)), rnd.uniform(1.0, 1.25))
+        horde(lambda x, y: abs(x) < 5.4 and -4.0 < y < 4.8)
         label("THE FLOOR IS", 0.5, 0.94, 0.085, ["FFFFFF"])
         label("MONSTERS!", 0.5, 0.825, 0.155)
 
@@ -714,7 +783,292 @@ def night():
     shot("8_night", (0, -17.5, 3.2), (0.2, 0, 4.6), 30, build, colours=dict(top="050B2E", low="1E3F9A"), night=True)
 
 
+# ------------------------------------------------------------------ parkour over the monster floor
+
+FLOOR = ((0, -19, 10.0), (0, 3, 7.7), 31)
+
+
+def jump():
+    def build():
+        ground()
+        sky_blocks()
+        brick(-8.6, 0.5, 4.6, 6.4, 5)
+        brick(8.8, 0.5, 4.6, 6.4, 5, "1D6FE0", "35A8FF", "7CC8FF")
+        brick(4, 26, 5.5, 7, 6, "B0268E", "FF4FC3", "FF8ADB")
+        r, _, _ = gun("GunBoomtube", (-1.9, -2.6, 8.05), (-0.80, -0.55, -0.22), 0.72)
+        hero((0.0, -0.6, 5.35), 32, mood="shock", lean=8, right=r, left=(3.2, -1.6, 10.35), feet=((-0.6, 1.9, 1.3), (0.6, -1.9, 1.3)))
+        horde(lambda x, y: 4.6 < abs(x) < 13 and -4.0 < y < 4.8 or abs(x - 4) < 5 and 22 < y < 30)
+        label("JUMP!", 0.5, 0.88, 0.18)
+
+    shot("9_jump", *FLOOR, build)
+
+
+def swing():
+    def build():
+        ground()
+        sky_blocks((37, 19))
+        a, b = Vector((2.6, -1.4, 9.7)), Vector((7.0, 2.0, 13.6))
+        way = (b - a).normalized()
+        gear("ParkBar", place((7.6, 2.6, 13.4), 80, 1.0), "FF9A1A")
+        rope(a, b - way * 1.0, "6BE23A", 0.16)
+        x = way.cross(Vector((0, 0, 1))).normalized()
+        put("gadgets", "GadgetHook", Matrix.Translation(b - way * 1.6) @ Matrix((x, way, x.cross(way))).transposed().to_4x4())
+        r, _, _ = gun("GunBuzz", (-2.6, -2.9, 6.6), (-0.85, -0.45, -0.20), 0.8)
+        hero((-0.9, -0.8, 4.2), 8, mood="happy", roll=24, right=r, left=a, feet=((-0.75, -1.6, 1.1), (0.7, -1.2, 0.5)))
+        horde()
+        label("THE FLOOR IS", 0.31, 0.93, 0.075, ["FFFFFF"])
+        label("MONSTERS!", 0.31, 0.82, 0.13)
+
+    shot("10_swing", *FLOOR, build)
+
+
+def zip_line():
+    def build():
+        ground()
+        sky_blocks((-33, 20))
+        near, far = Vector((-3.6, -2.0, 12.0)), Vector((6, 58, 15.5))
+        d = (near - far).normalized()
+        rope(far, near + d * 18, "2B2F3A", 0.12)
+        brick(6, 60, 6, 9, 8)
+        gear("ParkZipPost", place((6, 58, 6), 0, 1.05), "FFD21A")
+        turn = math.degrees(math.atan2(d.x, -d.y))
+        gear("ParkZipHandle", Matrix.Translation(near) @ Matrix.Rotation(math.radians(turn), 4, "Z") @ Matrix.Scale(0.75, 4) @ Matrix.Translation((0, 0, -3)), "FF4FC3")
+        grip = near + Vector((0, 0, -2.0))
+        hero((-3.6, -1.6, 3.75), turn + 14, girl=True, mood="happy", lean=-10, right=grip + Vector((-0.95, 0, 0)), left=grip + Vector((0.95, 0, 0)), feet=((-0.6, -1.7, 1.0), (0.6, -1.2, 0.4)))
+        horde(lambda x, y: abs(x - 6) < 6 and 55 < y < 65)
+        label("HOLD ON!", 0.69, 0.87, 0.155)
+
+    shot("11_zipline", *FLOOR, build)
+
+
+def wall_run():
+    def build():
+        ground()
+        sky_blocks((-20, 27))
+        for i in range(5):
+            m = Matrix.Translation((-7.4, -10 + i * 12.8, 1.6)) @ Matrix.Rotation(math.radians(90), 4, "Z") @ Matrix.Diagonal((0.8, 0.9, 0.72, 1))
+            gear("ParkWall", m, ("FF9A1A", "FFD21A")[i % 2])
+        _, l, _ = gun("GunZapcoil", (-1.0, -4.1, 4.9), (0.86, -0.48, -0.06), 0.85)
+        hero((-6.0, -2.0, 5.2), 12, mood="brave", roll=42, right=(-3.4, -1.4, 11.6), left=l, feet=((-0.6, -1.5, 0.9), (0.6, 1.3, 0.3)))
+        horde(lambda x, y: x < -4.6 and y > -9)
+        label("DON'T TOUCH", 0.68, 0.93, 0.08, ["FFFFFF"])
+        label("THE FLOOR!", 0.68, 0.82, 0.13)
+
+    shot("12_wall_run", *FLOOR, build)
+
+
+def grind():
+    def build():
+        ground()
+        sky_blocks((-39, 25), (38, 20))
+        mid, d = Vector((2.6, -1.6, 0)), Vector((0.80, -0.60, 0)).normalized()
+        turn = math.degrees(math.atan2(d.y, d.x))
+        for i in range(-3, 2):
+            at = mid + d * (i * 16 + 6)
+            gear("ParkRail", place(at + Vector((0, 0, 3.4)), turn), "35E0F0")
+            gear("ParkRailPost", place(at - d * 8 + Vector((0, 0, 0)), turn, 1.13), "FF4FC3")
+        r, l, _ = gun("GunBoomtube", (3.5, -4.0, 6.7), (0.93, -0.36, -0.06), 0.8)
+        hero((2.4, -1.5, 4.5), 14, mood="brave", lean=6, right=r, left=l, feet=((-0.8, 0.9, 0.5), (0.8, -0.9, 0.5)))
+        g = mid - d * 9.5
+        hero((g.x, g.y, 4.5), 40, girl=True, mood="happy", lean=4, right=(g.x - 2.5, g.y - 1.4, 10.2), left=(g.x + 2.8, g.y - 1.2, 9.6), feet=((-0.8, 0.9, 0.5), (0.8, -0.9, 0.5)))
+        horde(lambda x, y: abs((x - mid.x) * d.y - (y - mid.y) * d.x) < 1.7)
+        label("DON'T FALL!", 0.5, 0.89, 0.155)
+
+    shot("13_rail", *FLOOR, build)
+
+
+def hang():
+    """looking down at the boy, who hangs over the monsters by his fingers"""
+
+    def build():
+        ground()
+        brick(4.6, 7.4, 10.3, 13, 8.5, base=5.0)
+        hero((3.4, -2.2, 6.0), -6, mood="shock", lean=-50, right=(1.7, 3.3, 10.6), left=(5.1, 3.3, 10.6), feet=((-0.75, 0.5, 0.1), (0.75, -0.9, 0.5)))
+        horde(lambda x, y: OPEN and -11.5 < x < -3.8 and -6.5 < y < 6, first=-12.5, gap=(3.5, 3.1))  # grass behind the words
+        label("DON'T", 0.235, 0.80, 0.13, ["FFFFFF"], 3)
+        label("LOOK", 0.235, 0.60, 0.13, ["FFFFFF"], 3)
+        label("DOWN!", 0.235, 0.36, 0.20, ["FF2D2D"], 3)
+
+    shot("14_hang", (0, -9.5, 21), (0, 0.6, 6.0), 27, build)
+
+
+# ------------------------------------------------------------------ shooting
+
+SPACE = [("cosmos", n) for n in ("Blorbit", "Moonmunch", "Voidling", "Astrobug", "Squidoid", "Saucerling", "Meteormite")]
+LAVA = [("molten", n) for n in ("Ashling", "Bombrat", "Candlewick", "Scorchpup", "CinderImp", "LavaLobber")]
+WIDE = (5.0, 4.6)
+
+
+def blast(at, size, tones=("FF6A12", "FFC21A", "FFF7B0"), points=11):
+    """a cartoon bang, facing the camera"""
+    x, y, z = at
+    for i, (hex_, k) in enumerate(zip(tones, (1, 0.72, 0.42))):
+        star((x, y - i * 0.12, z), size * k, size * k * 0.58, points, hex_, i * 0.25)
+
+
+def bolt(a, b, seed, width=0.17):
+    """cartoon lightning: a yellow zigzag with a white heart"""
+    rnd, a, b = random.Random(seed), Vector(a), Vector(b)
+    pts = [a]
+    for i in range(1, 6):
+        side = 0.55 if i % 2 else -0.55
+        pts.append(a.lerp(b, i / 6) + Vector((rnd.uniform(-0.2, 0.2), 0, side)))
+    pts.append(b)
+    for p, q in zip(pts, pts[1:]):
+        for hex_, w, dy in (("FFD21A", width, 0), ("FFFFFF", width * 0.45, -0.2)):
+            shift, d = Vector((0, dy, 0)), q - p
+            bm = bmesh.new()
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=w, radius2=w, depth=d.length + w)
+            o = from_bm(bm, emit(hex_))
+            o.matrix_world = Matrix.Translation((p + q) / 2 + shift) @ Vector((0, 0, 1)).rotation_difference(d).to_matrix().to_4x4()
+
+
+def shots(a, b, n, size=0.42, hex_="FFD21A"):
+    """a line of little stars on their way from a to b"""
+    a, b = Vector(a), Vector(b)
+    for i in range(n):
+        at = a.lerp(b, (i + 0.6) / n)
+        star(tuple(at), size * 1.25, size * 0.62, 5, "8A4A00", i * 0.4)
+        star((at.x, at.y - 0.08, at.z), size, size * 0.5, 5, hex_, i * 0.4)
+
+
+def tossed(set_, name, at, lean, roll, turn=0.0, scale=1.0):
+    """a monster that was just hit"""
+    put(set_, name, place(at, turn + 180, scale, lean, roll))
+
+
+def boom():
+    def build():
+        ground()
+        sky_blocks((36, 21))
+        brick(10.6, 1.0, 4.4, 6.0, 5, "1D6FE0", "35A8FF", "7CC8FF")
+        way = Vector((-0.84, -0.20, -0.36))
+        r, l, tip = gun("GunBoomtube", (2.9, -2.7, 7.0), way, 0.8)
+        hero((3.9, -1.0, 5.4), -14, mood="brave", lean=10, right=r, left=l, feet=((-0.6, -1.5, 1.2), (0.6, 1.8, 1.2)))
+        hit = Vector((-6.0, 1.5, 2.6))
+        nose = tip.lerp(hit, 0.42)
+        turn = Vector((0, 0, -1)).rotation_difference(hit - tip).to_matrix().to_4x4()
+        put("arsenal", "ArmStrikeRocket", Matrix.Translation(nose) @ turn @ Matrix.Scale(0.5, 4))
+        blast(hit, 4.4)
+        tossed("candy", "Donutty", (-9.9, 3.5, 3.0), 20, -40, 20, 1.0)
+        tossed("candy", "ChocoChunk", (-8.6, 2.6, 7.0), -15, -18, 10, 0.9)
+        tossed("gardens", "Shroomer", (-3.6, 3.4, 7.4), 10, 24, -10, 1.0)
+        tossed("candy", "Cupquake", (-1.4, 0.2, 1.9), 5, 40, -10, 1.0)
+        horde(lambda x, y: abs(x + 6) < 6.5 and -4 < y < 7 or 6.5 < x < 14 and -4 < y < 5, gap=WIDE, loose=True)
+        label("BOOM!", 0.27, 0.885, 0.17, ["FF2D2D"], 4)
+
+    shot("15_boom", *FLOOR, build)
+
+
+def zap():
+    def build():
+        ground()
+        sky_blocks((-35, 24))
+        brick(-6.0, 0.4, 4.2, 6.6, 5)
+        r, l, tip = gun("GunZapcoil", (-4.8, -1.9, 5.75), (0.95, -0.16, -0.06), 0.85)
+        hero((-6.2, 0.2, 4.2), 34, girl=True, mood="happy", lean=5, right=r, left=l, feet=((-0.75, 0.6, 0.3), (0.75, -0.8, 0.3)))
+        hits = (("candy", "Jawbreaker", (1.2, 0.2, 2.3), 14), ("gardens", "Spitpod", (5.4, 1.8, 3.0), -16), ("candy", "Lollipunk", (9.0, 0.8, 1.6), 14))
+        last = tip
+        for i, (s, m, at, roll) in enumerate(hits):
+            mid = Vector(at) + Vector((0, -1.9, 2.0))
+            blast((at[0], at[1] + 1.8, at[2] + 1.9), 3.1, ("FFC21A", "FFF27A", "FFFFFF"), 9)
+            tossed(s, m, at, -8, roll, -at[0] * 2, 1.15)
+            bolt(last, mid, i)
+            last = mid
+        horde(lambda x, y: -11 < x < 12.5 and -4 < y < 6, gap=WIDE, loose=True)
+        label("ZAP!", 0.64, 0.87, 0.19, ["FFE21A"], -4)
+
+    shot("16_zap", *FLOOR, build)
+
+
+def space_boss():
+    def build():
+        ground("4B2AA8", "6A44D6")
+        ball((13, 13, 13), (47, 100, 35), "FF7AC8", glow=0.25)
+        cyl(10.5, 0.5, (47, 100, 35), "FFD98A", rot=(20, 24, 0), glow=0.3)
+        ball((7, 7, 7), (6, 105, 44), "5CE0E8", glow=0.25)
+        monster("cosmos", "Nebulord", (6.4, 12, 0), -24, 0.82)
+        a, b = Vector((-5.0, -1.6, 9.6)), Vector((-9.6, 1.6, 13.4))
+        way = (b - a).normalized()
+        rope(a, b, "6BE23A", 0.16)
+        x = way.cross(Vector((0, 0, 1))).normalized()
+        put("gadgets", "GadgetHook", Matrix.Translation(b - way * 1.6) @ Matrix((x, way, x.cross(way))).transposed().to_4x4())
+        _, l, tip = gun("GunStarcannon", (-1.4, -3.2, 6.5), (0.86, 0.38, 0.22), 0.85)
+        hero((-3.0, -1.0, 4.0), 22, mood="brave", roll=-22, right=a, left=l, feet=((-0.7, -1.2, 0.5), (0.75, -1.6, 1.1)))
+        shots(tip, (4.6, 6.5, 9.4), 5, 0.55)
+        horde(lambda x, y: -1 < x < 15 and 3 < y < 20, gap=WIDE, loose=True, who=SPACE, trees=False)
+        label("BOSS FIGHT!", 0.40, 0.90, 0.115)
+
+    shot("17_space_boss", *FLOOR, build, colours=dict(top="12063F", low="9A4DFF"))
+
+
+def surrounded():
+    def build():
+        ground()
+        sky_blocks((-43, 19), (43, 16))
+        brick(0, 0.2, 4.0, 7.4, 5)
+        r, l, tip = gun("GunScatter", (-2.2, -1.9, 6.0), (-0.93, -0.30, -0.12), 0.85)
+        hero((-1.6, -0.2, 4.0), -24, mood="brave", right=r, left=l, feet=((-0.8, -0.3, 0.3), (0.7, 0.2, 0.3)))
+        r2, l2, tip2 = gun("GunStarcannon", (2.2, -1.9, 6.0), (0.93, -0.30, -0.12), 0.85)
+        hero((1.6, -0.2, 4.0), 24, girl=True, mood="happy", right=r2, left=l2, feet=((-0.7, 0.2, 0.3), (0.8, -0.3, 0.3)))
+        blast(tuple(tip + Vector((-0.3, 0.3, 0))), 1.3)
+        blast(tuple(tip2 + Vector((0.3, 0.3, 0))), 1.3, ("FF4FC3", "FFC8F0", "FFFFFF"))
+        shots(tip + Vector((-0.8, 0, 0)), (-7.6, -1.2, 5.4), 3, 0.42, "FFB01A")
+        shots(tip2 + Vector((0.8, 0, 0)), (7.6, -1.2, 5.4), 3, 0.5)
+        tossed("candy", "Donutty", (-9.3, 1.2, 3.2), -12, -24, 25, 1.0)
+        tossed("gardens", "Gloopling", (-6.9, 6, 6.2), -10, -30, 20, 1.0)
+        tossed("candy", "ChocoChunk", (9.3, 1.2, 3.0), -12, 24, -25, 1.0)
+        tossed("gardens", "Sprout", (6.9, 6, 6.4), -10, 30, -20, 1.0)
+        horde(lambda x, y: abs(x) < 5 and -4 < y < 4.5 or 7 < abs(x) < 14 and -3 < y < 4, gap=WIDE, loose=True)
+        label("SURROUNDED!", 0.5, 0.89, 0.15)
+
+    shot("18_surrounded", *FLOOR, build)
+
+
+def too_close():
+    def build():
+        ground()
+        sky_blocks((-2, 13))
+        tossed("candy", "Donutty", (5.6, 0.5, 1.5), 14, -8, -48, 2.1)
+        r, l, tip = gun("GunScatter", (-3.4, -3.2, 2.5), (0.94, 0.10, 0.26), 0.95)
+        hero((-5.4, -1.8, 0.7), 40, mood="shock", lean=-20, right=r, left=l, feet=((-0.7, -0.9, 0.4), (0.8, -2.0, 1.4)))
+        blast(tuple(tip + Vector((0.4, 0.5, 0.1))), 1.7)
+        shots(tip + Vector((0.6, -0.4, 0.3)), (3.6, -2.6, 5.0), 3, 0.42, "FFB01A")
+        for i, (x, y) in enumerate(((-11, 7), (-6.5, 12), (-1, 9), (3, 16), (12, 11), (-14, 17), (9, 22), (-4, 24), (17, 19))):
+            s, m = SMALL[(i * 5 + 2) % len(SMALL)]
+            monster(s, m, (x, y, 0), -x * 3, 1.15)
+        tree((-19, 40, 0), 1.7)
+        tree((22, 44, 0), 1.8)
+        label("TOO CLOSE!", 0.42, 0.89, 0.15, ["FF2D2D"], 3)
+
+    shot("19_too_close", (0, -17.5, 3.6), (0, 0, 4.6), 29, build)
+
+
+def lava_chase():
+    def build():
+        ground("5B2438", "7C3450")
+        monster("molten", "Magmaw", (-8.4, 16, 0), 26, 0.72)
+        mid, d = Vector((2.5, -1.0, 0)), Vector((0.86, -0.51, 0)).normalized()
+        turn = math.degrees(math.atan2(d.y, d.x))
+        for i in range(-2, 2):
+            at = mid + d * (i * 16 + 6)
+            gear("ParkRail", place(at + Vector((0, 0, 3.4)), turn), "35E0F0")
+            gear("ParkRailPost", place(at - d * 8, turn, 1.13), "FFD21A")
+        g = mid + d * 2.6
+        hero((g.x, g.y, 4.5), 26, girl=True, mood="shock", lean=10, right=(g.x - 2.4, g.y - 1.6, 9.8), left=(g.x + 2.6, g.y - 1.4, 9.4), feet=((-0.7, 1.0, 0.5), (0.7, -1.0, 0.5)))
+        b = mid - d * 4.2
+        r, l, tip = gun("GunFrostray", (b.x - 1.9, b.y - 1.5, 6.6), (-0.86, 0.36, 0.20), 0.9)
+        hero((b.x, b.y, 4.5), -42, mood="brave", right=r, left=l, feet=((-0.8, -0.4, 0.5), (0.8, 0.5, 0.5)))
+        shots(tip, (-7.2, 1.0, 9.4), 4, 0.5, "9AF0FF")
+        horde(lambda x, y: abs((x - mid.x) * d.y - (y - mid.y) * d.x) < 2 or x < -0.5 and 5 < y < 22, gap=WIDE, loose=True, who=LAVA, trees=False)
+        label("FASTER!", 0.65, 0.89, 0.165)
+
+    shot("20_lava_chase", *FLOOR, build, colours=dict(top="4A0E3A", low="FF8A3A"))
+
+
 ALL = dict(floor=floor, boss=boss, run=run, noob=noob_pro, upgrade=upgrade, squad=squad, coins=coins, night=night)
+ALL.update(jump=jump, swing=swing, zip=zip_line, wall=wall_run, grind=grind, hang=hang)
+ALL.update(boom=boom, zap=zap, space=space_boss, surrounded=surrounded, close=too_close, lava=lava_chase)
 OUT.mkdir(parents=True, exist_ok=True)
 for key, make in ALL.items():
     if not ONLY or key in ONLY:

@@ -14,3 +14,6 @@ __pycache__/
 # Scratch output from the model build scripts
 /assets/blender/out/*.npy
 *.log
+
+# raw trailer recordings, too big for GitHub
+assets/marketing/trailer/*.mkv
