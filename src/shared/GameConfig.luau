@@ -207,13 +207,14 @@ local GameConfig = {
 
 	-- The first planet is a show: far more monsters than anywhere else, and weak ones. One entry per sector, the final monster stays as it is.
 	-- many: times as many, and they come that much faster. hp: part of their usual health. most: never more health than this
-	-- (the first gun hits for 10, so below that every hit kills). hurt: part of the usual damage they do
+	-- (the first gun hits for 10, so below that every hit kills). hurt: part of the usual damage they do.
+	-- floor: health never drops below this part of all of it, so nobody can go down there. 0 = they can
 	Swarm = {
-		{ many = 2.5, hp = 1, most = 8, hurt = 0.3 },
-		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
-		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
-		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
-	} :: { { many: number, hp: number, most: number, hurt: number } },
+		{ many = 2.5, hp = 1, most = 8, hurt = 0.3, floor = 0.25 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6, floor = 0.25 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6, floor = 0 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6, floor = 0 },
+	} :: { { many: number, hp: number, most: number, hurt: number, floor: number } },
 
 	-- the training before the very first fight (server/School, client/Coach)
 	School = {

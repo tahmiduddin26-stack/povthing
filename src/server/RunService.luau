@@ -210,7 +210,7 @@ local function mostEnemies(run: Run): number
 end
 
 -- the first planet: more of them, and weaker (GameConfig.Swarm)
-local function swarm(run: Run): { many: number, hp: number, most: number, hurt: number }?
+local function swarm(run: Run): { many: number, hp: number, most: number, hurt: number, floor: number }?
 	return if run.level.index == 1 then GameConfig.Swarm[run.sector] else nil
 end
 
@@ -280,6 +280,9 @@ local function hurt(run: Run, target: Horde.Target, amount: number, boss: boolea
 	end
 	local dealt = amount * scale * (1 + (crew - 1) * R.CrewDamage) * (1 - f.stats.armor)
 	local taken, full = Guard.take(f.guard, run.clock, dealt, f.stats.maxHp, boss)
+	if weak and weak.floor > 0 then
+		taken = math.min(taken, f.hp - f.stats.maxHp * weak.floor)
+	end
 	if taken <= 0 then
 		return
 	end
