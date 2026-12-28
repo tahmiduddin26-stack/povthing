@@ -61,7 +61,7 @@ function Horde.reset(self: Horde)
 	self.camp = Camp.new()
 end
 
-type Options = { small: boolean?, final: boolean?, hpScale: number?, scale: number?, copy: boolean? }
+type Options = { small: boolean?, final: boolean?, hpScale: number?, most: number?, scale: number?, copy: boolean? } -- most: never more health than this
 
 function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: Options?): Enemy
 	local m = Monsters.byName[model]
@@ -76,6 +76,7 @@ function Horde.spawn(self: Horde, model: string, x: number, z: number, opts: Opt
 		scale = Bosses.Size * (if m.tier == "elite" then Bosses.Guardian else 1)
 	end
 	local hp = s.hp * (o.hpScale or 1) * (if o.small then 0.4 else 1) * (if o.final and m.tier == "elite" then 2.6 else 1)
+	hp = math.min(hp, o.most or math.huge)
 	repeat
 		self.nextId = self.nextId % 65000 + 1
 	until not self.byId[self.nextId]

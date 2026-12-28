@@ -205,18 +205,31 @@ local GameConfig = {
 		UltKills = 45, -- kills to fill the ultimate
 	},
 
+	-- The first planet is a show: far more monsters than anywhere else, and weak ones. One entry per sector, the final monster stays as it is.
+	-- many: times as many, and they come that much faster. hp: part of their usual health. most: never more health than this
+	-- (the first gun hits for 10, so below that every hit kills). hurt: part of the usual damage they do
+	Swarm = {
+		{ many = 2.5, hp = 1, most = 8, hurt = 0.3 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
+		{ many = 1.5, hp = 0.6, most = math.huge, hurt = 0.6 },
+	} :: { { many: number, hp: number, most: number, hurt: number } },
+
 	-- the training before the very first fight (server/School, client/Coach)
 	School = {
 		Done = 6, -- profile.tutorial from then on
 		Longest = 240, -- seconds, then the fight begins anyway
 		Speed = 0.6, -- monsters are this slow
+		Hp = 8, -- one hit of the first gun
+		Row = 18, -- so many stand in one ring, the others in the next one behind it
+		RowGap = 6, -- studs
 		Steps = { "Film", "Move", "Shoot", "Jump", "Done" }, -- the funnel "Tutorial" in the statistics
 		-- count: monsters that come at once, ring: studs around the hero, keep: never fewer than this while it is
 		-- taught, spare: how many may come after the first ones, gems: how many of them drop a bigger crystal
 		Lessons = {
-			Shoot = { count = 6, ring = 26, keep = 0, spare = 0, gems = 3 },
-			Slam = { count = 9, ring = 20, keep = 7, spare = 60, gems = 0 },
-			Ult = { count = 20, ring = 30, keep = 14, spare = 60, gems = 0 },
+			Shoot = { count = 45, ring = 26, keep = 0, spare = 0, gems = 3 },
+			Slam = { count = 18, ring = 20, keep = 12, spare = 60, gems = 0 },
+			Ult = { count = 45, ring = 26, keep = 25, spare = 60, gems = 0 },
 		} :: { [string]: { count: number, ring: number, keep: number, spare: number, gems: number } },
 	},
 

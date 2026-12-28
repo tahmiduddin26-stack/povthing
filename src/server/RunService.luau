@@ -209,6 +209,11 @@ local function mostEnemies(run: Run): number
 	return math.min(R.MaxEnemiesSurge * math.max(present(run), 1), R.MaxEnemiesEver)
 end
 
+-- the first planet: more of them, and weaker (GameConfig.Swarm)
+local function swarm(run: Run): { many: number, hp: number, most: number, hurt: number }?
+	return if run.level.index == 1 then GameConfig.Swarm[run.sector] else nil
+end
+
 -- PLAYERS -----------------------------------------------------------------------------------------------------
 
 local function setHp(f: Fighter, hp: number)
@@ -269,6 +274,10 @@ local function hurt(run: Run, target: Horde.Target, amount: number, boss: boolea
 	-- "Unhurt" is only ever set by hand while testing
 	local crew = present(run)
 	local scale = if crew > 1 then run.hurtScaleCrew else run.hurtScale
+	local weak = swarm(run)
+	if weak and not boss then
+		scale *= weak.hurt
+	end
 	local dealt = amount * scale * (1 + (crew - 1) * R.CrewDamage) * (1 - f.stats.armor)
 	local taken, full = Guard.take(f.guard, run.clock, dealt, f.stats.maxHp, boss)
 	if taken <= 0 then
@@ -653,7 +662,11 @@ local function spawnFor(run: Run, twist: Sectors.Twist, model: string, x: number
 	if GameConfig.Flow.Planets[run.level.world] then
 		hp *= if run.level.index <= 2 then GameConfig.Flow.Health.First else GameConfig.Flow.Health.Later
 	end
-	local e = run.horde:spawn(model, x, z, { hpScale = hp, scale = if twist.size ~= 1 then twist.size else nil })
+	local weak = swarm(run)
+	if weak then
+		hp *= weak.hp
+	end
+	local e = run.horde:spawn(model, x, z, { hpScale = hp, most = if weak then weak.most else nil, scale = if twist.size ~= 1 then twist.size else nil })
 	e.speed *= twist.speed
 	e.gem = math.min(e.gem + twist.gem, 3)
 end
@@ -716,6 +729,10 @@ local function quota(run: Run): number
 	local minutes = (sectorEnd(run, run.sector) - long / 2) / 60
 	local surge = math.min(R.SurgeTime, long * Sectors.SurgeShare) * (R.SurgeSpawn - 1)
 	local count = (2.6 + minutes * 1.45) * twist.spawn * (long + surge) + (if twist.ring then Sectors.RingSize * long / twist.ring else 0)
+	local weak = swarm(run)
+	if weak then
+		count *= weak.many
+	end
 	return math.max(math.round(count * Sectors.Quota / 5) * 5, 20)
 end
 
@@ -924,8 +941,9 @@ local function beginSector(run: Run)
 	end
 	if twist then
 		planSector(run)
-		for i = 1, 3 do
-			group(run, 3, 30 + i * 5)
+		local weak = swarm(run)
+		for i = 1, math.round(3 * (if weak then weak.many else 1)) do
+			group(run, if weak then 5 else 3, 30 + (i - 1) % 3 * 5 + 5)
 		end
 	else
 		run.bossCalled = true
@@ -1008,6 +1026,10 @@ local function stepWaves(run: Run, dt: number)
 
 	local rate = (2.6 + minutes * 1.45) * (1 + run.horde.camp.hottest * GameConfig.Camp.Spawn) * (1 + (crew - 1) * R.SpawnPerExtraPlayer)
 	rate *= twist.spawn
+	local weak = swarm(run)
+	if weak then
+		rate *= weak.many
+	end
 	if run.surge == "on" then
 		rate *= R.SurgeSpawn
 	elseif run.bossCalled then
@@ -2061,7 +2083,11 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 				local model = regulars[run.rng:NextInteger(1, #regulars)]
 				local role = Monsters.byName[model].role
 				if role ~= "flyer" and role ~= "leaper" and role ~= "shooter" then
-					return run.horde:spawn(model, x, z, { hpScale = 1 + run.host.plan / 60 * R.HpPerMinute })
+					local weak = swarm(run)
+					return run.horde:spawn(model, x, z, {
+						hpScale = (1 + run.host.plan / 60 * R.HpPerMinute) * (if weak then weak.hp else 1),
+						most = if weak then weak.most else nil,
+					})
 				end
 			end
 			return nil

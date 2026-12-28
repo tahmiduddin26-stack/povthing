@@ -32,7 +32,7 @@ function Class.new(world: World, again: boolean)
 end
 export type School = typeof(Class.new(nil :: any, false))
 
--- monsters all round the hero, slow enough to look at
+-- monsters all round the hero, ring behind ring, slow enough to look at. One hit is enough for each
 local function circle(self: School, count: number, ring: number, gems: number)
 	local world = self.world
 	local t = world.host.targets[1]
@@ -41,11 +41,14 @@ local function circle(self: School, count: number, ring: number, gems: number)
 	end
 	local turn = math.random() * math.pi * 2
 	for i = 1, count do
-		local angle = turn + i / count * math.pi * 2
-		local x = math.clamp(t.x + math.cos(angle) * ring, -Arena.PLAY_HALF, Arena.PLAY_HALF)
-		local z = math.clamp(t.z + math.sin(angle) * ring, -Arena.PLAY_HALF, Arena.PLAY_HALF)
+		local row = (i - 1) // School.Row
+		local inRow = math.min(count - row * School.Row, School.Row)
+		local angle = turn + row * 0.17 + i / inRow * math.pi * 2
+		local far = ring + row * School.RowGap
+		local x = math.clamp(t.x + math.cos(angle) * far, -Arena.PLAY_HALF, Arena.PLAY_HALF)
+		local z = math.clamp(t.z + math.sin(angle) * far, -Arena.PLAY_HALF, Arena.PLAY_HALF)
 		x, z = Arena.beside(world.host.layout, x, z, 3)
-		local e = world.horde:spawn(world.regulars[(i - 1) % 2 + 1], x, z)
+		local e = world.horde:spawn(world.regulars[(i - 1) % 2 + 1], x, z, { most = School.Hp })
 		e.speed *= School.Speed
 		e.gem = if i <= gems then 2 else 1
 	end
