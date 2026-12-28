@@ -98,7 +98,7 @@ Fired by the run code, for HUD, sound and effects:
 | `PowerSpawn`, `PowerTaken`, `PowerEnd` | something on the floor: `{ kind, position }`, `{ kind, position, mine }`, `{ kind }` (my own effect ran out). Kinds: `GameConfig.Powerups.Kinds` |
 | `Toast` | text, kind |
 Fired by the UI, for the run code: `PickCard` (i), `Reroll`, `Smart` (dash or slam), `UltPressed`, `HookPressed`, `GadgetPressed`, `RevivePressed`, `LeavePressed`, `ResultsClosed`.
-Fired by the hub: `PlayPressed` when a countdown to a flight starts, `FlyCount` (seconds left or nil), `PadCount` (the same for the party pad you stand on), `OpenMenu` (name: "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Pass", "Quests", "Settings", "Play"), `CloseMenu`.
+Fired by the hub: `PlayPressed` when a countdown to a flight starts, `FlyCount` (seconds left or nil), `PadCount` (the same for the party pad you stand on), `OpenMenu` (name: "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Pass", "Quests", "Settings", "Play"). Only the cross closes a menu (B on a controller), or a run that starts: not a tap outside, not walking away.
 Fired by the menus: `MenuShown` (open), the hub HUD hides behind them.
 Big effects: `Vfx` (pools, quality, shake, `Vfx.flash` for every full screen flash, `Vfx.dim`), `Pieces` (parts lent to one effect), `FxKit` (loads the kit meshes and flipbooks in the background; until then `Pieces` and `Vfx` draw a simpler spare), `Strokes` (rings, cracks, stars),
 `Timeline` (beats), and on top of them `Ults` and `Moments`. Looks of guns and abilities: `GunFx`, `AbilityFx`, counted by `Small`. Timing sheet: VFX.md.
@@ -200,7 +200,7 @@ Level 1 amounts (`Economy.scaledCoins`, `Economy.scaled`) grow with the planet: 
 The XP crystals monsters drop are called `gem` in the code, but never on screen.
 
 ## What coins buy besides guns, heroes and gadgets (shared/Extras)
-Styles are only for looks: trails (`client/Trails`, player attribute `Trail`) and kill effects (`client/KillFx`, own kills only, called through `Vfx.killStyle`). Sold in `Menus/Style`.
+Styles are only for looks: trails (`client/Trails`, player attribute `Trail`) and kill effects (`client/KillFx`, own kills only, called through `Vfx.killStyle`). Sold in `Menus/Style`, a tab for each kind in the HEROES menu.
 Boosts are used up in a run by `Progress.useBoost`: Revive and Reroll after the free ones, Coins by a run that counts (adds the run's coins once more, without pass and server multipliers). Sold in `Menus/Boosts`.
 The run message `Cards` carries `packed` = bought rerolls left.
 
@@ -230,6 +230,7 @@ Admin command `Power { kind }` puts one in front of you.
 - **Later hints:** crystals, hop, slam and ult are shown in the fight right after the first training (`Coach.teachLater`). Client only: who leaves that run does not get them again.
 - **Skip:** the SKIP chip, or D-pad up on a controller (input context `School`, on only during the training).
 - **Statistics** (`Progress`, only sent by the published game): custom event `RunEnded` (value = seconds; planet, sector, Won/Died/Left), funnel `Planets` (`MILES`, planets opened), funnel `Robux` (offer opened, bought; item, pass or product, hub or run).
+- **More of them** (`server/Journal`, which lists all): funnels `Minutes` (how long a visit lasts), `New Players` (planets 1 to 4, step by step), `Run` (sector by sector, by planet), `Hub` (arrived, countdown, flew off), `Shop` (opened, bought); events `VisitEnded` (where they were when they left), `PlanetStarted`, `GunAndHero`, `RunCoins`, `HeroChanged`, `GunChanged`, `MenuOpened`, `ScreenPicked`. Roblox allows 10 funnels, 9 are used, and a step that is left out counts as done. `LogStats` = true on ServerStorage prints them in Studio.
 - **Funnel:** `RunAction "Taught"` and the film log `GameConfig.School.Steps` in order as the funnel "Tutorial" (`Progress.tutorial`), first training only. `School.reached` is the last step logged; do not call it `step`, that is the method.
 
 ## Coming back (server/Reminders, server/Badges, client/Menus/Tomorrow, client/StylePicture)
@@ -316,7 +317,7 @@ Player attribute `Ghosts` (0..6, nil = none) for the card GHOST PARADE: ghost i 
 - Map: a few big rocks per sector (kind `Rock`) with treasure on top (`server/Chests`, `client/Game/Chests`). `Big.pick` chooses: sector 1 is the world's own map (`shared/Layouts/Homes`, planet 1 in `Big`), sectors 2 to 4 come from a pool of 12, sector 5 from 4 boss maps.
 - Look: `shared/Blocks` says per world what the rocks are made of (`rocks.py`: stone, `rocks2.py`: cake, ice, built) and their colours. They must stand out from the ground.
 - After a change to a map run `tools/check_layouts.py` and `tools/check_stuck.py` for all sectors: both must say 0.
-- Climbing: run into a rock (`Parkour`, move `Scale`). JUMP in the air dashes with the stick, slams without it.
+- Climbing: run into a rock (`Parkour`, move `Scale`). JUMP in the air is the double jump; dash and slam are only on their own button.
 - `client/Game/Autopilot` presses the rest: a swing when the hero goes under it, GADGET, HOOK. Those buttons and keys are off there (`Hud`, `Input`). ULT keeps its button and key and is only ever fired by the player. The hub swings work the same way (`HubSwing`).
 - Camera: `Flow.Camera`, lower for the gate and the boss (`CameraRig.setShow`), wider when the boss is on the near side (`Flow.Camera.Near`). An arrow at the edge points to a boss out of sight (`FrenzyHud`). Rocks in front of the hero turn clear (`ArenaView.seeThrough`).
 - Regular monsters have `Flow.Health` times the health, so they live long enough to climb: `First` on planets 1 and 2, `Later` after that.

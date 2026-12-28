@@ -63,6 +63,10 @@ local function joins(): any
 	return require(script.Parent:WaitForChild("Joins")) :: any
 end
 
+local function journal(): any
+	return require(script.Parent:WaitForChild("Journal")) :: any
+end
+
 local function dataService(): any
 	return require(script.Parent:WaitForChild("DataService")) :: any
 end
@@ -322,6 +326,7 @@ local function join(player: Player, pad: Pad): boolean
 	table.insert(pad.members, player)
 	padOf[player] = pad
 	settle(pad)
+	journal().countdown(player)
 	return true
 end
 
@@ -428,6 +433,7 @@ local function startTrip(player: Player, level: number, portal: boolean)
 	local trip = { level = level, endsAt = workspace:GetServerTimeNow() + COUNTDOWN_SOLO, portal = portal }
 	trips[player] = trip
 	showTrip(player, trip)
+	journal().countdown(player)
 end
 
 local function stopTrip(player: Player)
@@ -709,6 +715,7 @@ function HubService.returnPlayer(player: Player)
 	end
 	player:SetAttribute("RunId", nil)
 	player:SetAttribute("RunPlanet", nil)
+	journal().hub(player)
 end
 
 local function addPlayer(player: Player)

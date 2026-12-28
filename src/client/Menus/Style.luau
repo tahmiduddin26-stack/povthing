@@ -1,5 +1,5 @@
 --!strict
--- The STYLE part of the HEROES page: trails and kill effects for coins. The stage plays the chosen one all the time,
+-- The TRAILS and KILL EFFECTS parts of the HEROES page, for coins, one kind at a time. The stage plays the chosen one all the time,
 -- in flat pictures: particles do not show inside a ViewportFrame.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -200,14 +200,15 @@ local function buildWorn(side: Frame, x: number, y: number, wide: number, headin
 	})
 end
 
-function Style.build(menu: any, area: Frame): any
+function Style.build(menu: any, area: Frame, kind: string): any
+	local shelf = if kind == "trail" then Extras.trails else Extras.bursts
 	local profile: any = nil
-	local chosen = Extras.styles[1]
+	local chosen = shelf[1]
 	local sure = 0 -- until then a second tap buys
 	local film: ((Extras.Style) -> ())? = nil
 	local paint: () -> ()
 
-	local show = menu.showcase(area, Extras.styles, function(id: string)
+	local show = menu.showcase(area, shelf, function(id: string)
 		chosen = Extras.styleById[id]
 		sure = 0
 		if film then
@@ -306,13 +307,12 @@ function Style.build(menu: any, area: Frame): any
 			profile = new
 			sure = 0
 			setHero(new.hero)
-			for _, style in Extras.styles do
-				local kind = if style.kind == "trail" then "TRAIL" else "KILLS"
-				local words = statusOf(style, new)
-				show.status(style.id, if tall then words else `{kind}: {words}`, wornId(style, new) == style.id, kind)
+			for _, style in shelf do
+				show.status(style.id, statusOf(style, new), wornId(style, new) == style.id)
 			end
 			if opening then
-				show.pick(if new.trail ~= "" then new.trail elseif new.burst ~= "" then new.burst else Extras.styles[1].id)
+				local worn = wornId(shelf[1], new)
+				show.pick(if worn ~= "" then worn else shelf[1].id)
 			else
 				paint()
 			end

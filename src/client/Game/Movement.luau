@@ -143,14 +143,14 @@ local function dash()
 	Bus.fire("Dash", Movement.position)
 end
 
--- `only`: which of the two, nil = what fits
-local function smart(only: string?)
+-- one button: on the ground a dash, in the air a slam
+local function smart()
 	local run = State.run
 	local r = root
 	if not active or not run or run.paused or run.down or not r then
 		return
 	end
-	if only ~= "Dash" and run.airborne and os.clock() - slamAt > P.SlamCooldown then
+	if run.airborne and os.clock() - slamAt > P.SlamCooldown then
 		slamAt = os.clock()
 		slamming = true
 		slamFrom = r.Position.Y
@@ -165,24 +165,7 @@ local function smart(only: string?)
 	end
 end
 
--- one button for everything: in the air JUMP dashes where the stick points, and slams without one. False = neither is ready, so it flips
-local function trick(): boolean
-	local run = State.run
-	if not ArenaView.flow or not run or slamming then
-		return false
-	elseif body.steer.Magnitude > 0.3 then
-		if os.clock() - dashAt < dashCooldown() then
-			return false
-		end
-		smart("Dash")
-		return true
-	elseif run.airborne and os.clock() - slamAt > P.SlamCooldown then
-		smart()
-		return true
-	end
-	return false
-end
-
+-- JUMP once more in the air is the double jump, on every planet. It never slams or dashes: that is the DASH/SLAM button
 local function jumpRequest()
 	local now = os.clock()
 	local fresh = now - lastRequest > 0.12 -- holding the key repeats the request
@@ -197,9 +180,6 @@ local function jumpRequest()
 	elseif not fresh or not r or not run or run.down or run.paused then
 		return
 	elseif Parkour.jump() or grounded then
-		return
-	end
-	if now - leftGround > 0.12 and trick() then
 		return
 	end
 	if airJumps > 0 and now - leftGround > 0.12 and not slamming then

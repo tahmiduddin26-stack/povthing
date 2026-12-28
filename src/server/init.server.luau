@@ -28,6 +28,7 @@ local SERVICES = {
 	"Trial",
 	"DataService",
 	"Progress",
+	"Journal",
 	"ShopService",
 	"MonetizationService",
 	"RewardService",

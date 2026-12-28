@@ -2,6 +2,7 @@
 -- Runs a level for 1 to 4 players: waves, surges, level-ups, damage in both directions, revives and the ending.
 -- One Heartbeat steps every run. Clients send what they touched, this module decides what it is worth.
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunSvc = game:GetService("RunService")
@@ -23,6 +24,7 @@ local DataService = require(script.Parent.DataService)
 local Golden = require(script.Parent.Golden)
 local Horde = require(script.Parent.Horde)
 local Joins = require(script.Parent.Joins)
+local Journal = require(script.Parent.Journal)
 local Chests = require(script.Parent.Chests)
 local Lairs = require(script.Parent.Lairs)
 local Legends = require(script.Parent.Legends)
@@ -89,6 +91,7 @@ type Fighter = {
 	slamAt: number,
 	skills: { hook: boolean, gadget: string? }, -- which skill buttons this player has
 	joinedAt: number?, -- run clock, only for who came later (server/Joins)
+	trail: string?, -- this run in the statistics, only for who began it in sector 1 (server/Journal)
 	choosing: boolean?, -- was asked which way round to hold the phone, that needs time once
 	arriving: number?, -- still on the way in: os.clock() by which they are put down anyway
 }
@@ -938,6 +941,14 @@ local function beginSector(run: Run)
 	if run.school then
 		return -- the first monsters come with the lessons
 	end
+	for _, f in run.fighters do
+		if not f.out then
+			if run.sector == 1 and not f.joinedAt then
+				f.trail = HttpService:GenerateGUID(false)
+			end
+			Journal.sector(f.player, run.level.index, run.sector, f.trail)
+		end
+	end
 	local twist = run.twists[run.sector]
 	if run.sector > 1 then
 		send(run, "Sector", { n = run.sector, title = if twist then twist.title else nil })
@@ -1394,8 +1405,9 @@ function RunService.safest(players: { Player }, wanted: number): number
 end
 
 -- for the statistics
-local function report(run: Run, f: Fighter, how: string)
+local function report(run: Run, f: Fighter, how: string, coins: number)
 	Progress.runEnded(f.player, run.level.index, run.sector, how, run.clock - run.startedAt)
+	Journal.ended(f.player, run.level.index, run.sector, how, coins, f.trail)
 end
 
 function RunService.finish(run: Run, win: boolean)
@@ -1407,8 +1419,8 @@ function RunService.finish(run: Run, win: boolean)
 	local results = {} -- everybody is paid first: the wins decide where the crew may go
 	for _, f in run.fighters do
 		if not f.out then
-			report(run, f, if win then "Won" else "Died")
 			local ok, rewards = pcall(Progress.finishRun, f.player, resultFor(run, f, win))
+			report(run, f, if win then "Won" else "Died", if ok then rewards.coins else 0)
 			if ok then
 				results[f] = rewards
 			else
@@ -1475,8 +1487,8 @@ end
 local function leave(run: Run, f: Fighter, _: any?)
 	if not run.school and run.won == nil and (run.state ~= "loading" or run.clock > run.startedAt) then
 		-- leaving early still pays for what was done, and a beaten boss stays beaten
-		report(run, f, if run.state == "ending" then "Won" elseif f.down then "Died" else "Left")
-		pcall(Progress.finishRun, f.player, resultFor(run, f, run.state == "ending"))
+		local ok, rewards = pcall(Progress.finishRun, f.player, resultFor(run, f, run.state == "ending"))
+		report(run, f, if run.state == "ending" then "Won" elseif f.down then "Died" else "Left", if ok then rewards.coins else 0)
 	end
 	local before = present(run)
 	run.skills:leave(f)
@@ -1984,6 +1996,7 @@ function board(run: Run, players: { Player })
 		Joins.catchUp(f.cards, run.playerLevel - 1, cardCount(player), f.loadout.gun, run.rng)
 		refreshStats(f)
 		run.loadBy = math.max(run.loadBy, os.clock() + TRIP_TIME)
+		Journal.started(player, run.level.index, "Joined", present(run))
 		RunEvent:FireClient(player, "Start", startData(run, 0)) -- they fly there from the hub
 		replay(run, player)
 		for _, other in run.fighters do
@@ -2306,6 +2319,13 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		end
 	end
 
+	for _, f in run.fighters do
+		if run.school then
+			Journal.training(f.player)
+		else
+			Journal.started(f.player, level.index, if sector > 1 then "Resumed" else "New", #run.fighters)
+		end
+	end
 	send(run, "Start", startData(run, from))
 	for _, f in run.fighters do
 		place(run, f)

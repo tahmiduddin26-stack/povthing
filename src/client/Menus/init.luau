@@ -122,7 +122,6 @@ local walletLabel: TextLabel
 local walletShown = -1
 
 local page: Page? = nil
-local openedByWalking = false
 local motion: Timeline.Handle? = nil -- the window coming, going, or a new page filling up
 local gooSeen = false
 local source: GuiButton? = nil -- the button that opened the window
@@ -1024,6 +1023,9 @@ function Menus.open(name: string, section: string?)
 	if before and before.name == name and before.section == section then
 		return
 	end
+	if not before or before.name ~= name then
+		task.spawn(Menus.invoke, "MenuSeen", { page = name }) -- for the statistics (server/Journal)
+	end
 	clearPage()
 	if dressed ~= name then
 		stopMotion()
@@ -1034,7 +1036,6 @@ function Menus.open(name: string, section: string?)
 		Bus.fire("MenuShown", true)
 	end
 	if not before then
-		openedByWalking = false
 		Input.setContext("Menu", true)
 		shoulders.Enabled = true
 		local button, pressedAt = UI.pressed()
@@ -1057,7 +1058,6 @@ function Menus.close()
 	if paying then
 		paying:cancel()
 	end
-	openedByWalking = false
 	Input.setContext("Menu", false)
 	shoulders.Enabled = false
 	Cursor.hide("Menus") -- back to the game
@@ -1245,7 +1245,7 @@ function dress(name: string)
 		Cut = if shape.tall then 0 else 28,
 		Outline = if shape.tall then 0 else 5,
 		Shadow = if shape.tall then 0 else nil,
-		Active = true, -- a tap inside never reaches the dark cover
+		Active = true,
 		SelectionGroup = true,
 		SelectionBehaviorUp = Enum.SelectionBehavior.Stop,
 		SelectionBehaviorDown = Enum.SelectionBehavior.Stop,
@@ -1331,7 +1331,7 @@ function Menus.init()
 	gui.ClipToDeviceSafeArea = false -- upright the colours go on under the notch
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(turned)
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(turned)
-	UI.dim(gui, closeWithSound)
+	UI.dim(gui) -- a tap on it does nothing: only the cross closes a menu, or its key
 	UI.blurWhile("Menus", function()
 		return page ~= nil and gui.Enabled
 	end)
@@ -1345,13 +1345,7 @@ function Menus.init()
 	Bus.on("OpenMenu", function(name: string)
 		if not page and PAGES[name] then
 			Menus.open(name)
-			openedByWalking = page ~= nil
 			UI.deaf(WALK_IN) -- a jump must not buy what lies under the cursor
-		end
-	end)
-	Bus.on("CloseMenu", function()
-		if openedByWalking then
-			closeWithSound()
 		end
 	end)
 	Bus.on("RunStart", Menus.close)
@@ -1363,7 +1357,6 @@ function Menus.init()
 		end
 	end)
 	Input.on("Close", closeWithSound)
-	GuiService.MenuOpened:Connect(closeWithSound)
 	Input.onMode(function()
 		if page then
 			focus()

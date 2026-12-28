@@ -1,5 +1,5 @@
 --!strict
--- The HEROES page: who you can be, the bonus, the ability a run starts with and the ultimate, in words. Its second part is Menus/Style.
+-- The HEROES page: who you can be, the bonus, the ability a run starts with and the ultimate, in words. Its other parts, trails and kill effects, are Menus/Style.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -8,7 +8,10 @@ local UI = require(script.Parent.Parent.UI)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 
-local Page = { title = "HEROES", parts = { { section = "heroes", text = "HEROES" }, { section = "style", text = "STYLE" } } }
+local Page = {
+	title = "HEROES",
+	parts = { { section = "heroes", text = "HEROES" }, { section = "trail", text = "TRAILS" }, { section = "burst", text = "KILL EFFECTS" } },
+}
 
 type Info = { title: TextLabel, words: TextLabel }
 
@@ -59,8 +62,8 @@ local function buildInfo(side: Frame, x: number, y: number, wide: number, height
 end
 
 function Page.build(menu: any, area: Frame, section: string?): any
-	if section == "style" then
-		return Style.build(menu, area)
+	if section == "trail" or section == "burst" then
+		return Style.build(menu, area, section)
 	end
 	local profile: any = nil
 	local chosen: Weapons.Hero = Weapons.heroes[1]

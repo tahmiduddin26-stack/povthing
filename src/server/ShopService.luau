@@ -9,6 +9,7 @@ local Skills = require(ReplicatedStorage.Shared.Skills)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local DataService = require(script.Parent.DataService)
 local HubActions = require(script.Parent.HubActions)
+local Journal = require(script.Parent.Journal)
 local Progress = require(script.Parent.Progress)
 
 local TUTORIAL_MAX = 100
@@ -38,6 +39,7 @@ local function buyGun(player: Player, data: any): (boolean, string)
 		return false, message
 	end
 	profile.guns[gun.id] = 1
+	Journal.changed(player, "Gun", profile.gun, gun.id, "Bought")
 	profile.gun = gun.id
 	Progress.step(player, "First Gun Or Hero")
 	return true, `{gun.title} IS YOURS!`
@@ -56,6 +58,7 @@ local function buyHero(player: Player, data: any): (boolean, string)
 		return false, message
 	end
 	profile.heroes[hero.id] = true
+	Journal.changed(player, "Hero", profile.hero, hero.id, "Bought")
 	profile.hero = hero.id
 	Progress.step(player, "First Gun Or Hero")
 	return true, `{hero.title} IS YOURS!`
@@ -67,6 +70,7 @@ local function equipGun(player: Player, data: any): (boolean, string)
 	if not gun or not profile.guns[gun.id] then
 		return false, "NOT YOURS YET"
 	end
+	Journal.changed(player, "Gun", profile.gun, gun.id, "Equipped")
 	profile.gun = gun.id
 	DataService.changed(player)
 	return true, `{gun.title} EQUIPPED`
@@ -78,6 +82,7 @@ local function equipHero(player: Player, data: any): (boolean, string)
 	if not hero or not profile.heroes[hero.id] then
 		return false, "NOT YOURS YET"
 	end
+	Journal.changed(player, "Hero", profile.hero, hero.id, "Equipped")
 	profile.hero = hero.id
 	DataService.changed(player)
 	return true, `{hero.title} EQUIPPED`
@@ -224,6 +229,7 @@ local function setSetting(player: Player, data: any): (boolean, string)
 		if value ~= "portrait" and value ~= "landscape" then
 			return false, "NOT POSSIBLE"
 		end
+		Journal.screen(player, value)
 	elseif typeof(value) ~= "boolean" then
 		return false, "NOT POSSIBLE"
 	end
@@ -243,18 +249,29 @@ local function setTutorial(player: Player, data: any): (boolean, string)
 	return true, "SAVED"
 end
 
+-- for the statistics: this one took coins
+local function sells(handler: HubActions.Handler): HubActions.Handler
+	return function(player, data)
+		local ok, message = handler(player, data)
+		if ok then
+			Journal.bought(player)
+		end
+		return ok, message
+	end
+end
+
 function ShopService.init()
-	HubActions.handle("BuyGun", buyGun)
+	HubActions.handle("BuyGun", sells(buyGun))
 	HubActions.handle("EquipGun", equipGun)
-	HubActions.handle("UpgradeGun", upgradeGun)
-	HubActions.handle("BuyHero", buyHero)
+	HubActions.handle("UpgradeGun", sells(upgradeGun))
+	HubActions.handle("BuyHero", sells(buyHero))
 	HubActions.handle("EquipHero", equipHero)
-	HubActions.handle("BuyGadget", buyGadget)
+	HubActions.handle("BuyGadget", sells(buyGadget))
 	HubActions.handle("EquipGadget", equipGadget)
-	HubActions.handle("BuyPerk", buyPerk)
-	HubActions.handle("BuyStyle", buyStyle)
+	HubActions.handle("BuyPerk", sells(buyPerk))
+	HubActions.handle("BuyStyle", sells(buyStyle))
 	HubActions.handle("WearStyle", wearStyle)
-	HubActions.handle("BuyBoost", buyBoost)
+	HubActions.handle("BuyBoost", sells(buyBoost))
 	HubActions.handle("SetSetting", setSetting)
 	HubActions.handle("SetTutorial", setTutorial)
 end

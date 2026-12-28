@@ -1,7 +1,7 @@
 --!strict
 -- The living half of the rooftop hub: signs, shopkeepers, the PLAY portal, party pads, leaderboards, blimp and the sea of monsters below.
 -- Everything is built once, and only shown and animated while the local player is in the hub (no RunId attribute).
--- Walking up to a shop fires OpenMenu, walking away CloseMenu. Standing in the portal is watched by the server (HubService).
+-- Walking up to a shop fires OpenMenu, only the cross of the menu closes it. Standing in the portal is watched by the server (HubService).
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -788,11 +788,7 @@ local function checkStand(position: Vector3, humanoid: Humanoid)
 	if stand == menuOpen then
 		return
 	end
-	local before = menuOpen
 	menuOpen = stand
-	if before then
-		Bus.fire("CloseMenu")
-	end
 	if stand then
 		Bus.fire("OpenMenu", stand)
 	end
@@ -843,7 +839,6 @@ local function refreshActive()
 		connection = nil
 		if menuOpen then
 			menuOpen = nil
-			Bus.fire("CloseMenu")
 		end
 	end
 end
