@@ -84,7 +84,7 @@ local TOPS: { [string]: Vector3 } = {
 local GROUND: { [string]: number } = { Lagoon = 1.056 }
 -- the landing place is painted with the colour of the floor
 local TINTS = GroundColors.tints
-local HUB_FLOOR = Color3.fromHex("489035") -- the lawn of assets/blender/hubfloor.py
+local HUB_FLOOR = Color3.fromHex("449434") -- the lawn of assets/blender/hubfloor.py
 -- the landing place, a round patch of the arena's ground that rises a little out of the ball. Its own radius, its middle
 local PATCH, PATCH_AT = 0.82, 0.2015
 -- the hub's round plaza over the toy one: radius, top. The toy portal reaches up to HUB_HIGH

@@ -1,8 +1,8 @@
 """Hub floor: one calm toy lawn, 160 x 128 studs, cut into 5 x 4 tiles.
 
 Everything is painted from src/shared/HubLayout.luau: move a shop there and its place on the floor moves along.
-COLOUR RULES  the lawn has five greens in soft-edged patches, sunny on the hills and deep at their feet and round everything
-              that stands. Hand painted blades, clover, tiny flowers and pebbles on it, never louder than a shop.
+COLOUR RULES  the lawn is calm: one green that leans a little cooler here and warmer there, sunny on the hills, deeper at their
+              feet and round everything that stands. A few faint blades, nothing else painted on it (it was too busy once).
               One pale path with a turf edge, and one plain round base in its own colour under every shop, pad and trampoline.
               No strong yellow: that belongs to the PLAY portal.
 HILLS         low round caps of real ground (hubland.py builds them, the game walks on them as parts of big balls).
@@ -181,11 +181,10 @@ def height(X, Z):
 
 # ---------------------------------------------------------------- the picture
 # the game's light lifts everything towards white, so the picture is painted darker and stronger than it shall look
-LAWN = "#36902E"  # the ground
+LAWN = "#3A9430"  # the ground
 SHADY, COOL, WARM, SUNNY = "#2A7A33", "#2F8A48", "#5BA032", "#74B53C"  # its patches
-DEEP, FRESH, STONE = "#1F6A25", "#83C750", "#A9C3A0"  # grass strokes, pebbles
+FRESH = "#83C750"  # faint blades
 TURF = "#1C5A22"  # the cut edge of the lawn along the path and the bases
-PETALS = ("#FFF6E8", "#F5B6DC", "#C9B2F7")
 PATH, PATH_EDGE, SLAB = "#CDA05C", "#9C7038", "#E2BE82"
 PLAY, PADS, BOUNCE = "#FFB400", "#F07CBE", "#62B8F0"
 SHOPS = {"Weapons": "#E0581C", "Heroes": "#9560DC", "Perks": "#1FB4BE", "Pass": "#3F6CDC", "Store": "#D83E4A", "Index": "#7A4620", "Rewards": "#F58A70"}
@@ -227,52 +226,16 @@ def blade(x, lean, long, wide):
     return shape
 
 
-def grass(c, quiet):
-    """Everything stands upright for the game's camera, which never turns. `quiet`(x, z) = nothing grows here."""
+def grass(c):
+    """A few faint blades in loose drifts, no more: the plants of hubland.py are the detail. They stand upright for the camera, which never turns."""
     rng = np.random.default_rng(31)
     lush = smooth_noise(np.random.default_rng(77), c.X, c.Z, 15)
-
-    def thick(x, z):
-        i, j = int((z + HZ) * c.k), int((x + HX) * c.k)
-        return lush[min(max(i, 0), lush.shape[0] - 1), min(max(j, 0), lush.shape[1] - 1)]
-
-    for x, z in scatter(rng, 0.95):  # single strokes, in drifts: thick here, bare there
-        if rng.random() > thick(x, z) * 1.5 - 0.2:
+    for x, z in scatter(rng, 2.1):
+        i, j = min(int((z + HZ) * c.k), lush.shape[0] - 1), min(int((x + HX) * c.k), lush.shape[1] - 1)
+        if lush[i, j] < 0.55:
             continue
-        color = (DEEP, SHADY, FRESH, SUNNY)[rng.integers(4)]
-        c.stamp(x, z, 1.5, color, blade(0, rng.uniform(-0.35, 0.35), rng.uniform(0.5, 1.1), rng.uniform(0.08, 0.14)), rng.uniform(0.35, 0.8))
-    for x, z in scatter(rng, 4.2):  # tufts: a dark fan with a fresh one in front
-        if thick(x, z) < 0.42:
-            continue
-        size = rng.uniform(0.7, 1.25)
-        for color, n, long, spread in ((DEEP, 5, 1.25, 1.0), (FRESH, 3, 0.85, 0.6)):
-            for i in range(n):
-                side = (i / (n - 1) * 2 - 1) * spread
-                c.stamp(x, z, 2, color, blade(side * 0.34 * size, side * 0.55 * size, long * size * (1 - 0.35 * abs(side)) * rng.uniform(0.85, 1.1), 0.12 * size), 0.85)
-    for i, (x, z) in enumerate(scatter(rng, 9)):  # clover, pebbles and little families of flowers take turns
-        if i % 3 == 0:
-            for _ in range(5):
-                ox, oz = rng.normal(0, 0.9, 2)
-                for a in (90, 210, 330):
-                    dx, dz = ox + 0.24 * math.cos(math.radians(a)), oz - 0.24 * math.sin(math.radians(a))
-                    c.stamp(x + dx, z + dz, 0.5, DEEP, lambda X, Z: np.hypot(X, Z) - 0.23)
-                    c.stamp(x + dx, z + dz - 0.03, 0.5, WARM, lambda X, Z: np.hypot(X, Z) - 0.15)
-        elif i % 3 == 1:
-            for _ in range(rng.integers(3, 6)):
-                ox, oz, r = *rng.normal(0, 0.7, 2), rng.uniform(0.14, 0.34)
-                c.stamp(x + ox, z + oz + 0.1, 0.7, TURF, lambda X, Z, r=r: slab(X, Z, 0, 0, r * 1.3, r, r * 0.9), 0.8)
-                c.stamp(x + ox, z + oz, 0.7, STONE, lambda X, Z, r=r: slab(X, Z, 0, 0, r * 1.2, r * 0.85, r * 0.8))
-        else:
-            petal = PETALS[rng.integers(3)]
-            for _ in range(rng.integers(4, 8)):
-                ox, oz = rng.normal(0, 1.1, 2)
-                if quiet(x + ox, z + oz):
-                    continue
-                c.stamp(x + ox, z + oz + 0.12, 0.5, DEEP, lambda X, Z: np.hypot(X, Z) - 0.26, 0.7)
-                for a in range(5):
-                    dx, dz = 0.15 * math.cos(a * 1.2566), 0.15 * math.sin(a * 1.2566)
-                    c.stamp(x + ox + dx, z + oz + dz, 0.4, petal, lambda X, Z: np.hypot(X, Z) - 0.12)
-                c.stamp(x + ox, z + oz, 0.3, "#F0A63C", lambda X, Z: np.hypot(X, Z) - 0.09)
+        for side in (-0.22, 0, 0.22):
+            c.stamp(x, z, 1.5, FRESH if side else SUNNY, blade(side, side * 1.4, 0.75 - abs(side), 0.1), 0.3)
 
 
 def soft(d, wide):
@@ -284,14 +247,13 @@ def paint(k):
     """The whole floor with k pixels per stud."""
     c, at = Canvas(k, LAWN), Place()
     X, Z = c.X, c.Z
-    frayed = (smooth_noise(np.random.default_rng(3), X, Z, 1.1) - 0.5) * 0.10 + (smooth_noise(np.random.default_rng(4), X, Z, 0.35) - 0.5) * 0.05
-    for color, cell, seed, over, much in ((COOL, 24, 11, 0.68, 0.75), (WARM, 20, 12, 0.66, 0.8), (SHADY, 15, 13, 0.74, 0.7), (SUNNY, 13, 14, 0.85, 0.5)):
-        c.mix(np.clip((patches(seed, X, Z, cell) + frayed * 1.4 - over) * 11 + 0.5, 0, 1) * much, color)
+    for color, cell, seed, over, much in ((COOL, 34, 11, 0.62, 0.3), (WARM, 30, 12, 0.6, 0.42)):
+        c.mix(np.clip((patches(seed, X, Z, cell) - over) * 5 + 0.5, 0, 1) * much, color)
     # hills: sunny crowns, light on the side to the back, shade on the side to the camera and at the foot
     top = height(X, Z)
     step = max(1, k // 4)
     slope = (np.roll(top, -step, 0) - np.roll(top, step, 0)) * k / (2 * step)
-    c.mix(np.clip(top / 2.2, 0, 1) * 0.55 + np.clip(frayed * 4, -0.2, 0.2) * (top > 0.1), SUNNY)
+    c.mix(np.clip(top / 2.2, 0, 1) * 0.42, SUNNY)
     c.mix(np.clip(-slope * 0.9, 0, 0.45), SHADY)
     c.mix(np.clip(slope * 0.7, 0, 0.35), FRESH)
     foot = np.full_like(X, 1e6)
@@ -299,22 +261,17 @@ def paint(k):
         foot = np.minimum(foot, np.hypot(X - x, Z - z - 0.5) - r)
     c.mix(soft(np.abs(foot), 1.7) * 0.4 * (top < 0.5), SHADY)
     everywhere = np.full_like(X, -1)
-    c.grain(everywhere, 5, 0.04, 5)
-    c.grain(everywhere, 1.3, 0.035, 6)
+    c.grain(everywhere, 5, 0.02, 5)
     way, bases = path(X, Z, at), list(at.bases(X, Z))
     used = way
     for d, _ in bases:
         used = np.minimum(used, d)
 
-    def quiet(x, z):
-        i, j = int((z + HZ) * k), int((x + HX) * k)
-        return not (0 <= i < used.shape[0] and 0 <= j < used.shape[1]) or used[i, j] < 0.5
-
     # everything that stands on the lawn presses a soft shade into it
     c.mix(soft(used, 3.2) * 0.4, SHADY)
-    grass(c, quiet)
+    grass(c)
     # the path: worn in, with a bitten edge, a dark turf wall on its far side and flat stones in the sand
-    bite = (smooth_noise(np.random.default_rng(21), X, Z, 1.6) - 0.5) * 0.9 + (smooth_noise(np.random.default_rng(22), X, Z, 0.5) - 0.5) * 0.35
+    bite = (smooth_noise(np.random.default_rng(21), X, Z, 1.6) - 0.5) * 0.7
     d = way + bite
     c.fill(d - 0.28, TURF)
     c.fill(d, PATH_EDGE)
@@ -327,7 +284,7 @@ def paint(k):
     rng = np.random.default_rng(41)
     for x, z in scatter(rng, 1.5):
         i, j = int((z + HZ) * k), int((x + HX) * k)
-        if d[min(i, d.shape[0] - 1), min(j, d.shape[1] - 1)] > -0.75 or rng.random() < 0.55:
+        if d[min(i, d.shape[0] - 1), min(j, d.shape[1] - 1)] > -0.75 or rng.random() < 0.86:
             continue
         r = rng.uniform(0.16, 0.42)
         c.stamp(x, z + 0.09, 0.9, PATH_EDGE, lambda X, Z, r=r: slab(X, Z, 0, 0, r * 1.45, r, r * 0.85), 0.75)
