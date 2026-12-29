@@ -27,6 +27,7 @@ local Power = require(ReplicatedStorage.Shared.Power)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
+local Sea = require(game:GetService("ReplicatedFirst"):WaitForChild("First"):WaitForChild("Sea")) :: any
 
 type Goal = { title: string, page: string, price: number }
 
@@ -1189,7 +1190,8 @@ end
 
 local function show()
 	-- behind an open menu only the blurred hub is left
-	local visible = State.run == nil and player:GetAttribute("RunId") == nil and not Menus.isOpen()
+	-- the loading picture of big screens stands in the world (Sea.world): it hides nothing that lies on the screen
+	local visible = State.run == nil and player:GetAttribute("RunId") == nil and not Menus.isOpen() and not Sea.world
 	if root.Visible ~= visible then
 		root.Visible = visible
 		pads.Enabled = visible

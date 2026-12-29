@@ -16,6 +16,7 @@ local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
 local Weapons = require(Shared.Weapons)
 local Worlds = require(Shared.Worlds)
+local Sea = require(game:GetService("ReplicatedFirst"):WaitForChild("First"):WaitForChild("Sea")) :: any
 
 local Bus = require(script.Parent.Bus)
 local Autopilot = require(script.Autopilot)
@@ -850,8 +851,8 @@ end
 -- EVERY FRAME ------------------------------------------------------------------------------------------------------------
 
 local function step(dt: number)
-	if building then
-		return -- the flight holds the camera, or the curtain is down
+	if building or Sea.world then
+		return -- the flight or the loading picture holds the camera, or the curtain is down
 	end
 	local run = State.run
 	if not run then
