@@ -44,7 +44,7 @@ local DASH_TIPS = { Keyboard = "PRESS SHIFT TO DASH OUT OF TROUBLE", Gamepad = "
 local TIP_TIME = 3.6
 
 -- what stands in the hub loads behind the curtain, so nothing pops in once it is gone
-local HUB_SETS = { "hubbase", "hubshops", "npcs" } -- only what is in sight on arrival: the curtain waits for these
+local HUB_SETS = { "hubland", "hubplants", "hubbase", "hubshops", "npcs" } -- only what is in sight on arrival: the curtain waits for these
 -- the rest loads while the player walks around: what fills the menus, then what shows up without a warning in a fight
 local LATER_SETS = { "heroes", "loot", "arsenal", "gadgets", "parkour", "globes" }
 local LONGEST_WAIT = 7 -- seconds; a slow phone gets in anyway, the rest follows

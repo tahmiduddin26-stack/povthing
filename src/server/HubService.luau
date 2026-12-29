@@ -103,6 +103,11 @@ end
 local function buildFloor(parent: Instance)
 	local half, top = HubLayout.HALF, HubLayout.FLOOR
 	collider(Vector3.new(half.X * 2, 6, half.Y * 2), CFrame.new(0, top - 3, 0), false, parent).Name = "Floor"
+	for _, hill in HubLayout.hills() do
+		local ball = collider(Vector3.one * hill.across, CFrame.new(hill.at), false, parent)
+		ball.Shape = Enum.PartType.Ball
+		ball.Name = "Hill"
+	end
 	local h, inset = HubLayout.WALL_HEIGHT, HubLayout.RAIL_DEPTH
 	for side = -1, 1, 2 do
 		local a = collider(Vector3.new(half.X * 2, h, 4), CFrame.new(0, top + h / 2, side * (half.Y - inset + 2)), false, parent)

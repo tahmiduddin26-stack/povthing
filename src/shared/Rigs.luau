@@ -41,6 +41,8 @@ Rigs.assets = {
 	hollow_env = 72531252608826,
 	honey_env = 107935159601961,
 	hubbase = 75216735749425,
+	hubland = 98460745161067,
+	hubplants = 117987908167356,
 	hubshops = 76777422905115,
 	jungle_env = 83762637913526,
 	lab_env = 107513904791708,
@@ -3974,186 +3976,6 @@ Rigs.models = {
 			Body = { size = v(5.622, 5.024, 5.663), center = v(-0.247, 2.4, -0.169), joint = v(0, 0, 0) },
 		},
 	},
-	HubFloor11 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor12 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor13 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor14 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor21 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor22 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor23 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor24 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor31 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor32 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor33 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor34 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor41 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor42 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor43 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 0.3, 32), center = v(0, 1.85, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor44 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor51 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor52 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor53 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
-	HubFloor54 = {
-		set = "hubbase",
-		tris = 10,
-		height = 2,
-		radius = 16,
-		pieces = {
-			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
-		},
-	},
 	HubEdge = {
 		set = "hubbase",
 		tris = 536,
@@ -4299,6 +4121,258 @@ Rigs.models = {
 		radius = 14.9,
 		pieces = {
 			Body = { size = v(14, 19.082, 29.5), center = v(0, 9.459, 0.15), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand11 = {
+		set = "hubland",
+		tris = 396,
+		height = 4.332,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 4.331, 32), center = v(0, 2.166, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand12 = {
+		set = "hubland",
+		tris = 190,
+		height = 2,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand13 = {
+		set = "hubland",
+		tris = 190,
+		height = 2,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand14 = {
+		set = "hubland",
+		tris = 488,
+		height = 4.4,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 4.4, 32), center = v(0, 2.2, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand21 = {
+		set = "hubland",
+		tris = 436,
+		height = 3.476,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 3.476, 32), center = v(0, 1.738, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand22 = {
+		set = "hubland",
+		tris = 340,
+		height = 2.435,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 0.735, 32), center = v(0, 2.067, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand23 = {
+		set = "hubland",
+		tris = 442,
+		height = 3.566,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 1.866, 32), center = v(0, 2.633, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand24 = {
+		set = "hubland",
+		tris = 440,
+		height = 3.952,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 3.952, 32), center = v(0, 1.976, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand31 = {
+		set = "hubland",
+		tris = 520,
+		height = 3.766,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 3.766, 32), center = v(0, 1.883, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand32 = {
+		set = "hubland",
+		tris = 326,
+		height = 2.724,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 1.023, 32), center = v(0, 2.212, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand33 = {
+		set = "hubland",
+		tris = 380,
+		height = 2.694,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 0.993, 32), center = v(0, 2.197, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand34 = {
+		set = "hubland",
+		tris = 472,
+		height = 2.992,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.992, 32), center = v(0, 1.496, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand41 = {
+		set = "hubland",
+		tris = 412,
+		height = 2.962,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2.961, 32), center = v(0, 1.481, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand42 = {
+		set = "hubland",
+		tris = 378,
+		height = 2.904,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 1.204, 32), center = v(0, 2.302, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand43 = {
+		set = "hubland",
+		tris = 424,
+		height = 3.47,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 1.771, 32), center = v(0, 2.585, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand44 = {
+		set = "hubland",
+		tris = 418,
+		height = 3.864,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 3.863, 32), center = v(0, 1.932, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand51 = {
+		set = "hubland",
+		tris = 388,
+		height = 4.1,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 4.1, 32), center = v(0, 2.05, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand52 = {
+		set = "hubland",
+		tris = 190,
+		height = 2,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand53 = {
+		set = "hubland",
+		tris = 190,
+		height = 2,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 2, 32), center = v(0, 1, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubLand54 = {
+		set = "hubland",
+		tris = 490,
+		height = 4.284,
+		radius = 16,
+		pieces = {
+			Body = { size = v(32, 4.285, 32), center = v(0, 2.142, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubGrass = {
+		set = "hubplants",
+		tris = 92,
+		height = 1.01,
+		radius = 0.736,
+		pieces = {
+			Body = { size = v(1.281, 1.153, 1.108), center = v(0.096, 0.434, 0.065), joint = v(0, 0, 0) },
+		},
+	},
+	HubGrassTall = {
+		set = "hubplants",
+		tris = 118,
+		height = 1.786,
+		radius = 0.865,
+		pieces = {
+			Body = { size = v(1.591, 1.929, 1.517), center = v(-0.069, 0.822, 0), joint = v(0, 0, 0) },
+		},
+	},
+	HubFlowersWhite = {
+		set = "hubplants",
+		tris = 376,
+		height = 1.412,
+		radius = 1.057,
+		pieces = {
+			Body = { size = v(1.91, 1.556, 1.862), center = v(0.083, 0.634, 0.126), joint = v(0, 0, 0) },
+		},
+	},
+	HubFlowersPink = {
+		set = "hubplants",
+		tris = 376,
+		height = 1.318,
+		radius = 1.04,
+		pieces = {
+			Body = { size = v(1.905, 1.458, 1.867), center = v(0.088, 0.589, 0.101), joint = v(0, 0, 0) },
+		},
+	},
+	HubFlowersViolet = {
+		set = "hubplants",
+		tris = 374,
+		height = 1.564,
+		radius = 1.034,
+		pieces = {
+			Body = { size = v(1.905, 1.702, 1.867), center = v(0.062, 0.713, 0.101), joint = v(0, 0, 0) },
+		},
+	},
+	HubBush = {
+		set = "hubplants",
+		tris = 453,
+		height = 2.957,
+		radius = 2.655,
+		pieces = {
+			Body = { size = v(5.293, 3.309, 3.698), center = v(-0.008, 1.302, 0.307), joint = v(0, 0, 0) },
+		},
+	},
+	HubBushBloom = {
+		set = "hubplants",
+		tris = 634,
+		height = 2.957,
+		radius = 2.655,
+		pieces = {
+			Body = { size = v(5.293, 3.309, 3.698), center = v(-0.008, 1.302, 0.307), joint = v(0, 0, 0) },
+		},
+	},
+	HubStones = {
+		set = "hubplants",
+		tris = 137,
+		height = 1.087,
+		radius = 1.754,
+		pieces = {
+			Body = { size = v(3.049, 1.288, 2.121), center = v(0.229, 0.443, 0.078), joint = v(0, 0, 0) },
 		},
 	},
 	ShopWeapons = {

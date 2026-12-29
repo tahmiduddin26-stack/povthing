@@ -38,6 +38,7 @@ settings: { music, sfx, shake, flash: boolean } tutorial: number
 - `DataService`: `init()`, `get(player): Profile?`, `changed(player)`, `onLoaded(fn(player, profile))`. Failed load = never save that session.
 - `Progress`: `loadout(player): Stats.Loadout`, `finishRun(player, result): rewards` (`result = { level = index, win, time, kills, bosses, byMonster = { [model]: n }, coins, stars }`;
   returns `{ coins, accountXp, levelUps, stars, firstClear, unlocked = index?, newMonsters = { model } }`, already saved), `grant(player, { coins?, gun?, hero? }, why)`, `spend(player, price, why)`.
+- **The hub's ground:** `assets/blender/hubfloor.py` paints it and lists the hills (`HILLS`), `hubland.py` builds the tiles (`HubLand<column><row>`), `hubland.py --plan` checks that no hill touches a shop, path or pad and plants the garden into `shared/HubGround` (generated), `hubplants.py` models the plants. You walk on the hills as the tops of big invisible balls (`HubLayout.hills`). The plants are only drawn, by `client/Hub`. Moved a shop? Run `--plan`, `hubland.py`, upload, `rigs.py`.
 - `HubService`: builds the hub, spawns players there, pads. `RunService.start(players, levelIndex)` begins a run, `RunService.isPlaying(player)`; when a run ends the run code calls `HubService.returnPlayer(player)`.
 - `ShopService`, `RewardService`, `MonetizationService`, `LeaderboardService`: answer `HubAction` through `HubActions.handle(name, fn(player, data) -> (boolean, any))`.
 

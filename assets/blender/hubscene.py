@@ -19,7 +19,7 @@ from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
 TEXT = open(os.path.join(HERE, "..", "..", "src", "shared", "HubLayout.luau"), encoding="utf-8").read()
-SETS = ("hubbase", "hubshops", "npcs", "globes")
+SETS = ("hubland", "hubplants", "hubbase", "hubshops", "npcs", "globes")
 NUM = r"(-?[\d.]+)"
 cache = {}
 
@@ -98,7 +98,11 @@ WHITE, YELLOW, CREAM = (1, 1, 1), (1, 0.62, 0.03), (1, 0.88, 0.68)
 def tiles():
     for i in range(5):
         for j in range(4):
-            put(f"HubFloor{i + 1}{j + 1}", frame(-64 + 32 * i, -48 + 32 * j, 180, -2))
+            put(f"HubLand{i + 1}{j + 1}", frame(-64 + 32 * i, -48 + 32 * j, 180, -2))
+    garden = open(os.path.join(HERE, "..", "..", "src", "shared", "HubGround.luau"), encoding="utf-8").read()
+    for model, *v in re.findall(r'model = "(\w+)", x = %s, z = %s, y = %s, yaw = %s, scale = %s' % ((NUM,) * 5), garden):
+        x, z, y, yaw, scale = map(float, v)
+        put(model, frame(x, z, yaw, y), scale)
 
 
 def painted():

@@ -8,6 +8,8 @@ export type Shop = { menu: string, model: string, x: number, z: number, yaw: num
 export type Npc = { model: string, title: string, shop: string?, talk: string?, x: number?, z: number?, yaw: number?, wave: string, lift: Vector3 }
 export type Box = { size: Vector3, at: Vector3, round: boolean? }
 
+local HubGround = require(script.Parent.HubGround)
+
 local HubLayout = {}
 
 local v3, v2 = Vector3.new, Vector2.new
@@ -199,15 +201,25 @@ function HubLayout.cframe(x: number, z: number, yaw: number, y: number?): CFrame
 	return CFrame.new(x, HubLayout.FLOOR + (y or 0), z) * CFrame.Angles(0, math.rad(180 + yaw), 0)
 end
 
--- the floor is one big picture (assets/blender/hubfloor.py) cut into tiles: HubFloor<column><row>, 11 = back left
+-- the floor is one big picture (assets/blender/hubfloor.py) on low hills, cut into tiles: HubLand<column><row>, 11 = back left
 function HubLayout.tiles(): { Item }
 	local list: { Item } = {}
 	local size, count = HubLayout.TILE, HubLayout.TILES
 	for i = 1, count.X do
 		for j = 1, count.Y do
 			local x, z = (i - 0.5 - count.X / 2) * size, (j - 0.5 - count.Y / 2) * size
-			table.insert(list, { model = `HubFloor{i}{j}`, x = x, z = z, yaw = 180, y = -2 })
+			table.insert(list, { model = `HubLand{i}{j}`, x = x, z = z, yaw = 180, y = -2 })
 		end
+	end
+	return list
+end
+
+-- the balls whose tops are the hills, to walk on: where the middle is and how big across
+function HubLayout.hills(): { { at: Vector3, across: number } }
+	local list = {}
+	for _, hill in HubGround.hills do
+		local radius = (hill.r * hill.r + hill.h * hill.h) / (2 * hill.h)
+		table.insert(list, { at = v3(hill.x, HubLayout.FLOOR + hill.h - radius, hill.z), across = radius * 2 })
 	end
 	return list
 end

@@ -14,6 +14,7 @@ local Sticker = require(script.Parent.Sticker)
 local Swinger = require(script.Parent.Game.Swinger)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local HubGround = require(Shared:WaitForChild("HubGround"))
 local HubLayout = require(Shared:WaitForChild("HubLayout"))
 local Models = require(Shared:WaitForChild("Models"))
 local Monsters = require(Shared:WaitForChild("Monsters"))
@@ -868,6 +869,29 @@ local function refreshActive()
 	end
 end
 
+-- grass, flowers, bushes and stones: only to look at, so they are single pieces without a model round them
+local function buildGarden()
+	local garden = Instance.new("Folder")
+	garden.Name = "Garden"
+	for i, plant in HubGround.plants do
+		local rig = Rigs.models[plant.model]
+		if rig then
+			local body = rig.pieces.Body
+			local part = Models.piece(plant.model, "Body")
+			part.Name = "Plant"
+			part.CanQuery, part.CanTouch = false, false
+			part.CastShadow = plant.model == "HubStones" or string.find(plant.model, "Bush") ~= nil
+			part.Size = body.size * plant.scale
+			part.CFrame = HubLayout.cframe(plant.x, plant.z, plant.yaw, plant.y) * CFrame.new(body.center * plant.scale)
+			part.Parent = garden
+		end
+		if i % 60 == 0 then
+			task.wait()
+		end
+	end
+	garden.Parent = folder
+end
+
 function Hub.init()
 	player:GetAttributeChangedSignal("RunId"):Connect(refreshActive)
 	refreshActive()
@@ -890,6 +914,7 @@ function Hub.init()
 		buildDummies()
 		buildBlimp()
 		buildSea()
+		buildGarden()
 	end)
 end
 

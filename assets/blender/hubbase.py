@@ -1,6 +1,6 @@
 """Hub base: the floating rooftop home.
 
-COLOUR RULES  60% floor: hubfloor.py, one calm lawn. Nothing that stands on it is green, except leaves.
+COLOUR RULES  60% floor: hubfloor.py and hubland.py, the lawn and its hills. Nothing that stands on it is green, except leaves.
               30% furniture: stone, wood, violet, coral and aqua on rails, lamps, benches, planters.
               10% loud: only things you can use. Each has one colour of its own and a dark ring round its foot.
               PLAY yellow with orange = the solo portal, PARTY pink = the pads and nothing else, sky blue = trampolines.
@@ -19,7 +19,6 @@ from mathutils import Euler, Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import hubfloor
 import kit
 from kit import INK, shade
 
@@ -55,10 +54,6 @@ _material = kit.Painter.material
 
 
 def _lengthwise(self, tex):
-    if tex.startswith("floor:"):
-        if tex not in self.cache:
-            self.cache[tex] = _floor_paint(bpy.data.materials.new(tex), *map(int, tex.split(":")[1:]))
-        return self.cache[tex]
     fresh = tex not in self.cache
     mat = _material(self, tex)
     if fresh and tex == "wood":
@@ -348,60 +343,6 @@ def leaf(m, base, tip, width, color, lift=0.0, up=(0, 0, 1), thick=0.16, cup=0.3
     kw.setdefault("tex", "leaf")
     kw.setdefault("smooth", False)
     return m._add(bm, (0, 0, 0), (0, 0, 0), color, **kw)
-
-
-# ------------------------------------------------------------------ ground
-COLS, ROWS = 5, 4  # as HubLayout.TILES
-
-
-def _floor_paint(mat, col, row, step):
-    """Emission = this tile's part of the picture, looked up by position."""
-    k = 32
-    cut = hubfloor.picture(k)[(row - 1) * 32 * k : row * 32 * k, (col - 1) * 32 * k : col * 32 * k]
-    n = cut.shape[0] // step
-    cut = cut.reshape(n, step, n, step, 3).mean((1, 3), dtype=np.float32)[::-1] / 255
-    img = bpy.data.images.new("floor", n, n)
-    img.pixels.foreach_set(np.dstack([cut, np.ones((n, n), dtype=np.float32)]).ravel())
-    img.update()
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nt.nodes.clear()
-    geo, to, tex, em, out = (nt.nodes.new("ShaderNode" + kind) for kind in ("NewGeometry", "Mapping", "TexImage", "Emission", "OutputMaterial"))
-    to.inputs["Location"].default_value = (0.5, 0.5, 0)
-    to.inputs["Scale"].default_value = (1 / 32, 1 / 32, 0)
-    tex.image, tex.extension = img, "EXTEND"
-    nt.links.new(geo.outputs["Position"], to.inputs[0])
-    nt.links.new(to.outputs[0], tex.inputs[0])
-    nt.links.new(tex.outputs[0], em.inputs[0])
-    nt.links.new(em.outputs[0], out.inputs[0])
-    nt.nodes.new("ShaderNodeTexImage").name = "TARGET"
-    return mat
-
-
-def floor_tile(col, row):
-    """32 x 32 piece of the big picture in hubfloor.py. Drawn as seen from above: +X is the hub's +X, +Y its -Z."""
-    paint = f"floor:{col}:{row}:2"
-    kit.TEX.append(paint)
-
-    def build(m):
-        m.piece("Body")
-        bm = bmesh.new()
-        ring = ((-16, -16), (16, -16), (16, 16), (-16, 16))
-        top = [bm.verts.new((x, y, 2)) for x, y in ring]
-        bm.faces.new(top)
-        for i, edge in enumerate((row == ROWS, col == COLS, row == 1, col == 1)):  # the roof's own edge is 2 thick
-            a, b = ring[i], ring[(i + 1) % 4]
-            z = 0 if edge else 1.7
-            bm.faces.new([bm.verts.new((*p, h)) for p, h in ((a, z), (b, z), (b, 2), (a, 2))])
-        sheet(m, bm, "#808080", tex=paint)
-
-    build.__name__ = f"HubFloor{col}{row}"
-    S.model(tris=10, res=512)(build)
-
-
-for _col in range(1, COLS + 1):
-    for _row in range(1, ROWS + 1):
-        floor_tile(_col, _row)
 
 
 @S.model(tris=550, res=1024)
