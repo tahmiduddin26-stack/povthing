@@ -569,6 +569,7 @@ end
 
 local function moveEnemy(self: Horde, e: Enemy, dt: number)
 	local host, climb = self.host, self.climb
+	local calm = dt * (host.calm or 1) -- slower while somebody picks up a team mate. What has begun already goes on as it was announced
 	if e.kx ~= 0 or e.kz ~= 0 then
 		if not e.siege then
 			e.x += e.kx * dt
@@ -601,15 +602,16 @@ local function moveEnemy(self: Horde, e: Enemy, dt: number)
 		end
 		return
 	elseif e.siege then
-		climb:move(e, dt, e.speed * (if host.clock < e.slowUntil then 1 - e.slow else 1))
+		climb:move(e, calm, e.speed * (if host.clock < e.slowUntil then 1 - e.slow else 1))
 		return
 	end
 
 	if e.mind then
-		e.mind(e, dt)
+		e.mind(e, calm)
 		return
 	end
 
+	dt = calm
 	e.retarget -= dt
 	if e.retarget <= 0 or not e.target or not e.target.alive then
 		e.target = choose(self, e)

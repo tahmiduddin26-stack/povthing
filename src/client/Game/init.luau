@@ -887,6 +887,7 @@ local function step(dt: number)
 	Gates.step(dt)
 	Cheer.step(dt)
 	Rescue.step(dt)
+	MonsterView.calm = Rescue.calm
 	if closeUp > 0 then
 		closeUp -= dt
 		if closeUp <= 0 then

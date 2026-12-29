@@ -60,6 +60,7 @@ export type Entry = {
 local MonsterView = {}
 MonsterView.list = {} :: { Entry }
 MonsterView.byId = {} :: { [number]: Entry }
+MonsterView.calm = 1 -- how fast they move their limbs, see client/Rescue
 
 -- monsters are shown a moment late, so the next snapshot is already here when it is needed. Bad connections get more
 local DELAY_LEAST, DELAY_MOST = 0.15, 0.36
@@ -499,7 +500,7 @@ function MonsterView.step(clock: number, dt: number, player: Vector3)
 		tumble(e, math.abs(e.y - oy) / math.max(dt, 0.001), dt)
 		if climbing and not frozen then
 			e.yaw = angleTo(e.yaw, e.wall + math.sin(e.id) * 0.35, math.min(dt * 9, 1))
-			e.phase += dt * (1.1 + e.id % 4 * 0.15)
+			e.phase += dt * MonsterView.calm * (1.1 + e.id % 4 * 0.15)
 		elseif e.state == STATE.Tumble then
 			e.phase += dt * 1.6 -- limbs flail
 		elseif e.state == STATE.Sleep then
@@ -510,7 +511,7 @@ function MonsterView.step(clock: number, dt: number, player: Vector3)
 				tx, tz = vx, vz
 			end
 			e.yaw = angleTo(e.yaw, math.atan2(-tx, -tz), math.min(dt * 9, 1))
-			e.phase += dt
+			e.phase += dt * MonsterView.calm
 		end
 		if e.state == STATE.Attack then
 			e.attack = math.min(e.attack + dt / 0.8, 0.95)

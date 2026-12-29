@@ -1560,6 +1560,12 @@ local function rescuer(run: Run): Fighter?
 	return if wanted or not others then coming else nil -- the crew may have left meanwhile: then the run is theirs
 end
 
+-- the monsters slow down for a rescue, and wake up again after it
+local function calm(run: Run, dt: number, helping: boolean)
+	local now, step = run.host.calm or 1, (1 - P.ReviveCalm) * dt / P.ReviveCalmIn
+	run.host.calm = if helping then math.max(now - step, P.ReviveCalm) else math.min(now + step, 1)
+end
+
 local function stepFallen(run: Run, dt: number)
 	local standing = false
 	for _, f in run.fighters do
@@ -1577,13 +1583,13 @@ local function stepFallen(run: Run, dt: number)
 				local near: { Fighter } = {}
 				for _, other in run.fighters do
 					if other ~= f and not other.out and not other.down and not other.arriving then
-						if (other.target.x - f.target.x) ^ 2 + (other.target.z - f.target.z) ^ 2 < P.ReviveRange ^ 2 then
+						if (other.target.x - f.target.x) ^ 2 + (other.target.z - f.target.z) ^ 2 < (P.ReviveRange + P.ReviveLate) ^ 2 then
 							helped = true
 							table.insert(near, other)
 						end
 					end
 				end
-				f.reviveAt = math.max(f.reviveAt + (if helped then dt else -dt), 0)
+				f.reviveAt = math.max(f.reviveAt + (if helped then dt else -dt * P.ReviveFade), 0)
 				f.player:SetAttribute("Reviving", if helped then math.floor(f.reviveAt / P.ReviveTime * 15) / 15 else 0) -- in steps: everybody on the server gets it
 				if f.reviveAt >= P.ReviveTime then
 					revive(run, f, 0.5)
@@ -1599,6 +1605,7 @@ local function stepFallen(run: Run, dt: number)
 				end
 			end
 		end
+		calm(run, dt, next(helpers) ~= nil)
 		for _, f in run.fighters do
 			local left = helpers[f]
 			if left then

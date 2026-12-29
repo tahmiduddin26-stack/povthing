@@ -25,6 +25,7 @@ export type Host = {
 	planet: number, -- index in Worlds.list, piles grow faster on later planets
 	power: number,
 	clock: number,
+	calm: number?, -- share of their speed monsters have while somebody picks up a team mate, nil = all of it
 	plan: number, -- seconds of the plan so far, see RunService. How tough it is depends on this, not on the clock
 	targets: { Target },
 	shots: number?, -- so many in the air at once for one player, nil = Run.MaxShots

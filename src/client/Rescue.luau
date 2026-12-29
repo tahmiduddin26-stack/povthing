@@ -34,6 +34,7 @@ type Fallen = {
 type Helper = { player: Player, target: Player, weight: number, pull: number?, pose: (Outfit.Worn) -> () }
 
 local Rescue = {}
+Rescue.calm = 1 -- how fast the monsters are: slower while somebody helps, as on the server
 
 local P = GameConfig.Player
 local localPlayer = Players.LocalPlayer
@@ -425,7 +426,7 @@ local function stepFallen(s: Fallen, dt: number): boolean
 			end
 			s.noted = note
 		else
-			s.fill = math.max(s.fill - dt / P.ReviveTime, 0) -- as the server counts back
+			s.fill = math.max(s.fill - dt * P.ReviveFade / P.ReviveTime, 0) -- as the server counts back
 			s.noted = math.floor(s.fill * NOTES)
 		end
 	end
@@ -466,14 +467,20 @@ function Rescue.step(dt: number)
 			end
 		end
 	end
+	local helping = false
 	for _, s in table.clone(fallen) do
 		if not stepFallen(s, dt) then
 			remove(s)
+		elseif not s.up and (s.player:GetAttribute("Reviving") or 0) :: number > 0 then
+			helping = true
 		end
 	end
+	local change = (1 - P.ReviveCalm) * dt / P.ReviveCalmIn
+	Rescue.calm = if helping then math.max(Rescue.calm - change, P.ReviveCalm) else math.min(Rescue.calm + change, 1)
 end
 
 function Rescue.stop()
+	Rescue.calm = 1
 	for _, s in table.clone(fallen) do
 		remove(s)
 	end
