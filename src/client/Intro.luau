@@ -2,6 +2,8 @@
 -- The opening film, 8 seconds, in the real arena of the first run: a quiet garden, the floor breaks open and is full of
 -- monsters, the hero leaps, lands in the middle of them, and the name of the game stands there. The last picture is the
 -- first one of the fight, so nothing jumps. Everything is worked out from the clock: a skip only sets it forward.
+-- At the top of the leap time stops, the DASH button has turned into SMASH, and the film goes on when they press it. So everybody
+-- has pressed it once before the fight begins.
 --
 -- Intro.play(plan)   waits until it is over      Intro.stop()   called off
 
@@ -41,11 +43,16 @@ local BREAK = 1.75 -- cut: they come out of it, the closest ones first
 local BOSS = 2.75
 local CLOSE = 4 -- cut: they close in, the hero ducks
 local LEAP = 4.35
+local SMASH = 4.75 -- DASH turns into SMASH
+local SLOW = 4.95 -- time slows down, from here on the button can be pressed
+local TOP = 5.28 -- time stands still until they do
 local HIT = 5.75 -- lands, everything flies, the title
 local HOME = 6.35 -- the camera goes up to its place
 local CALM = 7.55 -- the title leaves
 local LENGTH = 8
 
+local CRAWL = 0.06 -- the slowest it gets on the way to the top
+local PATIENCE = 8 -- seconds at the top, then the hero smashes without them
 local SKIP_AFTER = 0.8
 local SKIP_TO = 7.3
 local RISE = 0.42 -- one monster out of the floor
@@ -142,6 +149,9 @@ local caption: TextLabel
 local title: Frame
 local hint: TextLabel
 local skipContext: InputContext
+local smashContext: InputContext
+local smash: { button: TextButton, disc: Frame, label: TextLabel, beckon: (boolean) -> (), finger: Frame }
+local pressed = false -- SMASH
 
 local moveParts: { BasePart } = {}
 local moveFrames: { CFrame } = {}
@@ -425,6 +435,54 @@ local function beats(floor: Vector3, guests: { Guest }): { Beat }
 	return list
 end
 
+-- THE BUTTON --------------------------------------------------------------------------------------------------------
+
+-- the hero is at the top and waits for them
+local function asking(t: number): boolean
+	return t >= SLOW and t < HIT and not pressed
+end
+
+function Intro.smash()
+	if not Intro.active or not asking(clock) then
+		return -- as DASH it is only there to be seen
+	end
+	pressed = true
+	Sound.play("Dash")
+	Vfx.flash(UI.Colors.White, 0.3, 0.15)
+	UI.pop(smash.button, 1.3)
+end
+
+local function stepButton(t: number)
+	local up, ask = t >= SMASH and t < HOME, asking(t)
+	smash.button.Visible = t >= BREAK and t < HIT + 0.25
+	local word = if up then "SMASH" else "DASH"
+	if smash.label.Text ~= word then
+		smash.label.Text = word
+		smash.disc.BackgroundColor3 = if up then UI.Colors.Orange else UI.Colors.Teal
+		if up then
+			UI.pop(smash.button, 1.35)
+		end
+	end
+	smash.disc.BackgroundTransparency = if up then 0 else 0.35
+	smash.beckon(ask)
+	smash.finger.Visible = ask
+	smash.finger.Position = UDim2.new(0.5, 0, 0, -14 - 12 * math.abs(math.sin(os.clock() * 5)))
+	if t >= SLOW and t < HIT then
+		caption.Visible = ask
+		local key = Input.glyph("Smart")
+		caption.Text = if key == "" then "TAP SMASH!" else `PRESS {key} TO SMASH!`
+	end
+	smashContext.Enabled = ask
+end
+
+-- how fast the film runs: slower and slower up to the top, and there it stands
+local function pace(t: number): number
+	if not asking(t) then
+		return 1
+	end
+	return if t >= TOP then 0 else math.max((TOP - t) / (TOP - SLOW), CRAWL)
+end
+
 -- the black bars come with the first picture and open for the fight
 local function frameBars(t: number)
 	local k = BAR * (1 - smooth(span(t, HOME + 0.6, LENGTH)))
@@ -451,6 +509,8 @@ local function finish()
 	end
 	Intro.active = false
 	skipContext.Enabled = false
+	smashContext.Enabled = false
+	smash.beckon(false)
 	screen.Enabled = false
 	GuiService.TouchControlsEnabled = true
 	ArenaView.reveal()
@@ -477,7 +537,7 @@ local function show(plan: Plan, mine: number)
 		return
 	end
 	local list = beats(floor, guests)
-	local nextBeat, cut = 1, 0
+	local nextBeat, cut, waited = 1, 0, 0
 	screen.Enabled = true
 	skipContext.Enabled = true
 	GuiService.TouchControlsEnabled = false
@@ -490,14 +550,25 @@ local function show(plan: Plan, mine: number)
 		if STUDIO then -- the attribute IntroSpeed on the player: 0.1 = ten times slower, 0 = stands still, to look at it
 			dt *= player:GetAttribute("IntroSpeed") or 1
 		end
+		if clock >= TOP and asking(clock) then
+			waited += dt
+			if waited > PATIENCE then
+				pressed = true
+			end
+		end
+		dt *= pace(clock)
 		clock += dt
+		if asking(clock) then
+			wantSkip = false -- a tap beside the button is meant for the button
+		end
 		if wantSkip and clock > SKIP_AFTER and clock < SKIP_TO then
 			clock = SKIP_TO
 			nextBeat = #list + 1 -- nothing of what was skipped is heard or seen
 			caption.Visible, hint.Visible, title.Visible = false, false, false
 		end
 		local t = clock
-		hint.Visible = t > SKIP_AFTER and t < HOME
+		hint.Visible = t > SKIP_AFTER and t < HOME and not asking(t)
+		stepButton(t)
 		while nextBeat <= #list and list[nextBeat].at <= t do
 			list[nextBeat].run()
 			nextBeat += 1
@@ -547,7 +618,7 @@ function Intro.play(plan: Plan)
 	Intro.stop()
 	local mine = token
 	Intro.active = true
-	clock, wantSkip = 0, false
+	clock, wantSkip, pressed = 0, false, false
 	caption.Visible, title.Visible, hint.Visible = false, false, false
 	frameBars(0)
 	local ok, problem = pcall(show, plan, mine)
@@ -618,18 +689,83 @@ local function buildScreen()
 		TextSize = 22,
 		Role = "title",
 		Stroke = 4,
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -40, 1, -24),
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 40, 1, -24),
 		Size = UDim2.fromOffset(240, 30),
-		TextXAlignment = Enum.TextXAlignment.Right,
+		TextXAlignment = Enum.TextXAlignment.Left,
 		Visible = false,
 		ZIndex = 5,
 		Parent = screen,
 	})
 end
 
+-- looks like the round button of the fight (client/Hud), a bit bigger, in the same corner
+local function buildButton()
+	local round = UI.new("UICorner", { CornerRadius = UDim.new(1, 0) })
+	local button = UI.new("TextButton", {
+		Name = "Smash",
+		Text = "",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -130, 1, -140),
+		Size = UDim2.fromOffset(150, 150),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		Selectable = false,
+		Visible = false,
+		ZIndex = 8,
+		Parent = screen,
+	}, { round })
+	local disc = UI.new("Frame", {
+		Name = "Box",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = UI.Colors.Teal,
+		ZIndex = 2,
+		Parent = button,
+	}, { round:Clone(), UI.stroke(5), UI.shadow(6, 5) })
+	local label = UI.label({ Text = "DASH", TextSize = 46, Role = "title", Stroke = 4, Fit = false, ZIndex = 4, Parent = button })
+	-- a fat arrow that hops above it
+	local finger = UI.new("Frame", {
+		Name = "Pointer",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Size = UDim2.fromOffset(80, 86),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 6,
+		Parent = button,
+	})
+	for layer, grow in { 7, 0 } do -- the dark edge, then the arrow
+		local color = if layer == 1 then UI.Colors.Line else UI.Colors.Yellow
+		UI.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 7 - grow),
+			Size = UDim2.fromOffset(28 + grow * 2, 40 + grow * 2),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = layer,
+			Parent = finger,
+		})
+		for i = 0, 8 do -- the head, in steps that get narrower
+			UI.new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 0, 40 + i * 4 - (if layer == 1 then 5 else 0)),
+				Size = UDim2.fromOffset(66 - i * 7 + grow * 2, 5 + (if layer == 1 then 10 else 0)),
+				BackgroundColor3 = color,
+				BorderSizePixel = 0,
+				ZIndex = layer,
+				Parent = finger,
+			})
+		end
+	end
+	Input.chip(button, "Smart", { Position = UDim2.new(0.5, 0, 1, 2) })
+	button.Activated:Connect(Intro.smash)
+	smash = { button = button, disc = disc, label = label, beckon = UI.beckon(disc), finger = finger }
+end
+
 function Intro.init()
 	buildScreen()
+	buildButton()
 	skipContext = UI.new("InputContext", { Name = "Intro", Priority = 3500, Sink = true, Enabled = false })
 	local action = UI.new("InputAction", { Name = "Skip", Type = Enum.InputActionType.Bool, Parent = skipContext })
 	for _, key in { Enum.KeyCode.Space, Enum.KeyCode.Return, Enum.KeyCode.ButtonA } do
@@ -637,6 +773,14 @@ function Intro.init()
 	end
 	action.Pressed:Connect(Intro.skip)
 	skipContext.Parent = ReplicatedStorage
+	-- the keys of the real one, and those of a jump: whoever hammers any of them meant this
+	smashContext = UI.new("InputContext", { Name = "IntroSmash", Priority = 3600, Sink = true, Enabled = false })
+	local hit = UI.new("InputAction", { Name = "Smash", Type = Enum.InputActionType.Bool, Parent = smashContext })
+	for _, key in { Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift, Enum.KeyCode.ButtonX, Enum.KeyCode.Space, Enum.KeyCode.ButtonA } do
+		UI.new("InputBinding", { Name = key.Name, KeyCode = key, Parent = hit })
+	end
+	hit.Pressed:Connect(Intro.smash)
+	smashContext.Parent = ReplicatedStorage
 	Input.onMode(function(mode)
 		hint.Text = if mode == "Touch" then "TAP TO SKIP" elseif mode == "Gamepad" then `{Input.glyph("Confirm")} TO SKIP` else "SPACE TO SKIP"
 	end)

@@ -468,7 +468,7 @@ local function decide(self: Horde, e: Enemy, t: Target, flat: number)
 	if role == "boss" or e.final then
 		BossMoves.next(self, e, t)
 	elseif role == "shooter" then
-		if flat < 46 and shotsAt(self, t) >= GameConfig.Run.MaxShots then
+		if flat < 46 and shotsAt(self, t) >= (self.host.shots or GameConfig.Run.MaxShots) then
 			e.cooldown = 0.5 + math.random() * 0.5 -- holds fire until some are gone
 		elseif flat < 46 then
 			local dx, dy, dz = aim(e, t)

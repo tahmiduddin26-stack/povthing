@@ -2,6 +2,8 @@
 -- A planet is played in 5 sectors. 1 to 4 each have so many monsters to clear, 5 is the final monster itself.
 -- Sector 1 is the plain start. 2 to 4 each have a twist, and every planet has its own three. The surge is the end of a sector.
 -- RunService plays them, the HUD shows them.
+-- The first planet is short: sectors 1 and 2, then right away 5. The code always says 5 for the boss (its arena, light, music and
+-- statistics hang on that number). What players read comes from `shown` and `count`.
 
 local Monsters = require(script.Parent.Monsters)
 
@@ -18,6 +20,8 @@ export type Twist = {
 	gem: number, -- so many sizes bigger
 	ring: number?, -- seconds between two rings that close in from all sides
 	elite: boolean?, -- one more of the big ones
+	ringAt: number?, -- one single ring, when this part of the sector is cleared
+	eliteAt: number?, -- a big one comes at this part
 }
 
 local Sectors = {}
@@ -26,6 +30,7 @@ Sectors.GIANT = 1.5 -- one size for all of them, so the client can get their bod
 
 Sectors.COUNT = 5
 Sectors.FIGHTS = 4 -- the ones before the final monster
+Sectors.Short = { [1] = 2 } :: { [number]: number } -- planet = its fights, where it is not FIGHTS
 Sectors.Focus = 0.7 -- part of the groups that follow the twist
 Sectors.RingSize = 16
 Sectors.RingRadius = 46
@@ -39,7 +44,41 @@ Sectors.SurgeShare = 0.32 -- a surge never fills more of a sector than this
 Sectors.Elites = { [2] = 0.25, [4] = 0.25 } :: { [number]: number } -- when in the sector a big one comes
 Sectors.HuntAt = 0.05
 
+-- how many fights a planet has before its final monster
+function Sectors.fights(planet: number): number
+	return Sectors.Short[planet] or Sectors.FIGHTS
+end
+
+-- all sectors of a planet, the final monster too
+function Sectors.count(planet: number): number
+	return Sectors.fights(planet) + 1
+end
+
+-- the sector a planet really has for this number: what lies behind its last fight is the final monster
+function Sectors.fit(planet: number, sector: number): number
+	return if sector > Sectors.fights(planet) then Sectors.COUNT else math.max(sector, 1)
+end
+
+-- the number players read
+function Sectors.shown(planet: number, sector: number): number
+	return math.min(sector, Sectors.count(planet))
+end
+
 Sectors.plain = { id = "Plain", title = "", from = 1, spawn = 1, hp = 1, speed = 1, size = 1, gem = 0 } :: Twist
+
+-- how the game begins: a bit of everything, so the first minute already looks like the game. The clock of it is in GameConfig.Swarm[1]
+Sectors.opening = {
+	id = "Opening",
+	title = "",
+	from = 1,
+	spawn = 1,
+	hp = 1,
+	speed = 1,
+	size = 1,
+	gem = 0,
+	ringAt = 0.3,
+	eliteAt = 0.55,
+} :: Twist
 
 Sectors.twists = {
 	{
@@ -110,7 +149,7 @@ function Sectors.plan(planet: number, regulars: { string }): { Twist }
 		local j = rng:NextInteger(1, i)
 		open[i], open[j] = open[j], open[i]
 	end
-	return { Sectors.plain, open[1], open[2], open[3] }
+	return { if planet == 1 then Sectors.opening else Sectors.plain, open[1], open[2], open[3] }
 end
 
 return Sectors

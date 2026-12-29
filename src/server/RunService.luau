@@ -41,11 +41,12 @@ local Swings = require(script.Parent.Swings)
 local Geysers = require(script.Parent.Geysers)
 
 local FLY_AFTER = 20 -- seconds on the results before a winning crew flies on by itself
+local CHOOSE_AFTER = 45 -- after a short planet they choose, CONTINUE or HUB. Nobody did: to the hub
 local HOME_AFTER = 25 -- and before anybody else is taken home
 local LOAD_TIME = 20 -- longest wait for slow devices
 local TRIP_TIME = 28 -- the same, with a flight on top
 local CHOOSING = 90 -- seconds more to load for who is still asked how to hold the phone
-local FILM_TIME = 12 -- and with the opening film
+local FILM_TIME = 20 -- and with the opening film, which waits for a press of SMASH
 
 local R = GameConfig.Run
 local P = GameConfig.Player
@@ -132,6 +133,7 @@ type Run = {
 	twists: { Sectors.Twist }, -- of sectors 1 to 4
 	bigs: { { at: number, model: string } }, -- clock when the big ones come
 	ringAt: number,
+	ringed: boolean, -- the single ring of this sector has come
 	surge: string?,
 	surgeAt: number,
 	bossCalled: boolean,
@@ -213,7 +215,7 @@ local function mostEnemies(run: Run): number
 end
 
 -- the first planet: more of them, and weaker (GameConfig.Swarm)
-local function swarm(run: Run): { many: number, hp: number, most: number, hurt: number, floor: number }?
+local function swarm(run: Run): { many: number, hp: number, most: number, hurt: number, floor: number, shots: number? }?
 	return if run.level.index == 1 then GameConfig.Swarm[run.sector] else nil
 end
 
@@ -658,6 +660,9 @@ local function pickModel(run: Run, twist: Sectors.Twist): string
 			return wanted[run.rng:NextInteger(1, #wanted)]
 		end
 	end
+	if swarm(run) then
+		return regulars[run.rng:NextInteger(1, #regulars)] -- the first planet shows all it has from the start
+	end
 	local open = math.clamp(2 + math.floor(run.host.plan / run.length * #regulars * 1.3), 2, #regulars)
 	return regulars[run.rng:NextInteger(1, open)]
 end
@@ -677,9 +682,9 @@ local function spawnFor(run: Run, twist: Sectors.Twist, model: string, x: number
 	e.gem = math.min(e.gem + twist.gem, 3)
 end
 
-local function group(run: Run, count: number, near: number?)
+local function group(run: Run, count: number, near: number?, kind: string?)
 	local twist = run.twists[run.sector] or Sectors.plain
-	local model = pickModel(run, twist)
+	local model = kind or pickModel(run, twist)
 	local x, z, t = spawnSpot(run)
 	if near and t then
 		local d = math.sqrt((x - t.x) ^ 2 + (z - t.z) ^ 2)
@@ -712,6 +717,9 @@ end
 local function callBig(run: Run, model: string, final: boolean)
 	local x, z = spawnSpot(run)
 	local hp = (1 + (present(run) - 1) * R.HpPerExtraPlayer) * (1 + run.host.plan / 60 * R.HpPerMinute * 0.5)
+	if final and Sectors.Short[run.level.index] then
+		hp *= GameConfig.ShortBoss
+	end
 	local e = run.horde:spawn(model, x, z, { final = final, hpScale = hp })
 	local boss = e.monster.tier == "boss"
 	if final then
@@ -722,7 +730,8 @@ end
 
 -- in seconds of the plan
 local function sectorEnd(run: Run, n: number): number
-	return run.length * n / Sectors.FIGHTS
+	local fights = Sectors.fights(run.level.index)
+	return run.length * math.min(n, fights) / fights
 end
 
 -- how many monsters one player has to clear in a sector: a share of all that would come in its time
@@ -731,7 +740,7 @@ local function quota(run: Run): number
 	if not twist then
 		return 0
 	end
-	local long = run.length / Sectors.FIGHTS
+	local long = run.length / Sectors.fights(run.level.index)
 	local minutes = (sectorEnd(run, run.sector) - long / 2) / 60
 	local surge = math.min(R.SurgeTime, long * Sectors.SurgeShare) * (R.SurgeSpawn - 1)
 	local count = (2.6 + minutes * 1.45) * twist.spawn * (long + surge) + (if twist.ring then Sectors.RingSize * long / twist.ring else 0)
@@ -766,7 +775,7 @@ end
 -- when the big ones of a sector come, and its surge: that one always ends together with the sector
 local function planSector(run: Run)
 	local n = run.sector
-	local begins, long = sectorEnd(run, n - 1), run.length / Sectors.FIGHTS
+	local begins, long = sectorEnd(run, n - 1), run.length / Sectors.fights(run.level.index)
 	local elites = run.level.elites
 	table.clear(run.bigs)
 	if Sectors.Elites[n] then
@@ -775,7 +784,13 @@ local function planSector(run: Run)
 	if run.twists[n].elite then
 		table.insert(run.bigs, { at = begins + long * Sectors.HuntAt, model = elites[(n // 2) % #elites + 1] })
 	end
-	run.ringAt = run.clock + 3
+	local eliteAt = run.twists[n].eliteAt
+	if eliteAt then
+		table.insert(run.bigs, { at = begins + long * eliteAt, model = elites[1] })
+	end
+	local weak = swarm(run)
+	run.host.shots = if weak then weak.shots else nil
+	run.ringAt, run.ringed = run.clock + 3, false
 	run.surge = nil
 	run.crew = math.max(present(run), 1)
 	run.need = quota(run) * run.crew
@@ -906,7 +921,7 @@ local function stepGate(run: Run)
 	end
 end
 
--- one sector is done: a small thank you, it is saved, and the way to the next one opens. After the fourth comes the final monster
+-- one sector is done: a small thank you, it is saved, and the way to the next one opens. After the last fight comes the final monster
 local function nextSector(run: Run)
 	run.lairs.world.pay(Sectors.Coins)
 	for _, f in run.fighters do
@@ -922,7 +937,7 @@ local function nextSector(run: Run)
 		send(run, "Surge", { phase = "off", seconds = 0 })
 	end
 	sweep(run)
-	run.sector += 1
+	run.sector = Sectors.fit(run.level.index, run.sector + 1)
 	run.gained = run.pendingLevels
 	saveSector(run)
 	local G, now = GameConfig.Gate, os.clock()
@@ -957,9 +972,11 @@ local function beginSector(run: Run)
 		planSector(run)
 		local weak = swarm(run)
 		for i = 1, math.round(3 * (if weak then weak.many else 1)) do
-			group(run, if weak then 5 else 3, 30 + (i - 1) % 3 * 5 + 5)
+			local kinds = run.level.regulars -- the first planet opens with some of each
+			group(run, if weak then 5 else 3, 30 + (i - 1) % 3 * 5 + 5, if weak and run.sector == 1 then kinds[(i - 1) % #kinds + 1] else nil)
 		end
 	else
+		run.host.shots = nil
 		run.bossCalled = true
 		callBig(run, run.level.final, true)
 	end
@@ -998,7 +1015,7 @@ local function stepWaves(run: Run, dt: number)
 	else
 		reshare(run)
 		local begins = sectorEnd(run, run.sector - 1)
-		run.host.plan = math.max(run.host.plan, begins + run.length / Sectors.FIGHTS * math.clamp(1 - run.left / run.need, 0, 1))
+		run.host.plan = math.max(run.host.plan, begins + run.length / Sectors.fights(run.level.index) * math.clamp(1 - run.left / run.need, 0, 1))
 		for i = #run.bigs, 1, -1 do
 			if run.host.plan >= run.bigs[i].at then
 				callBig(run, run.bigs[i].model, false)
@@ -1034,6 +1051,13 @@ local function stepWaves(run: Run, dt: number)
 	local ring = Sectors.RingSize * #upright(run)
 	if twist.ring and run.clock >= run.ringAt and #run.horde.list + ring <= cap and ring <= room then
 		run.ringAt = run.clock + twist.ring
+		closeRing(run, twist)
+		room -= ring
+	end
+
+	local once = twist.ringAt
+	if once and not run.ringed and not run.bossCalled and run.left <= run.need * (1 - once) and #run.horde.list + ring <= cap and ring <= room then
+		run.ringed = true
 		closeRing(run, twist)
 		room -= ring
 	end
@@ -1117,7 +1141,7 @@ end
 
 -- ULTIMATES -----------------------------------------------------------------------------------------------------------
 
--- damage in gun-seconds, freeze seconds, heal part, team heal, safe seconds. The radius is Weapons.ULT_RADIUS
+-- damage in gun-seconds (a boss loses that many percent of its health instead, see landUlt), freeze seconds, heal part, team heal, safe seconds. The radius is Weapons.ULT_RADIUS
 local ULTS = {
 	bubble = { damage = 9, push = 120, heal = 0.4 },
 	quake = { damage = 16, push = 70 },
@@ -1165,6 +1189,9 @@ local function landUlt(run: Run, f: Fighter)
 	local hero = Weapons.heroById[f.loadout.hero]
 	local u, radius = ULTS[hero.ult], Weapons.ULT_RADIUS[hero.ult]
 	local amount = gunPerSecond(f) * u.damage
+	-- bosses: a share of their health, whatever the gun, so no ultimate beats one alone. Of the health it has for one player:
+	-- a crew brings more ultimates
+	local bossShare = u.damage / 100 / (1 + (present(run) - 1) * R.HpPerExtraPlayer)
 	for _, e in table.clone(run.horde.list) do
 		local dx, dz = e.x - f.target.x, e.z - f.target.z
 		if dx * dx + dz * dz < (radius * f.stats.area) ^ 2 then
@@ -1174,7 +1201,7 @@ local function landUlt(run: Run, f: Fighter)
 			if u.push then
 				push(e, f.target.x, f.target.z, u.push)
 			end
-			damage(run, e, amount, f)
+			damage(run, e, if e.monster.tier == "boss" or e.final then e.maxHp * bossShare else amount, f)
 		end
 	end
 	if u.safe then
@@ -1438,6 +1465,8 @@ function RunService.finish(run: Run, win: boolean)
 	local to = onwardPlanet(run)
 	local locked = to ~= nil and #here > 0 and not RunService.canStart(here, to)
 	local onward = run.next ~= nil and not locked
+	local choose = onward and Sectors.Short[run.level.index] ~= nil
+	local seconds = if choose then CHOOSE_AFTER elseif onward then FLY_AFTER else HOME_AFTER
 	local team = {}
 	for _, f in run.fighters do
 		table.insert(team, { name = f.player.DisplayName, userId = f.player.UserId, kills = f.kills })
@@ -1455,13 +1484,14 @@ function RunService.finish(run: Run, win: boolean)
 				locked = locked, -- the planet FLY or TRY AGAIN goes to is too dangerous for this crew
 				power = power,
 				sector = if win then nil else savedSector(run.fighters, run.level.index), -- where TRY AGAIN goes on
-				seconds = if onward then FLY_AFTER else HOME_AFTER,
+				choose = choose, -- CONTINUE or HUB, nobody flies on by themself
+				seconds = seconds,
 			})
 		end
 	end
 	-- whoever does not press anything flies on after a win and goes home otherwise
-	task.delay(if onward then FLY_AFTER else HOME_AFTER, function()
-		if onward and flyOn(run) then
+	task.delay(seconds, function()
+		if onward and not choose and flyOn(run) then
 			return
 		end
 		if runs[run.id] then
@@ -2041,7 +2071,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		fighters = {},
 		state = "loading",
 		clock = 0,
-		length = R.Length,
+		length = R.Length * Sectors.fights(level.index) / Sectors.FIGHTS,
 		need = 1,
 		left = 1,
 		crew = 1,
@@ -2057,6 +2087,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		twists = Sectors.plan(level.index, level.regulars),
 		bigs = {},
 		ringAt = 0,
+		ringed = false,
 		surgeAt = 0,
 		bossCalled = false,
 		platforms = {},
@@ -2296,7 +2327,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 	local gentle = if firstTime then 1 else level.index + 1
 	run.hurtScale, run.hurtScaleCrew = R.DamageScale[gentle] or 1, R.DamageScaleCrew[gentle] or 1
 	if firstTime then
-		run.length = R.FirstRunLength
+		run.length = R.FirstRunLength * Sectors.fights(level.index) / Sectors.FIGHTS
 		run.lairs.world.length = run.length
 		run.golden.world.length = run.length
 	end

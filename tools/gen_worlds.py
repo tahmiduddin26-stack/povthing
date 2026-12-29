@@ -15,7 +15,7 @@ F = {
 COLOR = {"gardens":"7BE05A","sands":"F2B24B","docks":"8FE3FF","neon":"FF4FD8","molten":"FF7A2E","hollow":"A77BFF","candy":"FF9BC8","reef":"36D6C3","diner":"FFC83D","cosmos":"7CF23F"}
 # id (= kit prefix), title, family, colour, regulars in the order they join, mid elites, final, light (ambient, outdoor), space tint, ground under the tiles
 P = [
- ("Gardens","GLOOP GARDENS","gardens","7BE05A","Gloopling Sprout Buzzer Thornback Snagroot",[ "MamaGloop"],"Chompzilla","8A9C86","B8C8A8","blue","2E7A38"),
+ ("Gardens","GLOOP GARDENS","gardens","7BE05A","Gloopling Sprout Buzzer Thornback Snagroot Spitpod",[ "MamaGloop"],"Chompzilla","8A9C86","B8C8A8","blue","2E7A38"),
  ("Sands","SCORCH SANDS","sands","F2B24B","Bonelet DuneDog Scarab Cactoid Wrapshot",["Urnaconda"],"PharaohPinch","A08A70","D8B890","blue","B57A3C"),
  ("Shroom","MUSHROOM MOON","gardens","E86BFF","Shroomer Snailrod Gloopling Spitpod Sprout",["HedgeHulk"],"MamaGloop","948AA8","C0B4D8","violet","5A3A8C"),
  ("Docks","FROSTBITE DOCKS","docks","8FE3FF","Chilly Skidder Frostfly Snowbrute Barnaclunk",["Anchorfin"],"CaptainBrrr","8494B0","B4C8E0","blue","6FA8CC"),

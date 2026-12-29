@@ -554,7 +554,10 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 		end
 		flyLabel.Position = UDim2.fromOffset(12, if open then lay.word.y else 0)
 		flyLabel.Size = if open then UDim2.new(1, -24, 0, lay.word.high) else UDim2.new(1, -24, 1, 0)
-		solo.Text = if locked then "PERKS, GUNS AND HEROES HELP" elseif save then `SECTOR {save.sector} OF {Sectors.COUNT}, SAVED` else "PLAY SOLO"
+		solo.Text = if locked
+			then "PERKS, GUNS AND HEROES HELP"
+			elseif save then `SECTOR {Sectors.shown(i, save.sector)} OF {Sectors.count(i)}, SAVED`
+			else "PLAY SOLO"
 		flyLabel.Text = if locked
 			then `GET {UI.number(Power.missing(have, i))} MORE POWER`
 			elseif save then "CONTINUE"
@@ -572,7 +575,7 @@ local function buildCard(menu: any, area: Frame, chosen: () -> number): Card
 			flyLabel.Position = UDim2.fromOffset(12, lay.word.y)
 			flyLabel.Size = UDim2.new(1, -24, 0, lay.word.high)
 			solo.Visible = true
-			solo.Text = if locked then "NEED POWER" elseif save then `SECTOR {save.sector}` elseif open then "ON YOUR OWN" else ""
+			solo.Text = if locked then "NEED POWER" elseif save then `SECTOR {Sectors.shown(i, save.sector)}` elseif open then "ON YOUR OWN" else ""
 		end
 		UI.setVariant(fly, if locked then "gray" else "green")
 		UI.setEnabled(fly, open)

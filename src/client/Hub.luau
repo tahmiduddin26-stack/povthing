@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local Bus = require(script.Parent.Bus)
 local State = require(script.Parent.State)
+local Sticker = require(script.Parent.Sticker)
 local Swinger = require(script.Parent.Game.Swinger)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
@@ -54,6 +55,7 @@ local Hub = {}
 
 local player = Players.LocalPlayer
 local COUNT_LIFT, COUNT_SIZE = 5.5, 7 -- of the number over the portal, in studs
+local STICKER_AT = Vector3.new(0, 5, -5) -- seen from the shop: in front of the counter, where the purse at the top never covers it
 local LINGER = 3 -- seconds the roof stays after its people have left
 local folder = Instance.new("Folder")
 folder.Name = "HubLocal"
@@ -255,6 +257,29 @@ local function buildShops()
 		label(gui, string.upper(shop.menu), YELLOW, { 0.04, 0.03, 0.92, 0.94 }, 0.13)
 		floorText(cframe * CFrame.new(HubLayout.STAND - Vector3.new(0, 0, 0.5)), string.upper(shop.menu), Vector2.new(14, 4))
 	end
+end
+
+-- the sticker over the stand that has something for them: a free reward, or something they can pay for
+local function buildSticker()
+	local holder = ghostPart(Vector3.new(1, 1, 1), CFrame.new())
+	holder.Parent = folder
+	local board = Instance.new("BillboardGui")
+	board.Name = "Sticker"
+	board.Size = UDim2.fromOffset(260, 80)
+	board.LightInfluence = 0
+	board.Adornee = holder
+	board.Parent = holder
+	local show = Sticker.stick(board, { Position = UDim2.fromScale(0.5, 0.5) })
+	Sticker.keep(function(news)
+		local open = player:GetAttribute("RunId") == nil and news ~= nil and menuOpen ~= news.menu
+		show(if open then news else nil)
+		if news then
+			local shop = HubLayout.shop(news.menu)
+			holder.CFrame = HubLayout.cframe(shop.x, shop.z, shop.yaw) * CFrame.new(STICKER_AT)
+		end
+	end, function()
+		return true
+	end)
 end
 
 ---------------------------------------------------------------- the portal: the one way to play
@@ -847,6 +872,7 @@ function Hub.init()
 	player:GetAttributeChangedSignal("RunId"):Connect(refreshActive)
 	refreshActive()
 	buildShops()
+	buildSticker()
 	buildPortal()
 	buildCount()
 	Bus.on("Profile", refreshPlanet)

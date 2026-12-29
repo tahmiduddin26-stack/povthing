@@ -124,7 +124,7 @@ Worlds.list = {
 		title = "GLOOP GARDENS",
 		family = "gardens",
 		color = rgb("7BE05A"),
-		regulars = { "Gloopling", "Sprout", "Buzzer", "Thornback", "Snagroot" },
+		regulars = { "Gloopling", "Sprout", "Buzzer", "Thornback", "Snagroot", "Spitpod" },
 		elites = { "MamaGloop" },
 		final = "Chompzilla",
 		sky = { ambient = rgb("8A9C86"), outdoor = rgb("B8C8A8"), space = "blue", ground = rgb("2E7A38") },

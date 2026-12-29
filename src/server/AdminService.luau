@@ -108,7 +108,18 @@ local COMMANDS = {
 	end,
 	-- a visit as a new player on a server of its own, and back again. The real save is not touched
 	NewPlayer = function(player)
-		return Trial.go(player, not Trial.is(player))
+		local fresh = not Trial.is(player)
+		if RunService:IsStudio() then
+			if Runs.isPlaying(player) then
+				Runs.leave(player)
+				task.wait(2) -- back on the roof first
+			end
+			DataService.pretend(player, fresh)
+			if fresh then
+				task.defer(Runs.start, { player }, 1)
+			end
+		end
+		return Trial.go(player, fresh)
 	end,
 } :: { [string]: (Player, DataService.Profile, { [any]: any }) -> (boolean, string) }
 

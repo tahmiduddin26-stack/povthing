@@ -24,6 +24,7 @@ local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local HubLayout = require(ReplicatedStorage.Shared.HubLayout)
 local Planets = require(ReplicatedStorage.Shared.Planets)
 local Power = require(ReplicatedStorage.Shared.Power)
+local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -609,7 +610,7 @@ local function tripLines()
 	trip.verdict.frame.Visible = profile ~= nil
 	if profile then
 		local save = profile.saves[tostring(index)]
-		planet ..= if save then `  -  BACK TO SECTOR {save.sector}` else ""
+		planet ..= if save then `  -  BACK TO SECTOR {Sectors.shown(index, save.sector)}` else ""
 		showVerdict(index, profile)
 	end
 	trip.line.Text = if walking then `{planet}  -  WALK OUT TO CANCEL` else planet

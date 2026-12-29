@@ -305,14 +305,17 @@ end
 local function fillCard(new: Plan)
 	ridden = 0
 	local twist = Sectors.plan(new.level.index, new.level.regulars)[new.sector]
-	cardTitle.Text = `NEXT: SECTOR {new.sector} OF {Sectors.COUNT}`
+	local here, count = Sectors.shown(new.level.index, new.sector), Sectors.count(new.level.index)
+	cardTitle.Text = `NEXT: SECTOR {here} OF {count}`
 	if twist then
 		cardWords.Text = if twist.title ~= "" then `{twist.title}. {new.need} MONSTERS` else `{new.need} MONSTERS TO CLEAR`
 	else
 		cardWords.Text = `THE BOSS: {Monsters.byName[new.level.final].title}`
 	end
 	for i, pip in pips do
-		pip.BackgroundColor3 = if i < new.sector then UI.Colors.Teal elseif i == new.sector then UI.Colors.Yellow else UI.Colors.Line
+		pip.Visible = i <= count
+		pip.Position = UDim2.new(0.5, (i - 1 - count / 2) * 44 + 2, 0, 90)
+		pip.BackgroundColor3 = if i < here then UI.Colors.Teal elseif i == here then UI.Colors.Yellow else UI.Colors.Line
 	end
 	card.Visible = true
 	stepCard(0)
@@ -1117,7 +1120,6 @@ function SectorTrip.init()
 	})
 	for i = 1, Sectors.COUNT do
 		local pip = UI.new("Frame", {
-			Position = UDim2.new(0.5, (i - 1 - Sectors.COUNT / 2) * 44 + 2, 0, 90),
 			Size = UDim2.fromOffset(40, 12),
 			BorderSizePixel = 0,
 			ZIndex = 5,

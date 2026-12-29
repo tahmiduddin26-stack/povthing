@@ -18,7 +18,7 @@ local Trial = {}
 -- Players can write their own teleport data, but only a server can reserve one: both together can not be faked
 function Trial.is(player: Player): boolean
 	if RunService:IsStudio() then
-		return ServerStorage:GetAttribute("Trial") == true -- for tests, there is no teleport in Studio
+		return ServerStorage:GetAttribute("Trial") == true or player:GetAttribute("Trial") == true -- there is no teleport in Studio
 	elseif game.PrivateServerId == "" or game.PrivateServerOwnerId ~= 0 then
 		return false
 	end
@@ -26,9 +26,11 @@ function Trial.is(player: Player): boolean
 	return typeof(data) == "table" and (data :: any)[FLAG] == true
 end
 
+-- Studio stays on its server: AdminService swaps the save (DataService.pretend) and starts the first run
 function Trial.go(player: Player, fresh: boolean): (boolean, string)
 	if RunService:IsStudio() then
-		return false, "ONLY IN THE REAL GAME, NOT IN STUDIO"
+		player:SetAttribute("Trial", if fresh then true else nil)
+		return true, if fresh then "YOU ARE A NEW PLAYER NOW" else "BACK TO YOUR SAVE"
 	end
 	local options = Instance.new("TeleportOptions")
 	if fresh then

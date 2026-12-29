@@ -27,6 +27,7 @@ export type Host = {
 	clock: number,
 	plan: number, -- seconds of the plan so far, see RunService. How tough it is depends on this, not on the clock
 	targets: { Target },
+	shots: number?, -- so many in the air at once for one player, nil = Run.MaxShots
 	send: (name: string, data: any) -> (),
 	hurt: (target: Target, amount: number, boss: boolean?) -> (),
 	dropOf: (id: number) -> number, -- how far a platform has sunk

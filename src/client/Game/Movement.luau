@@ -165,7 +165,7 @@ local function smart()
 	end
 end
 
--- JUMP once more in the air is the double jump, on every planet. It never slams or dashes: that is the DASH/SLAM button
+-- JUMP once more in the air is the double jump, on every planet, and a third time is the slam. JUMP never dashes
 local function jumpRequest()
 	local now = os.clock()
 	local fresh = now - lastRequest > 0.12 -- holding the key repeats the request
@@ -188,6 +188,8 @@ local function jumpRequest()
 		r.AssemblyLinearVelocity = Vector3.new(v.X, P.AirJumpSpeed, v.Z)
 		Parkour.trick("Flip", if body.steer.Magnitude > 0.2 then body.steer else nil)
 		Bus.fire("DoubleJump", Movement.position)
+	elseif airJumps <= 0 and run.airborne and now - slamAt > P.SlamCooldown then
+		smart() -- high enough for a slam: just above the floor the press does nothing
 	end
 end
 

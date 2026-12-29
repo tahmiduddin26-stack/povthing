@@ -118,7 +118,20 @@ local function buildTimer()
 	})
 end
 
--- five little boxes under the timer: done, the one you are in fills up, still to come
+local pipsFor = 0 -- the planet the row is made for
+
+-- as many boxes as this planet has sectors, the last one is the final monster
+local function fitPips(planet: number)
+	pipsFor = planet
+	local count = Sectors.count(planet)
+	pipRow.Size = UDim2.fromOffset(count * (PIP + PIP_GAP) - PIP_GAP, 10)
+	for i, pip in pips do
+		pip.box.Visible = i <= count
+		pip.fill.BackgroundColor3 = if i == count then C.Pink else C.Teal
+	end
+end
+
+-- little boxes under the timer: done, the one you are in fills up, still to come
 local function buildPips()
 	pipRow = UI.new("Frame", {
 		Name = "Sectors",
@@ -172,9 +185,13 @@ local function buildPips()
 end
 
 local function stepPips(run: State.Run)
+	if pipsFor ~= run.level.index then
+		fitPips(run.level.index)
+	end
 	local cleared = if run.left and run.need then 1 - run.left / run.need else 0
+	local here = Sectors.shown(run.level.index, run.sector)
 	for i, pip in pips do
-		local share = if i < run.sector or run.boss then 1 elseif i > run.sector then 0 else math.clamp(cleared, 0, 1)
+		local share = if i < here or run.boss then 1 elseif i > here then 0 else math.clamp(cleared, 0, 1)
 		share = math.floor(share * PIP) / PIP -- only when a pixel changes
 		if pip.fill.Size.X.Scale ~= share then
 			pip.fill.Size = UDim2.fromScale(share, 1)
@@ -206,7 +223,7 @@ local function stepTimer(run: State.Run)
 	bossBar.frame.Visible = boss ~= nil
 	pipRow.Visible = boss == nil and not run.school
 	sectorLabel.Visible = pipRow.Visible
-	local where = `SECTOR {run.sector} OF {Sectors.COUNT}`
+	local where = `SECTOR {Sectors.shown(run.level.index, run.sector)} OF {Sectors.count(run.level.index)}`
 	if sectorLabel.Text ~= where then
 		sectorLabel.Text = where
 	end
@@ -548,7 +565,7 @@ local gadget: Round
 local hookBeckon: (boolean) -> ()
 local smartBeckon: (boolean) -> ()
 local ultBeckon: (boolean) -> ()
-local teachSlam = false -- client/Coach is explaining it: the button calls while it says SLAM
+local teachSlam = false -- client/Coach is explaining it: the button calls while it says SMASH
 local teachUlt = false -- the same for the ultimate
 local jump: Round -- only on a controller, a phone has Roblox's own
 local ultGlow: ImageLabel
@@ -657,7 +674,7 @@ local function stepButtons(run: State.Run)
 	stepSkill(gadget, run.skills.gadget, run.down)
 	if run.airborne ~= wasAirborne then
 		wasAirborne = run.airborne
-		smart.label.Text = if run.airborne then "SLAM" else "DASH"
+		smart.label.Text = if run.airborne then "SMASH" else "DASH"
 		smart.disc.BackgroundColor3 = if run.airborne then C.Orange else C.Teal
 	end
 	smartBeckon(teachSlam and run.airborne and not run.down)
@@ -1499,8 +1516,9 @@ local function listen()
 		announce("THE FLOOR IS MONSTERS!", "GET UP HIGH!", C.Orange, 1.7, "hazard")
 	end)
 	Bus.on("Sector", function(data)
-		if data.title then
-			announce(`SECTOR {data.n} OF {Sectors.COUNT}`, data.title, C.Teal, 1.6)
+		local run = State.run
+		if data.title and run then
+			announce(`SECTOR {data.n} OF {Sectors.count(run.level.index)}`, data.title, C.Teal, 1.6)
 		end
 	end)
 	Bus.on("Gate", function(data)
@@ -1518,7 +1536,7 @@ local function listen()
 			hush = false
 			if run and State.run == run and run.gate == gate then
 				local call = if data.n == Sectors.COUNT then "THE BOSS IS NEXT!" elseif show then show.call else ""
-				announce(`SECTOR {data.n - 1} CLEAR!`, `SAVED! {call}`, C.Teal, 1.5)
+				announce(`SECTOR {Sectors.shown(run.level.index, data.n) - 1} CLEAR!`, `SAVED! {call}`, C.Teal, 1.5)
 			end
 		end)
 	end)

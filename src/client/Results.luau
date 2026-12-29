@@ -15,6 +15,7 @@ local Input = require(script.Parent.Input)
 local Menus = require(script.Parent.Menus)
 local ScreenFx = require(script.Parent.ScreenFx)
 local State = require(script.Parent.State)
+local Sticker = require(script.Parent.Sticker)
 local StylePicture = require(script.Parent.StylePicture)
 local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
@@ -43,6 +44,7 @@ local RIGHT = WIDTH - COLUMN - 34 -- where the rewards start
 local COINS_Y, ACCOUNT_Y, MONSTERS_Y, TOMORROW_Y, VERDICT_Y = 56, 164, 214, 352, 404
 local RIBBON = 52 -- how far it sticks out over the window
 local FOOT_Y = 0 -- upright: the planet's name and the countdown, with the buttons after them
+local CHOICE = 310 -- wide: CONTINUE and HUB side by side
 local HOME_AFTER = 1.2 -- seconds: the picture between the planet and the hub
 local DEAF = 0.4 -- seconds without an answer to a tap: buttons are still being mashed from the fight
 
@@ -138,7 +140,7 @@ end
 
 -- instead of stars after a loss
 local function buildComfort(panel: Frame)
-	local close = State.run ~= nil and State.run.sector >= Sectors.FIGHTS
+	local close = State.run ~= nil and State.run.sector >= Sectors.fights(State.run.level.index)
 	UI.label({
 		Text = if close then "SO CLOSE!" else "GOOD FIGHT!",
 		TextSize = 54,
@@ -604,25 +606,6 @@ local function openAtHome(menu: string)
 	end)
 end
 
--- the first menu with something they can pay for that makes them stronger
-local function whereToUpgrade(): string?
-	local profile = State.profile
-	if not profile then
-		return nil
-	end
-	local level = profile.guns[profile.gun] or 1
-	if level < Weapons.GUN_LEVELS and profile.coins >= Weapons.gunUpgradeCost(Weapons.gunById[profile.gun], level) then
-		return "Weapons"
-	end
-	for _, perk in Weapons.perks do
-		local has = profile.perks[perk.id] or 0
-		if has < perk.max and profile.coins >= Economy.perkCost(perk, has) then
-			return "Perks"
-		end
-	end
-	return nil
-end
-
 -- a key or pad button may still be meant for the fight, so the first press only ends the show. A press on the button itself counts
 local function press(button: "main" | "side" | "home", direct: boolean?)
 	if not screen or os.clock() < deafUntil then
@@ -698,7 +681,7 @@ local function buildVerdict(panel: Frame, data: any)
 		band = "unsafe" -- a saved planet, which can always be gone on with
 	end
 	if not data.win and (band == "unsafe" or band == "danger") then
-		upgrade = whereToUpgrade()
+		upgrade = if State.profile then Sticker.upgrade(State.profile) else nil
 	end
 	local words = Power.looks[band].title
 	if data.locked then
@@ -712,12 +695,24 @@ local function buildVerdict(panel: Frame, data: any)
 	chip.set(band, words)
 end
 
+-- why the hub is worth a visit, on the button that goes there
+local function stickOn(button: GuiButton)
+	-- at its right end, beside the word: upright inside the button, wide it hangs over the edge, more so on the small one
+	local over = if upright then -90 elseif button.Size.X.Offset < 250 then 42 else 8
+	local tell = Sticker.stick(button, { Position = UDim2.new(1, over, 0.5, 0) })
+	Sticker.keep(tell, function()
+		return button:IsDescendantOf(game)
+	end)
+end
+
 local function buildButtons(panel: Frame, data: any)
 	onward = data.next ~= nil or not data.win
 	local alone = not onward
-	local word: string = if data.next
-		then `FLY TO {levelTitle(data.next)}`
-		elseif onward and (data.sector or 1) > 1 then `BACK TO SECTOR {data.sector}`
+	local choose = data.choose == true -- CONTINUE or HUB, both as big
+	local word: string = if choose
+		then "CONTINUE"
+		elseif data.next then `FLY TO {levelTitle(data.next)}`
+		elseif onward and (data.sector or 1) > 1 then `BACK TO SECTOR {Sectors.shown(data.level, data.sector)}`
 		elseif onward then "TRY AGAIN"
 		else "HUB"
 	local again = word
@@ -733,8 +728,8 @@ local function buildButtons(panel: Frame, data: any)
 		Variant = if gray then "gray" else "yellow",
 		Sound = if gray then false else nil,
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, if alone then 0 elseif upgrade then 6 else 30, 1, 2),
-		Size = UDim2.fromOffset(if alone then 330 elseif upgrade then 390 else 440, 84),
+		Position = UDim2.new(0.5, if choose then -34 elseif alone then 0 elseif upgrade then 6 else 30, 1, 2),
+		Size = UDim2.fromOffset(if choose then CHOICE elseif alone then 330 elseif upgrade then 390 else 440, 84),
 		TextSize = 50,
 		ZIndex = 8,
 		OnClick = function()
@@ -748,15 +743,16 @@ local function buildButtons(panel: Frame, data: any)
 	end
 	Input.chip(main, "Continue", { Position = UDim2.new(1, -4, 0, 4) })
 	if alone then
+		stickOn(main)
 		return
 	end
 	local side = UI.button({
 		Text = if not upgrade then "HUB" elseif refusal then "LOCKED" else again,
-		Variant = "navy",
+		Variant = if choose then "teal" else "navy",
 		AnchorPoint = CENTER,
-		Position = UDim2.new(0.5, if upgrade then 338 else 360, 1, 2),
-		Size = UDim2.fromOffset(if upgrade then 230 else 170, 68),
-		TextSize = if upgrade then 34 else 38,
+		Position = UDim2.new(0.5, if choose then 296 elseif upgrade then 338 else 360, 1, 2),
+		Size = UDim2.fromOffset(if choose then CHOICE elseif upgrade then 230 else 170, if choose then 84 else 68),
+		TextSize = if choose then 50 elseif upgrade then 34 else 38,
 		ZIndex = 8,
 		OnClick = function()
 			press("side", direct())
@@ -765,9 +761,10 @@ local function buildButtons(panel: Frame, data: any)
 	})
 	sideButton = side
 	if upright then
-		side.Position, side.Size = UDim2.new(0.5, 0, 0, FOOT_Y + 190), UDim2.fromOffset(COLUMN, 68)
+		side.Position, side.Size = UDim2.new(0.5, 0, 0, FOOT_Y + 190), UDim2.fromOffset(COLUMN, if choose then 88 else 68)
 	end
 	if not upgrade then
+		stickOn(side)
 		Input.chip(side, "Close", { Position = UDim2.new(1, -4, 0, 4) })
 	end
 	main.NextSelectionRight = side
@@ -794,7 +791,11 @@ local function countDown(frame: Frame, panel: Frame, data: any)
 		if screen ~= frame then
 			return
 		end
-		label.Text = `{if data.next and not data.locked then "TAKING OFF" else "BACK TO HUB"} IN {left}`
+		if data.choose then
+			label.Text = if left <= 10 then `BACK TO HUB IN {left}` else "" -- they take their time to choose
+		else
+			label.Text = `{if data.next and not data.locked then "TAKING OFF" else "BACK TO HUB"} IN {left}`
+		end
 		task.wait(1)
 	end
 end

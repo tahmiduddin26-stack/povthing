@@ -578,7 +578,7 @@ Weapons.heroes = {
 		order = 2,
 		stat = "slam",
 		amount = 0.6,
-		bonus = "+60% SLAM SIZE",
+		bonus = "+60% SMASH SIZE",
 		ability = "SpikeTrap",
 		ult = "quake",
 		ultTitle = "KING QUAKE",
@@ -721,7 +721,7 @@ Weapons.perks = {
 	{ id = "Coins", title = "GREED", blurb = "+5% COINS", stat = "coins", per = 0.05, max = 20, cost = 120, growth = 1.34, icon = "coin" },
 	{ id = "Xp", title = "BRAINS", blurb = "+3% EXPERIENCE", stat = "xp", per = 0.03, max = 20, cost = 120, growth = 1.34, icon = "book" },
 	{ id = "Magnet", title = "MAGNET", blurb = "+8% PICKUP RANGE", stat = "magnet", per = 0.08, max = 15, cost = 80, growth = 1.3, icon = "gem" },
-	{ id = "Slam", title = "SLAM", blurb = "+8% SLAM SIZE", stat = "slam", per = 0.08, max = 15, cost = 80, growth = 1.3, icon = "dumbbell" },
+	{ id = "Slam", title = "SMASH", blurb = "+8% SMASH SIZE", stat = "slam", per = 0.08, max = 15, cost = 80, growth = 1.3, icon = "dumbbell" },
 } :: { Perk }
 
 -- moves the player always has

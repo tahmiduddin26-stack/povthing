@@ -58,7 +58,7 @@ export type Profile = {
 }
 -- a planet that was left halfway: the sector to go on with, and what the hero had by then
 export type Save = { sector: number, level: number, xp: number, cards: { [string]: number } }
-type Session = { id: string, profile: Profile, blocked: string?, nextSave: number, closing: boolean }
+type Session = { id: string, profile: Profile, blocked: string?, nextSave: number, closing: boolean, real: Profile? }
 type Listener = (Player, Profile) -> ()
 
 local LOCK_EXPIRES = 300 -- a lock this old belongs to a server that died
@@ -285,7 +285,7 @@ local function write(player: Player, session: Session, release: boolean): boolea
 				if lost then
 					return nil
 				end
-				return { data = session.profile, lock = if release then nil else { id = session.id, at = os.time() } }, { player.UserId }
+				return { data = session.real or session.profile, lock = if release then nil else { id = session.id, at = os.time() } }, { player.UserId }
 			end)
 		end)
 		if ok and lost then
@@ -309,7 +309,7 @@ end
 -- can this session reach the store? (false after a failed load and in Studio without access)
 function DataService.canSave(player: Player): boolean
 	local session = sessions[player]
-	return session ~= nil and store ~= nil and session.blocked == nil
+	return session ~= nil and store ~= nil and session.blocked == nil and session.real == nil
 end
 
 -- saves now and waits for it
@@ -338,6 +338,23 @@ end
 function DataService.get(player: Player): Profile?
 	local session = sessions[player]
 	return if session then session.profile else nil
+end
+
+-- PLAY AS NEW in Studio, where nobody can go to another server: an empty save in the hand, the real one is put aside.
+-- Whatever is written meanwhile is the real one, untouched. false = back to it
+function DataService.pretend(player: Player, fresh: boolean)
+	local session = sessions[player]
+	if not session or not RunService:IsStudio() then
+		return
+	end
+	local real = session.real or session.profile
+	if fresh then
+		session.real, session.profile = real, newProfile()
+		session.profile.settings.screen = real.settings.screen -- they have chosen, and Studio is no phone
+	else
+		session.real, session.profile = nil, real
+	end
+	DataService.changed(player)
 end
 
 -- call after every change. The client gets one message per frame at most

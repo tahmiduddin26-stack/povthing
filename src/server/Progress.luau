@@ -330,7 +330,7 @@ function Progress.saved(player: Player, planet: number): DataService.Save?
 		end
 	end
 	return {
-		sector = math.clamp(math.floor(save.sector), 1, Sectors.COUNT),
+		sector = Sectors.fit(planet, math.clamp(math.floor(save.sector), 1, Sectors.COUNT)),
 		level = math.max(math.floor(tonumber(save.level) or 1), 1),
 		xp = math.max(tonumber(save.xp) or 0, 0),
 		cards = cards,

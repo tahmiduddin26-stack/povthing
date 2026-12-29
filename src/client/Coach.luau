@@ -311,7 +311,7 @@ local function learnSlam(mine: number, school: boolean)
 	local dashed, stopDash = hears("Dash")
 	local flow = ArenaView.flow
 	local key = Input.glyph("Smart")
-	say(if key == "" then "JUMP, THEN TAP SLAM" else `JUMP, THEN PRESS {key} TO SLAM`)
+	say(if key == "" then "JUMP, THEN TAP SMASH" else `JUMP, THEN PRESS {key} TO SMASH`)
 	-- many tap the hint itself: the first tap jumps, the next one slams
 	local wanted = false
 	onTap = function()
