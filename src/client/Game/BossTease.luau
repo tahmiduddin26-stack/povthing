@@ -20,13 +20,14 @@ local Vfx = require(script.Parent.Parent.Vfx)
 local Movement = require(script.Parent.Movement)
 
 local BossTease = {}
+BossTease.FLEE = 1.25 -- seconds before the gate opens: the same moment in which the gate begins to rise (client/Game/Gates)
 
 -- seconds
 local FALL = 0.5 -- it lands when the camera is back from the cheer
 local STAYS = 1.65 -- at least so long on the floor
 local STRIKE = 0.65 -- it hits so long before it flees
 local SWING = 0.55 -- to the hit, and as long after it
-local FLEE = 1.25 -- before the gate opens: the same moment in which the gate begins to rise (client/Game/Gates)
+local FLEE = BossTease.FLEE
 local DROP = 60 -- studs it falls
 local HIGH = 20 -- of the jump into the gate
 local MOUTH = 4 -- studs over the floor, where it vanishes

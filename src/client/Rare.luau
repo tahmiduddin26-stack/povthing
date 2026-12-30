@@ -492,6 +492,9 @@ function Rare.init()
 			goldenGone(data)
 		end
 	end)
+	Bus.on("ChestJackpot", function(data) -- client/Game/BossChest
+		jackpot(data.at, data.coins)
+	end)
 	Bus.on("Massacre", onMassacre)
 	Bus.on("Legendary", function(data)
 		waiting, waitedFrom = data, os.clock()

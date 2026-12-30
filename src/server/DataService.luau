@@ -55,6 +55,7 @@ export type Profile = {
 	-- invites (server/InviteService): who brought them (0 = nobody), seconds played since, already counted for that player;
 	-- count = friends they brought themself, claimed = the hero for it
 	friends: { by: number, time: number, done: boolean, count: number, claimed: boolean },
+	dryChests: number, -- boss chests since the last jackpot
 	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), screen a word, the others on or off
 	tutorial: number,
 	funnel: { [string]: boolean },
@@ -122,6 +123,7 @@ local function newProfile(): Profile
 		receipts = {},
 		starterPack = false,
 		friends = { by = 0, time = 0, done = false, count = 0, claimed = false },
+		dryChests = 0,
 		settings = { music = 1, sfx = 1, shake = true, flash = true, screen = "" }, -- flash = false: LESS FLASHING. screen: "portrait", "landscape", "" = not asked yet
 		tutorial = 0,
 		funnel = {},

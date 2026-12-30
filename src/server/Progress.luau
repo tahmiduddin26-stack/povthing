@@ -4,6 +4,8 @@
 
 local AnalyticsService = game:GetService("AnalyticsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Extras = require(ReplicatedStorage.Shared.Extras)
@@ -403,6 +405,22 @@ local function clearLevel(profile: Profile, level: number, stars: number): (numb
 		coins += Economy.RUN.StarCoins
 	end
 	return coins, before == 0, false
+end
+
+-- what is in the chest the boss loses after a sector, in level 1 coins. Never empty, and never for sale.
+-- For tests in Studio: the attribute ChestJackpot = true on ServerStorage
+function Progress.openChest(player: Player, rng: Random): { coins: number, jackpot: boolean }
+	local C = Sectors.Chest
+	local profile = DataService.get(player)
+	local dry = if profile then profile.dryChests else 0
+	local jackpot = rng:NextNumber() < C.Chance or dry + 1 >= C.Sure
+	if RunService:IsStudio() and ServerStorage:GetAttribute("ChestJackpot") == true then
+		jackpot = true
+	end
+	if profile then
+		profile.dryChests = if jackpot then 0 else dry + 1
+	end
+	return { coins = if jackpot then C.Jackpot else rng:NextInteger(C.Small[1], C.Small[2]), jackpot = jackpot }
 end
 
 -- what beating this planet pays at least, shown after every sector to play for: without the coins from the floor, the stars

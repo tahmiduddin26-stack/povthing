@@ -923,7 +923,6 @@ end
 
 -- one sector is done: a small thank you, it is saved, and the way to the next one opens. After the last fight comes the final monster
 local function nextSector(run: Run)
-	run.lairs.world.pay(Sectors.Coins)
 	for _, f in run.fighters do
 		if f.down and not f.out then
 			revive(run, f, 0.5) -- nobody stays behind
@@ -946,11 +945,17 @@ local function nextSector(run: Run)
 	run.state = "gate"
 	for _, f in run.fighters do
 		if not f.out then
+			local chest = Progress.openChest(f.player, run.rng)
+			if chest.jackpot then
+				f.jackpot += chest.coins -- the pickup limit does not touch it
+			else
+				f.coins += chest.coins
+			end
 			RunEvent:FireClient(f.player, "Gate", {
 				n = run.sector,
 				x = x,
 				z = z,
-				coins = Sectors.Coins,
+				chest = chest,
 				opens = G.Opens,
 				seconds = G.Opens + G.Time,
 				prize = Progress.prize(f.player, run.level.index),

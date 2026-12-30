@@ -19,6 +19,7 @@ export type Run = {
 	kills: number,
 	combo: number, -- kills in a row, resets after 2.5 s without one
 	coins: number,
+	hidden: number?, -- coins of a chest that is still shut, the counter leaves them out
 	xp: number,
 	xpNeed: number,
 	levelFull: boolean?, -- no more levels in this sector

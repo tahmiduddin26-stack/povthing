@@ -33,6 +33,7 @@ local Vfx = require(script.Parent.Vfx)
 local Anchors = require(script.Anchors)
 local ArenaView = require(script.ArenaView)
 local Arsenal = require(script.Arsenal)
+local BossChest = require(script.BossChest)
 local BossTease = require(script.BossTease)
 local CameraRig = require(script.CameraRig)
 local Gates = require(script.Gates)
@@ -145,6 +146,7 @@ local function clear()
 	end
 	table.clear(coming)
 	Cheer.stop()
+	BossChest.stop()
 	BossTease.stop()
 	Rescue.stop()
 	closeUp = 0
@@ -483,6 +485,7 @@ local function travel(data: any, late: boolean?)
 		table.clear(missed) -- after a late one, what already died in the new arena stays dead
 	end
 	Cheer.stop()
+	BossChest.leave()
 	BossTease.stop()
 	Rescue.stop()
 	closeUp = 0
@@ -597,10 +600,11 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		end
 	end,
 	Self = function(d, run)
-		if d.coins > run.coins then
-			Bus.fire("CoinGain", d.coins - run.coins)
+		local coins = d.coins - (run.hidden or 0)
+		if coins > run.coins then
+			Bus.fire("CoinGain", coins - run.coins)
 		end
-		run.coins, run.kills, run.revives = d.coins, d.kills, d.revives
+		run.coins, run.kills, run.revives = coins, d.kills, d.revives
 	end,
 	Platform = function(d)
 		ArenaView.touch(d.id, d.at, d.hold)
@@ -693,6 +697,11 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 			return gateAt
 		end)
 		BossTease.start(run.level, gateAt, d.opens, d.n == Sectors.COUNT)
+		run.hidden = d.chest.coins
+		BossChest.start(d.chest, gateAt, d.opens - BossTease.FLEE, function()
+			run.coins += run.hidden or 0
+			run.hidden = nil
+		end)
 		Bus.fire("Gate", d)
 	end,
 	Through = function(d, run)
@@ -893,6 +902,7 @@ local function step(dt: number)
 	ArenaView.step(clock, dt)
 	Gates.step(dt)
 	BossTease.step(dt)
+	BossChest.step(dt)
 	Cheer.step(dt)
 	Rescue.step(dt)
 	MonsterView.calm = Rescue.calm

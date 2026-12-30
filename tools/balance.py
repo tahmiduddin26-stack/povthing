@@ -198,7 +198,7 @@ class Player:
         coins_scale = cfg["scale"](target)
         kills = time * 4.2 * min(1, 0.55 + 0.2 * math.log1p(self.attack()))
         pickups = kills * 0.16 + (36 + 60 if win else 18 * (time > 90)) + 35
-        pickups += 6 * gates  # the end of every sector (Sectors.Coins)
+        pickups += 6 * gates  # the end of every sector (Sectors.Chest, on average)
         kept = min(pickups, 80) + max(pickups - 80, 0) * 0.25
         base = 75 if win else 35 * min(time / 90, 1)
         coins = (base + kept) * coins_scale

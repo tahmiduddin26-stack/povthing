@@ -38,7 +38,13 @@ Sectors.Quota = 0.5 -- monsters to clear: this part of all that would come in th
 Sectors.SurgeLeft = 0.4 -- the surge begins when this part of them is left
 Sectors.Stragglers = 3 -- so few may be out of reach at the end,
 Sectors.Patience = 14 -- they give up after so many seconds without a kill
-Sectors.Coins = 6 -- for everybody, at the end of each
+-- the chest at the end of each, everybody has their own (Progress.openChest). On average 6.3 coins: tools/balance.py counts on that
+Sectors.Chest = {
+	Small = { 3, 5 },
+	Jackpot = 40,
+	Chance = 0.05, -- of the jackpot
+	Sure = 30, -- the chest after so many small ones less one is a jackpot for certain
+}
 Sectors.Heal = 0.15 -- of the full health
 Sectors.SurgeShare = 0.32 -- a surge never fills more of a sector than this
 Sectors.Elites = { [2] = 0.25, [4] = 0.25 } :: { [number]: number } -- when in the sector a big one comes
