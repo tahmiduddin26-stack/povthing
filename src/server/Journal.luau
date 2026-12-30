@@ -6,7 +6,7 @@
 --
 -- Funnels   Minutes (each visit)     New Players (once per player, planets 1 to 4)     Run (each run from sector 1)
 --           Hub (each stay there)    Shop (each time a shop is opened)
--- Events    VisitEnded  PlanetStarted  GunAndHero  RunCoins  HeroChanged  GunChanged  MenuOpened  ScreenPicked
+-- Events    VisitEnded  PlanetStarted  GunAndHero  RunCoins  HeroChanged  GunChanged  MenuOpened
 --
 -- Studio sends nothing. For tests: attribute LogStats = true on ServerStorage prints every call.
 
@@ -210,10 +210,6 @@ function Journal.changed(player: Player, kind: string, from: string, to: string,
 	if from ~= to then
 		event(player, `{kind}Changed`, 1, { to, from, how })
 	end
-end
-
-function Journal.screen(player: Player, way: string)
-	event(player, "ScreenPicked", 1, { way })
 end
 
 local function menuSeen(player: Player, data: any): (boolean, any)

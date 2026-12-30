@@ -49,11 +49,15 @@ local CONTEXTS: { [string]: { priority: number, sink: boolean, actions: { [strin
 		sink = false,
 		actions = { Skip = { keys = {}, pad = { K.DPadUp } } },
 	},
-	-- a sector is done: CONTINUE or HUB
+	-- a sector is done: one of the two gates, or HUB
 	Gate = {
 		priority = 2600,
 		sink = false,
-		actions = { Onward = { keys = { K.E, K.Return }, pad = { K.ButtonX } }, Home = { keys = { K.H }, pad = { K.ButtonB } } },
+		actions = {
+			Door1 = { keys = { K.One, K.KeypadOne }, pad = { K.ButtonX } },
+			Door2 = { keys = { K.Two, K.KeypadTwo }, pad = { K.ButtonY } },
+			Home = { keys = { K.H }, pad = { K.ButtonB } },
+		},
 	},
 	-- everybody is down and somebody could still get up
 	Fallen = {

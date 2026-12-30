@@ -22,6 +22,9 @@ export type Twist = {
 	elite: boolean?, -- one more of the big ones
 	ringAt: number?, -- one single ring, when this part of the sector is cleared
 	eliteAt: number?, -- a big one comes at this part
+	door: string?, -- "big" or "many": which of the two gates may lead here (shared/Doors),
+	doorFrom: number?, -- from which planet, where it is not `from`
+	word: string?, -- and what stands on it
 }
 
 local Sectors = {}
@@ -92,6 +95,8 @@ Sectors.twists = {
 		title = "STAMPEDE! THEY ARE FAST",
 		roles = { runner = true, charger = true },
 		from = 1,
+		door = "many",
+		word = "STAMPEDE",
 		spawn = 1.3,
 		hp = 0.7,
 		speed = 1.25,
@@ -103,19 +108,48 @@ Sectors.twists = {
 		title = "GIANTS! FEW BUT HUGE",
 		roles = { tank = true, chaser = true },
 		from = 1,
+		door = "big",
+		word = "GIANTS",
 		spawn = 0.42,
 		hp = 2.4,
 		speed = 0.92,
 		size = Sectors.GIANT,
 		gem = 1,
 	},
-	{ id = "Ring", title = "SURROUNDED! BREAK OUT", from = 1, spawn = 0.75, hp = 1, speed = 1, size = 1, gem = 0, ring = 9 },
+	{
+		id = "Horde", -- only behind a gate
+		title = "CRAZY HORDE! THEY ARE EVERYWHERE",
+		from = math.huge,
+		doorFrom = 1,
+		door = "many",
+		word = "CRAZY HORDE",
+		spawn = 1.7,
+		hp = 0.55,
+		speed = 1.05,
+		size = 1,
+		gem = 0,
+	},
+	{
+		id = "Ring",
+		title = "SURROUNDED! BREAK OUT",
+		from = 1,
+		door = "many",
+		word = "SURROUNDED",
+		spawn = 0.75,
+		hp = 1,
+		speed = 1,
+		size = 1,
+		gem = 0,
+		ring = 9,
+	},
 	{
 		id = "Sky",
 		title = "LOOK UP! THEY FLY AND JUMP",
 		roles = { flyer = true, leaper = true },
 		needs = { flyer = true, leaper = true },
 		from = 2,
+		door = "many",
+		word = "FLYERS",
 		spawn = 1,
 		hp = 0.9,
 		speed = 1.1,
@@ -128,25 +162,60 @@ Sectors.twists = {
 		roles = { shooter = true, exploder = true },
 		needs = { shooter = true, exploder = true },
 		from = 3,
+		door = "many",
+		word = "SHOOTERS",
 		spawn = 0.8,
 		hp = 1,
 		speed = 1,
 		size = 1,
 		gem = 0,
 	},
-	{ id = "Hunt", title = "BIG GAME HUNT", from = 3, spawn = 0.8, hp = 1, speed = 1, size = 1, gem = 0, elite = true },
+	{
+		id = "Hunt",
+		title = "BIG GAME HUNT",
+		from = 3,
+		doorFrom = 1,
+		door = "big",
+		word = "BIG MONSTER",
+		spawn = 0.8,
+		hp = 1,
+		speed = 1,
+		size = 1,
+		gem = 0,
+		elite = true,
+	},
 } :: { Twist }
 
--- the twists of a planet's sectors 1 to 4, always the same for the same planet
+Sectors.byId = {} :: { [string]: Twist }
+for _, twist in Sectors.twists do
+	Sectors.byId[twist.id] = twist
+end
+
+-- does the planet have the monsters for it?
+function Sectors.fits(twist: Twist, regulars: { string }): boolean
+	local needs = twist.needs
+	if not needs then
+		return true
+	end
+	for _, model in regulars do
+		if needs[Monsters.byName[model].role] then
+			return true
+		end
+	end
+	return false
+end
+
+-- the big one of a hunt
+function Sectors.hunted(elites: { string }, sector: number): string
+	return elites[(sector // 2) % #elites + 1]
+end
+
+-- the twists of a planet's sectors 1 to 4, always the same for the same planet. From sector 2 on the gate the crew takes
+-- puts another one in its place (shared/Doors)
 function Sectors.plan(planet: number, regulars: { string }): { Twist }
 	local open = {}
 	for _, twist in Sectors.twists do
-		local fits = twist.needs == nil
-		for _, model in regulars do
-			local needs = twist.needs
-			fits = fits or (needs ~= nil and needs[Monsters.byName[model].role] == true)
-		end
-		if fits and planet >= twist.from then
+		if Sectors.fits(twist, regulars) and planet >= twist.from then
 			table.insert(open, twist)
 		end
 	end

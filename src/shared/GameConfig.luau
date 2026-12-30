@@ -57,13 +57,41 @@ local GameConfig = {
 		},
 		-- instead of the numbers in Camera. Lower for the gate and for the boss, and `Toward` them by this share of the way
 		Camera = {
-			Pitch = 47,
-			Upright = 55,
+			-- low and close with a wide lens: rocks, monsters and the horizon stand up in the picture. It sees as far behind the hero as a high one
+			Pitch = 26,
+			Distance = 39,
+			Fov = 62,
+			Upright = 38,
+			Across = 44, -- upright: studs from side to side
+			-- it turns after the hero. Follow = share of the angle per second, Most = degrees per second,
+			-- Running = studs per second from which on, Back = degrees: who runs towards the camera is not followed.
+			-- Calm = degrees it may be off, so it does not swing with every step. The boss and the open gate go first: it keeps them in
+			-- sight by itself, within Seen degrees of the middle, unless they are nearer than Close studs
+			Turn = {
+				Follow = 0.9,
+				Most = 30,
+				Sideways = 0.3, -- this share of it for who runs to the side
+				Calm = 12,
+				Seen = 26,
+				Ease = 0.22, -- seconds it takes to get up to a turning speed, and to stop
+				Steady = 1.2, -- per second: how fast a standing hero's shooting side counts
+				Seek = 42,
+				Close = 14,
+				Aside = 40, -- a standing hero: degrees from the middle to what the gun shoots at
+				Ride = 110,
+				Running = 9,
+				Back = 125,
+				Hands = 1.6,
+				Mouse = 0.32,
+				Touch = 0.42,
+				Stick = 140,
+			},
+			Flattest = 15, -- never lower than this, with everything added
 			Blend = 1.8,
-			Gate = { Pitch = 38, Upright = 46, Far = 1.05, Toward = 0.35, Most = 24 },
-			Boss = { Pitch = 31, Upright = 37, Far = 1.0, Toward = 0.35, Most = 22 },
+			Gate = { Pitch = 23, Upright = 35, Far = 1.1, Toward = 0.15, Most = 6 },
+			Boss = { Pitch = 22, Upright = 33, Far = 1.05, Toward = 0.25, Most = 9 },
 			-- when they are on this side of the hero, from `From` studs on and full after `Over` more: nearer to them, farther away, steeper by this share
-			Near = { From = 12, Over = 40, Toward = 0.6, Most = 48, Far = 0.25, Steeper = 0.4 },
+			Near = { From = 12, Over = 40, Toward = 0.35, Most = 16, Far = 0.25, Steeper = 0.4 },
 		},
 	},
 
@@ -123,6 +151,8 @@ local GameConfig = {
 		Lead = 5, -- looks a little ahead of the way you move
 		Smooth = 9,
 		Down = { Near = 0.5, Lift = 3 }, -- while my hero is down: how much of the usual distance is left, and studs up the picture, away from the revive card
+		-- the hub is walked in third person, with Roblox's own camera. HubPitch and HubDistance stay for the shows up there
+		Walk = { Distance = 30, Pitch = 16, Min = 14, Max = 50, Fov = 70 },
 		HubPitch = 38,
 		HubDistance = 52,
 		Upright = { Across = 56, Pitch = 68, HubAcross = 40, HubPitch = 46 }, -- a phone held upright: studs from side to side
@@ -163,8 +193,8 @@ local GameConfig = {
 		Rest = 10, -- the same after the first one went in
 		Reach = 7, -- studs from its middle
 		TripTime = 18, -- longest wait for slow devices
-		Near = { 11, 15 }, -- so far from the crew it opens: right next to them
-		Room = 7, -- clear floor around it
+		Room = 7, -- clear floor around both
+		View = 28, -- and in front of them, where the camera looks from
 		Exit = { x = 0, z = 12 }, -- in the new area, right behind the place where heroes land
 	},
 	-- joining a run that is going (server/Joins)
@@ -313,6 +343,28 @@ local GameConfig = {
 		FallDamage = 0.35, -- part of its health for ten studs, never kills
 		Setback = 0.35, -- layers a pile loses for every monster that falls because one below it died
 		Stun = 0.7, -- seconds on its back
+	},
+
+	-- rocks that break, see shared/Brittle. Wear goes from 0 to 1
+	Brittle = {
+		Least = 3, -- on one map, but for the arena of the boss
+		Most = 4,
+		Tries = 200, -- to find room for one more
+		Far = 100, -- studs from the middle
+		Middle = 52, -- and no closer than this
+		Gap = 6, -- room all round it
+		Half = { 7, 11 },
+		Top = { 6.5, 10.5 },
+		Stages = 3, -- how often it cracks before it goes
+		Stand = 13, -- seconds a hero can stand on it
+		Rest = 0.6, -- seconds between two hits that count, whole packs land at once. A boss always counts
+		Gentle = 1.6, -- and it takes this much more in the first two sectors of planet 1
+		Mend = 0.02, -- wear forgotten per second while nobody is on it
+		Bolt = 0.05, -- one shot
+		Big = 0.1, -- a shot of an elite or a boss
+		Blast = 0.05, -- a monster lands or slams next to it
+		Boss = 0.34, -- a boss does
+		Last = 1.3, -- seconds it shakes before it breaks
 	},
 
 	-- Staying on one high spot heats it up, from 0 to 1 (server/Camp). At 0 nothing changes.

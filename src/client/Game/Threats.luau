@@ -67,6 +67,20 @@ function Threats.bolt(d: any, clock: number)
 	table.insert(bolts, { part = part :: BasePart, x = d.x, y = d.y, z = d.z, dx = d.dx, dy = d.dy, dz = d.dz, ends = clock + d.life })
 end
 
+-- a rock was in its way: the one closest to this spot ends here
+function Threats.stop(x: number, y: number, z: number)
+	local best, near = nil, 6
+	for _, b in bolts do
+		local d = (Vector3.new(b.x, b.y, b.z) - Vector3.new(x, y, z)).Magnitude
+		if d < near then
+			best, near = b, d
+		end
+	end
+	if best then
+		best.ends = 0
+	end
+end
+
 function Threats.circle(d: any)
 	Vfx.telegraphCircle(origin + Vector3.new(d.x, (d.y or 0) + 0.35, d.z), d.radius, d.time)
 end

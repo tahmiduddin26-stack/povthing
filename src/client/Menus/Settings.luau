@@ -1,15 +1,13 @@
 --!strict
--- The SETTINGS page: how loud music and sounds are, screen shake, less flashing, the tutorial once more, which way round the screen is (phones), codes, and test buttons for admins (the server checks them again).
+-- The SETTINGS page: how loud music and sounds are, screen shake, less flashing, the tutorial once more, codes, and test buttons for admins (the server checks them again).
 -- Two columns, upright one under the other.
 
 local Players = game:GetService("Players")
-local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Sound = require(script.Parent.Parent.Sound)
 local UI = require(script.Parent.Parent.UI)
-local Screen = require(ReplicatedFirst:WaitForChild("First"):WaitForChild("Screen")) :: any
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
 type Toggle = { key: string, flipped: boolean, button: TextButton, label: TextLabel }
@@ -20,8 +18,6 @@ type Places = {
 	volume: { title: Box, less: Box, bar: Box, more: Box, titleText: number },
 	toggle: { title: Box, button: Box, titleText: number },
 	training: Box,
-	trainingShared: Box, -- beside the screen button
-	screen: Box,
 	codes: Box,
 	input: Box,
 	redeem: Box,
@@ -77,8 +73,6 @@ local function wide(): Places
 		volume = { title = box(20, 0, 130, 73), less = box(152, 8, 58, 56), bar = box(222, 14, 196, 44), more = box(430, 8, 58, 56), titleText = 30 },
 		toggle = { title = box(20, 0, 290, 73), button = box(340, 9, 144, 56), titleText = 32 },
 		training = box(0, under, 500, 68),
-		trainingShared = box(0, under, 176, 68),
-		screen = box(188, under, 312, 68),
 		codes = box(520, 0, 540, 176),
 		input = box(18, 80, 330, 68),
 		redeem = box(366, 82, 156, 64),
@@ -114,8 +108,6 @@ local function tall(area: Frame, admin: boolean): Places
 		},
 		toggle = { title = box(20, 0, width - 260, row), button = box(width - 220, top, 204, control), titleText = 36 },
 		training = box(0, under, width, row),
-		trainingShared = box(0, under, 250, row),
-		screen = box(264, under, width - 264, row),
 		codes = box(0, codes, width, codesHigh),
 		input = box(18, 80, width - 230, codesHigh - 100),
 		redeem = box(width - 194, 80, 176, codesHigh - 100),
@@ -273,43 +265,18 @@ end
 
 -- the opening film and the training once more
 local function buildTraining(menu: any, area: Frame, places: Places)
-	local handheld = Screen.handheld() -- shares its row with the screen button
-	local at = if handheld then places.trainingShared else places.training
 	local button, label
 	button, label = UI.button({
 		Name = "Training",
-		Text = if handheld then "TUTORIAL" else "PLAY THE TUTORIAL",
+		Text = "PLAY THE TUTORIAL",
 		TextSize = 32,
-		Position = at.at,
-		Size = at.size,
+		Position = places.training.at,
+		Size = places.training.size,
 		OnClick = function()
 			menu.act({ button = button, label = label, name = "Training", quiet = true })
 		end,
 		Parent = area,
 	})
-end
-
--- phones and tablets: hold the game upright or on its side. client/ScreenChoice turns the screen when it is saved
-local function buildScreen(menu: any, area: Frame, places: Places): (any) -> ()
-	if not Screen.handheld() then
-		return function() end
-	end
-	local button, label
-	button, label = UI.button({
-		Name = "Screen",
-		Variant = "teal",
-		TextSize = 30,
-		Position = places.screen.at,
-		Size = places.screen.size,
-		OnClick = function()
-			local other = if Screen.mode == "portrait" then "landscape" else "portrait"
-			menu.act({ button = button, label = label, name = "SetSetting", data = { key = "screen", value = other }, quiet = true })
-		end,
-		Parent = area,
-	})
-	return function(settings: any)
-		label.Text = if settings.screen == "landscape" then "SCREEN: LANDSCAPE" else "SCREEN: PORTRAIT" -- "" = upright so far
-	end
 end
 
 local function buildCodes(menu: any, area: Frame, places: Places)
@@ -414,7 +381,6 @@ function Page.build(menu: any, area: Frame): any
 	local volumes = buildVolumes(menu, area, places)
 	local toggles = buildToggles(menu, area, places)
 	buildTraining(menu, area, places)
-	local showScreen = buildScreen(menu, area, places)
 	buildCodes(menu, area, places)
 	if admin then
 		buildAdmin(menu, area, places)
@@ -422,7 +388,6 @@ function Page.build(menu: any, area: Frame): any
 	return {
 		first = volumes[1].first,
 		refresh = function(profile: any)
-			showScreen(profile.settings)
 			for _, volume in volumes do
 				if not volume.busy() then
 					volume.show(tonumber(profile.settings[volume.key]) or 1)

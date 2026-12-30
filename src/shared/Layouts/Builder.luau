@@ -41,6 +41,7 @@ export type Platform = {
 	angle: number, -- cannons: launch direction, degrees
 	bottom: number?, -- Solid, Rock: where its box begins, nil = the floor
 	root: number?, -- Rock: the lowest one of its pile
+	brittle: boolean?, -- Rock: wears out and breaks, see shared/Brittle
 }
 export type Scenery = { x: number, z: number, bottom: number, top: number, half: number, halfZ: number } -- solid. Its top can be a perch
 export type FeatureKind = "Zip" | "Rail" | "Bar" | "Wall" | "Net" | "Fan" | "Ring" | "Ramp" | "Tube" | "Portal" | "Geyser" | "WheelFrame" | "Arm"

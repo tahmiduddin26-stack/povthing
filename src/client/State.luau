@@ -4,6 +4,7 @@
 
 local Bus = require(script.Parent.Bus)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Doors = require(ReplicatedStorage.Shared.Doors)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 export type Boss = { title: string, hp: number, elite: boolean, phase: number } -- hp is 0..1, phase 1 to 3
@@ -32,7 +33,7 @@ export type Run = {
 	surge: string?, -- "warning", "on" or nil
 	surgeEnds: number, -- os.clock() when the warning ends
 	sector: number, -- 1 to 5, see shared/Sectors
-	gate: { ends: number, through: boolean, pressed: boolean? }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
+	gate: { ends: number, through: boolean, pressed: boolean?, doors: { Doors.Placed } }?, -- the ways to the next sector are open until then (os.clock()), and whether I am in one
 	prize: { coins: number, planet: number? }?, -- what beating the boss pays, told after each sector
 	boss: Boss?,
 	cards: { [string]: number }, -- card id -> level

@@ -3,7 +3,7 @@
 -- Everything is measured in planet radii (`radius`), so the same picture can be shown with a planet of 600 studs under the
 -- real arena and with one of 30 studs out in space. client/Flight swaps one for the other and nobody can see it.
 
-export type Rest = { focus: Vector3, pitch: number, distance: number } -- how the camera stands on the ground
+export type Rest = { focus: Vector3, pitch: number, distance: number, fov: number? } -- how the camera stands on the ground
 export type Shot = { at: CFrame, focus: Vector3, fov: number }
 
 local FlightPath = {}
@@ -59,7 +59,7 @@ function FlightPath.tip(rest: Rest, k: number): Shot
 	return {
 		at = orbit(rest.focus, mix(rest.pitch, FlightPath.STEEP, k), 0, rest.distance * mix(1, NEAR, k), 0),
 		focus = rest.focus,
-		fov = FlightPath.GROUND_FOV,
+		fov = rest.fov or FlightPath.GROUND_FOV,
 	}
 end
 
@@ -73,7 +73,7 @@ function FlightPath.climb(rest: Rest, planet: Vector3, radius: number, yaw: numb
 	return {
 		at = orbit(focus, mix(FlightPath.STEEP, FlightPath.PITCH, ease(k)), yaw * ease(k), distance, 5 * math.sin(k * math.pi)),
 		focus = focus,
-		fov = mix(FlightPath.GROUND_FOV, FlightPath.SPACE_FOV, ease(k)),
+		fov = mix(rest.fov or FlightPath.GROUND_FOV, FlightPath.SPACE_FOV, ease(k)),
 	}
 end
 

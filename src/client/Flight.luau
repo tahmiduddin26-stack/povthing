@@ -702,11 +702,19 @@ end
 local spots: { CFrame } = {} -- where the team mates stood
 local restNow: FlightPath.Rest = { focus = Vector3.zero, pitch = 0, distance = 1 }
 local start = CFrame.identity
+-- the picture the film starts from, however the player had turned it, and when it took over
+local leaveFrom, leaveFov, leftAt = CFrame.identity, FlightPath.GROUND_FOV, 0
+local LEAVE = 0.6 -- seconds to swing from there to the film's own picture
 local yawNow = FlightPath.YAW
 local aside = Vector3.zero -- how far the hero has circled away from its place
 
 local function look(shot: FlightPath.Shot)
-	CameraRig.shot(shot.at, shot.focus, shot.fov)
+	local blend = ease((os.clock() - leftAt) / LEAVE)
+	if blend < 1 then
+		CameraRig.shot(leaveFrom:Lerp(shot.at, blend), shot.focus, leaveFov + (shot.fov - leaveFov) * blend)
+	else
+		CameraRig.shot(shot.at, shot.focus, shot.fov)
+	end
 end
 
 local ground = Vector3.zero -- the middle of the huge planet the climb (or the dive) is reckoned with
@@ -744,9 +752,10 @@ end
 local function gather(current: Plan)
 	local camera = workspace.CurrentCamera
 	local focus = camera.Focus.Position
+	leaveFrom, leaveFov, leftAt = camera.CFrame, camera.FieldOfView, os.clock()
 	restNow = {
 		focus = focus,
-		pitch = math.deg(math.asin(math.clamp(-camera.CFrame.LookVector.Y, -1, 1))),
+		pitch = math.max(math.deg(math.asin(math.clamp(-camera.CFrame.LookVector.Y, -1, 1))), 10),
 		distance = math.max((camera.CFrame.Position - focus).Magnitude, 10),
 	}
 	local group = Instance.new("Folder")
@@ -937,7 +946,7 @@ local function dive(current: Plan)
 	local floor = FlightGround.arena(current.spot - ARENA_MIDDLE)
 	ground, groundRadius = FlightSpace.under(current.level.index, floor, UNDER_ARENA), UNDER_ARENA
 	local pitch, distance = CameraRig.rest(true)
-	restNow = { focus = current.spot, pitch = pitch, distance = distance }
+	restNow = { focus = current.spot, pitch = pitch, distance = distance, fov = CameraRig.fov(true) }
 	Bus.fire("Dive", workspace.CurrentCamera.CFrame * FlightPath.HERO)
 	play(current, DIVE, function(t)
 		local k = 1 - ease(t)
@@ -1014,7 +1023,7 @@ local function finish()
 		return
 	end
 	plan, thread = nil, nil
-	Flight.active = false
+	Flight.active, CameraRig.flying = false, false
 	skipContext.Enabled = false
 	GuiService.TouchControlsEnabled = true
 	board.Enabled, hint.Visible = false, false
@@ -1022,7 +1031,7 @@ local function finish()
 	card.Position, route.Position = HIDDEN, ROUTE_HIDDEN
 	dropSpace()
 	dropCast()
-	workspace.CurrentCamera.FieldOfView = FlightPath.GROUND_FOV
+	workspace.CurrentCamera.FieldOfView = CameraRig.fov(true)
 	if not landed then
 		landed = true
 		hold(current) -- back above the floor. The run code lets go of the character
@@ -1055,7 +1064,7 @@ end
 function Flight.begin(new: Plan)
 	Flight.stop()
 	plan = new
-	Flight.active = true
+	Flight.active, CameraRig.flying = true, true
 	arenaReady, hurry, canSkip, landed = false, false, false, false
 	board.Enabled = true
 	writeCard(new.level)

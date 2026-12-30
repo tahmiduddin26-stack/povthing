@@ -166,6 +166,92 @@ function ArenaGear.rock(base: CFrame, p: Arena.Platform, colors: Colors, parent:
 	end
 end
 
+-- CRACKS: thin dark lines on top of a rock that breaks and down its sides. The first few are there from the start, so it is easy to tell
+
+local CRACK = Color3.fromRGB(38, 30, 34)
+
+-- the lines of one stage, the same ones every time
+function ArenaGear.cracks(base: CFrame, p: Arena.Platform, stage: number, colors: Colors, parent: Instance, parts: { BasePart })
+	local rng = Random.new(p.id * 31 + stage)
+	local color = colors.block.stone:Lerp(CRACK, 0.82)
+	local wide = 0.45 + stage * 0.1
+	for i = 1, 2 + stage do
+		-- from somewhere on the edge to the middle
+		local onX = rng:NextNumber() < p.half / (p.half + p.halfZ)
+		local side = if (i + stage) % 2 == 0 then 1 else -1
+		local along_ = rng:NextNumber(-0.8, 0.8)
+		local x = if onX then along_ * p.half else side * (p.half - 0.3)
+		local z = if onX then side * (p.halfZ - 0.3) else along_ * p.halfZ
+		-- down the side
+		local out = if onX then Vector3.new(0, 0, side) else Vector3.new(side, 0, 0)
+		local tall = math.min(p.top - (p.bottom or 0), 9)
+		local at = Vector3.new(x, p.top - 0.5, z) + out * 0.5
+		for k = 1, 3 do
+			local sideways = Vector3.new(math.abs(out.Z), 0, math.abs(out.X)) * rng:NextNumber(0.5, 1.6) * (if k % 2 == 0 then 1 else -1)
+			local to = at - Vector3.yAxis * tall * 0.26 + sideways
+			local line = plain(
+				Vector3.new(wide * (1.1 - k * 0.2), 0.7, (to - at).Magnitude + 0.3),
+				base * CFrame.lookAt(at, to, out) * CFrame.new(0, 0, -(to - at).Magnitude / 2),
+				color,
+				parent
+			)
+			table.insert(parts, line)
+			at = to
+		end
+		-- over the top
+		at = Vector3.new(x, p.top + 0.05, z)
+		local goal = Vector3.new(-x * 0.15, at.Y, -z * 0.15)
+		local steps = 3 + math.floor(math.max(p.half, p.halfZ) / 9)
+		for k = 1, steps do
+			local way = goal - at
+			local bend = way:Cross(Vector3.yAxis).Unit * rng:NextNumber(0.8, 2.4) * (if k % 2 == 0 then 1 else -1)
+			local to = at + way / (steps - k + 1.6) + bend
+			local long = (to - at).Magnitude
+			table.insert(
+				parts,
+				plain(
+					Vector3.new(wide * (1.15 - k / steps * 0.6), 0.12, long + 0.25),
+					base * CFrame.lookAt(at, to) * CFrame.new(0, 0, -long / 2),
+					color,
+					parent
+				)
+			)
+			at = to
+		end
+	end
+end
+
+-- what is left of a broken rock: a few low lumps of it, nothing to climb and nothing in the way
+function ArenaGear.rubble(base: CFrame, p: Arena.Platform, colors: Colors, parent: Instance)
+	local rng = Random.new(p.id * 77)
+	local name = colors.block.kind .. "Block"
+	local color = GroundColors.shade(colors.block.stone, p.id):Lerp(WHITE, 0.4) -- the core of the mesh is dark
+	for _ = 1, math.clamp(math.floor(p.half * p.halfZ / 28), 5, 11) do
+		local size = rng:NextNumber(1.6, 3.4)
+		local at = base
+			* CFrame.new(rng:NextNumber(-0.85, 0.85) * p.half, (p.bottom or 0) + size * 0.1, rng:NextNumber(-0.85, 0.85) * p.halfZ)
+			* CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
+			* CFrame.Angles(math.pi / 2 + rng:NextNumber(-0.5, 0.5), 0, rng:NextNumber(-0.4, 0.4)) -- on its side, there it is made of blocks
+			* CFrame.new(0, -size * 0.35, 0)
+		piece(name, "Body", at, Vector3.new(size / 21, size / 14, size / 21), color, parent)
+	end
+end
+
+-- a rock gets darker the more it is worn, 0 to 1
+function ArenaGear.wear(parts: { BasePart }, worn: number)
+	for _, part in parts do
+		local mesh = part:FindFirstChildOfClass("SpecialMesh")
+		if mesh then
+			local fresh = part:GetAttribute("Fresh") :: Vector3?
+			if not fresh then
+				fresh = mesh.VertexColor
+				part:SetAttribute("Fresh", fresh)
+			end
+			mesh.VertexColor = (fresh :: Vector3) * (1 - 0.3 * worn)
+		end
+	end
+end
+
 -- a bright ring on the floor round pads and cannons
 function ArenaGear.halo(base: CFrame, radius: number, colors: Colors, parent: Instance)
 	local disc = plain(Vector3.new(0.4, radius * 2, radius * 2), base * CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.pi / 2), colors.accent, parent)

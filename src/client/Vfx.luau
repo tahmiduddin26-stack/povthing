@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Bus = require(script.Parent.Bus)
 local FxKit = require(script.Parent.FxKit)
+local Glow = require(script.Parent.Glow)
 local Heat = require(script.Parent.Heat)
 local Pieces = require(script.Parent.Pieces)
 local State = require(script.Parent.State)
@@ -712,7 +713,7 @@ local function kicked(now: number): CFrame
 end
 
 -- SCREEN SHAKE is off, or the player asked Roblox for reduced motion
-local function steady(): boolean
+function Vfx.steady(): boolean
 	local settings = State.profile and State.profile.settings
 	return settings ~= nil and settings.shake == false or GuiService.ReducedMotionEnabled
 end
@@ -721,7 +722,7 @@ end
 function Vfx.shakeOffset(): CFrame
 	local now = os.clock()
 	local left = shakeLeft(now)
-	if steady() then
+	if Vfx.steady() then
 		return CFrame.identity
 	end
 	local jolt = kicked(now)
@@ -767,7 +768,7 @@ end
 function Vfx.lens(): number
 	local now = os.clock()
 	local left = lensLeft(now)
-	if math.abs(left) <= 0.0005 or steady() then
+	if math.abs(left) <= 0.0005 or Vfx.steady() then
 		return 1
 	end
 	return 1 - left * math.min((now - lensBorn) / 0.05, 1)
@@ -995,6 +996,9 @@ function Vfx.lightning(a: Vector3, b: Vector3, color: Color3, plain: boolean?)
 	if length < 0.1 then
 		return
 	end
+	if not plain then
+		Glow.burst(b, color, 18, 1.2, 0.2)
+	end
 	local side = along:Cross(UP)
 	side = if side.Magnitude < 0.1 then Vector3.xAxis else side.Unit
 	local joints = math.clamp(math.round(length / 6), 2, if quality == 1 or plain then 3 else 6)
@@ -1016,6 +1020,7 @@ function Vfx.explosion(position: Vector3, radius: number, color: Color3)
 	local middle = position + UP * 1.5
 	ball(middle, color:Lerp(GOLD, 0.35), radius * 0.25, radius * 0.75, 0.24, 0.15)
 	Vfx.ring(position, radius * 1.1, color, 0.34)
+	Glow.burst(middle, color:Lerp(GOLD, 0.3), radius * 2.5, 1.8, 0.4)
 	emit("Glow", middle, color, radius * 1.6, 1)
 	emit("Smoke", middle, color:Lerp(WHITE, 0.55), radius * 0.6, some(6))
 	emit("Spark", middle, GOLD, radius * 0.4, some(8))
@@ -1025,6 +1030,7 @@ end
 
 function Vfx.iceBurst(position: Vector3, radius: number)
 	Vfx.ring(position, radius, ICE, 0.4)
+	Glow.burst(position, ICE, radius * 2.5, 1.6, 0.45)
 	wave("Shine", position, WHITE, radius * 0.3, radius, 0.4)
 	emit("Glow", position + UP, ICE, radius * 1.8, 1)
 	emit("Spark", position + UP * 1.5, WHITE, radius * 0.35, some(10))
@@ -1435,6 +1441,21 @@ local function listen()
 		emit("Smoke", position + UP * 0.5, DUST, 3, some(4))
 		chunkBurst(position, DUST, 4, 0.6, 13)
 	end)
+	Bus.on("RockChip", function(position, color)
+		emit("Smoke", position + UP * 0.5, DUST, 2, some(2))
+		chunkBurst(position, color, 4, 0.8, 14)
+	end)
+	-- size = half its width, its height, half its depth
+	Bus.on("RockBreak", function(position, size, color)
+		for i = 1, 6 do
+			local angle = i * math.pi / 3
+			local at = position + Vector3.new(math.cos(angle) * size.X * 0.8, -size.Y * 0.4, math.sin(angle) * size.Z * 0.8)
+			emit("Smoke", at, DUST, 8, some(3))
+			chunkBurst(at, color, 3, 1.9, 20)
+		end
+		chunkBurst(position, color, 5, 2.4, 24)
+		shakeFrom(position, 0.3, 0.45)
+	end)
 	Bus.on("PlatformSink", function(position)
 		for i = 1, 4 do
 			local angle = i * math.pi / 2
@@ -1484,6 +1505,19 @@ local function listen()
 		end
 	end)
 	Bus.on("ComboMilestone", onMilestone)
+	Bus.on("Slam", function(at)
+		Glow.burst(at, GOLD, 28, 1.8, 0.35)
+	end)
+	Bus.on("Ult", function(d)
+		for _, hero in Weapons.heroes do
+			if hero.id == d.hero then
+				Glow.burst(d.position, hero.color, 50, 3, 1)
+			end
+		end
+	end)
+	Bus.on("BossPhase", function(d)
+		Glow.burst(d.position, rgb("FF6A3C"), 50, 3, 0.9)
+	end)
 	Bus.on("Revived", function(player)
 		local feet = feetOf(player)
 		if feet then
@@ -1589,6 +1623,7 @@ function Vfx.init()
 	ceiling = readCeiling()
 	quality = ceiling
 	folder.Parent = workspace
+	Glow.init(Vfx.quality, Vfx.calm)
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Name = "VfxTint"
 	cc.Enabled = false

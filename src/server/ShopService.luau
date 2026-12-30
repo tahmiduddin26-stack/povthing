@@ -225,11 +225,6 @@ local function setSetting(player: Player, data: any): (boolean, string)
 		if typeof(value) ~= "number" or not (value >= 0 and value <= 1) then
 			return false, "NOT POSSIBLE"
 		end
-	elseif data.key == "screen" then -- phones and tablets: which way round
-		if value ~= "portrait" and value ~= "landscape" then
-			return false, "NOT POSSIBLE"
-		end
-		Journal.screen(player, value)
 	elseif typeof(value) ~= "boolean" then
 		return false, "NOT POSSIBLE"
 	end

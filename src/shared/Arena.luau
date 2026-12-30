@@ -5,6 +5,7 @@
 local GameConfig = require(script.Parent.GameConfig)
 local Anchors = require(script.Parent.Layouts.Anchors)
 local Big = require(script.Parent.Layouts.Big)
+local Brittle = require(script.Parent.Brittle)
 local Builder = require(script.Parent.Layouts.Builder)
 local Recipes = require(script.Parent.Layouts.Recipes)
 local P = GameConfig.Platform
@@ -132,6 +133,7 @@ function Arena.make(seed: number, planet: number?, area: number?): Layout
 	else
 		recipe.draw(builder)
 	end
+	Brittle.pick(seed, builder, area == BOSS_AREA)
 	builder:fit()
 	local mark = builder.mark
 	return {
@@ -175,6 +177,53 @@ function Arena.beside(layout: Layout, x: number, z: number, room: number): (numb
 		end
 	end
 	return x, z
+end
+
+-- a wide open place for something everybody has to see: as near to the centre as it goes, `wide` studs free to both sides, `behind`
+-- to the north, `front` to the south, where the camera stands. Every map has one within 14 studs, in Studio try all planets again
+-- after changing layouts
+local OVERHEAD = { Zip = true, Bar = true, Rail = true, Ring = true } :: { [string]: boolean }
+
+function Arena.open(layout: Layout, wide: number, behind: number, front: number): (number, number)
+	local boxes: { { number } } = {}
+	for _, p in layout.platforms do
+		local reach = if p.kind == "Lift" then 0 else p.travel
+		table.insert(boxes, { p.x, p.z, p.half + reach, p.halfZ + reach })
+	end
+	for _, s in layout.scenery do
+		table.insert(boxes, { s.x, s.z, s.half, s.halfZ })
+	end
+	for _, f in layout.features do
+		local a, b = f.a, f.b or f.a
+		if f.kind == "Portal" or f.kind == "Geyser" then -- two ends with nothing between them
+			table.insert(boxes, { a.X, a.Z, 4, 4 })
+			table.insert(boxes, { b.X, b.Z, 4, 4 })
+		elseif not OVERHEAD[f.kind] then
+			table.insert(boxes, { (a.X + b.X) / 2, (a.Z + b.Z) / 2, math.abs(a.X - b.X) / 2 + 2, math.abs(a.Z - b.Z) / 2 + 2 })
+		end
+	end
+	-- the space it takes from what stands there
+	local function blocked(x: number, z: number): number
+		local sum = 0
+		for _, b in boxes do
+			local w = math.min(x + wide, b[1] + b[3]) - math.max(x - wide, b[1] - b[3])
+			local d = math.min(z + front, b[2] + b[4]) - math.max(z - behind, b[2] - b[4])
+			if w > 0 and d > 0 then
+				sum += w * d
+			end
+		end
+		return sum
+	end
+	local bestX, bestZ, best = 0, 0, math.huge
+	for x = -30, 30, 2 do
+		for z = -30, 30, 2 do
+			local cost = math.sqrt(x * x + z * z) + blocked(x, z) * 100
+			if cost < best then
+				bestX, bestZ, best = x, z, cost
+			end
+		end
+	end
+	return bestX, bestZ
 end
 
 -- the colour of everything a player can use on this planet
@@ -233,6 +282,9 @@ end
 -- Returns the drop in studs and whether the whole trip is over.
 function Arena.drop(p: Platform, touched: number, hold: number, clock: number): (number, boolean)
 	local t = clock - touched - hold
+	if p.brittle and t >= P.SinkTime then -- it is gone
+		return p.top + 1.5, false
+	end
 	local depth = p.top + 1.5 + (if p.kind == "Lift" then p.travel elseif p.kind == "Wheel" then p.travel * 2 else 0)
 	if t < 0 then
 		return 0, false

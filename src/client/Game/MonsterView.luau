@@ -70,6 +70,7 @@ local AWAY = CFrame.new(0, -5000, 0)
 -- outside of the picture a monster still walks and aims every frame, but its body is only moved every few frames
 local UNSEEN_EVERY = 4
 local SPARE = 10 -- studs around the picture that count as seen
+local SHADOW_FROM = 3.4 -- radius in studs: bosses and elites throw a real shadow, the horde only has the round spot below it
 local GIANTS = 8 -- bodies of each kind that wait in a sector where everybody is big
 local round = 0 -- counts frames up to UNSEEN_EVERY
 local STATE = Protocol.STATE
@@ -94,11 +95,13 @@ end
 
 local function newBody(model: string, scale: number): Body
 	local parts, sizes = {}, {}
+	local casts = Rigs.models[model].radius * scale > SHADOW_FROM
 	for _, piece in Motion.pieces(model) do
 		local part = Models.piece(model, piece)
 		if scale ~= 1 then
 			part.Size *= scale
 		end
+		part.CastShadow = casts
 		part.CFrame = AWAY
 		part.Parent = folder
 		table.insert(parts, part)
@@ -173,7 +176,7 @@ local function fill(model: string, scale: number, count: number): boolean
 	return true
 end
 
-function MonsterView.start(at: Vector3, level: Worlds.Level)
+function MonsterView.start(at: Vector3, level: Worlds.Level, twistId: string?)
 	MonsterView.clear()
 	local f = Instance.new("Folder")
 	f.Name = "Monsters"
@@ -181,7 +184,7 @@ function MonsterView.start(at: Vector3, level: Worlds.Level)
 	folder = f
 	origin = CFrame.new(at)
 	originPos = at
-	local twist: Sectors.Twist? = Sectors.plan(level.index, level.regulars)[ArenaView.area] -- none in the last sector
+	local twist: Sectors.Twist? = if twistId then Sectors.byId[twistId] else nil -- none in the last sector
 	local size = if twist then twist.size else 1
 	for i, model in level.regulars do
 		if not fill(model, 1, if i <= 4 then 20 else 12) or (size ~= 1 and not fill(model, size, GIANTS)) then

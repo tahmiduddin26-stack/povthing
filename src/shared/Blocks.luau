@@ -12,7 +12,7 @@ local function block(kind: string, stone: string, low: string, high: string): Bl
 end
 
 local LIST: { [string]: Block } = {
-	Gardens = block("Rock", "D08F5A", "8FCB3F", "F2C84B"),
+	Gardens = block("Rock", "9C958C", "5AA2F2", "B07CFF"),
 	Sands = block("Rock", "B5613A", "F0C86E", "FFE9A8"),
 	Shroom = block("Rock", "C39AE4", "FF86C2", "FFD94A"),
 	Docks = block("Built", "D9693C", "C4DCEC", "FFBE46"),

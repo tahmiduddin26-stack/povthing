@@ -39,7 +39,7 @@ local Outfit = {}
 -- poses on top of everything else, by player (client/Cheer, client/Rescue)
 Outfit.overlays = {} :: { [Player]: (Worn) -> () }
 
-local GUN_SCALE = 1.5 -- a big toy: it has to read from a camera 74 studs up
+local GUN_SCALE = 1.5 -- a big toy: it has to read from far away
 local ARM_RAISE = math.rad(52) -- 90 is straight ahead. Low enough to keep the face free above the gun
 local ARM_INWARD = math.rad(27) -- both hands meet in front of the chest
 local CHECK_EVERY = 0.25
@@ -180,7 +180,7 @@ local function attach(part: BasePart, to: BasePart, offset: CFrame, holder: Inst
 	part.CanCollide = false
 	part.CanTouch = false
 	part.CanQuery = false
-	part.CastShadow = false
+	part.CastShadow = true
 	part.Massless = true
 	part.RootPriority = -127
 	part.CFrame = to.CFrame * offset

@@ -145,7 +145,7 @@ def bundle():
     for folder, _, files in os.walk(SHARED):
         for f in files:
             rel = os.path.relpath(os.path.join(folder, f), SHARED).replace("\\", "/")[:-5]
-            if f.endswith(".luau") and (rel in ("Arena", "GameConfig", "Swings") or rel.split("/")[0] in ("Layouts", "Landmarks")):
+            if f.endswith(".luau") and (rel in ("Arena", "GameConfig", "Swings", "Brittle") or rel.split("/")[0] in ("Layouts", "Landmarks")):
                 text = open(os.path.join(folder, f), encoding="utf8").read()
                 parts.append(f'SOURCES["{rel}"] = [====[\n{text}]====]')
     return RUNNER.replace("--SOURCES--", "\n".join(parts)).replace("SEEDS do", f"{SEEDS} do").replace("7919, planet)", f"7919, planet, {AREA})").replace("< FIRST or planet > LAST then", f"< {FIRST} or planet > {LAST} then")

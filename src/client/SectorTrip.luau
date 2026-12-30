@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
+local Doors = require(Shared.Doors)
 local GameConfig = require(Shared.GameConfig)
 local Models = require(Shared.Models)
 local Rigs = require(Shared.Rigs)
@@ -34,6 +35,8 @@ export type Plan = {
 	sector: number, -- where the ride goes
 	level: Worlds.Level,
 	need: number, -- monsters that wait there
+	twist: string?, -- and how they come (shared/Sectors)
+	door: string?, -- the prize of the gate they took (shared/Doors)
 	prize: { coins: number, planet: number? }?, -- for beating the boss
 	leave: () -> (), -- the old arena is out of sight. Must not wait
 	arrive: () -> (), -- the new one comes into sight
@@ -305,7 +308,7 @@ end
 
 local function fillCard(new: Plan)
 	ridden = 0
-	local twist = Sectors.plan(new.level.index, new.level.regulars)[new.sector]
+	local twist = if new.twist then Sectors.byId[new.twist] else nil
 	local here, count = Sectors.shown(new.level.index, new.sector), Sectors.count(new.level.index)
 	cardTitle.Text = `NEXT: SECTOR {here} OF {count}`
 	if twist then
@@ -314,7 +317,11 @@ local function fillCard(new: Plan)
 		cardWords.Text = `THE BOSS: {Monsters.byName[new.level.final].title}`
 	end
 	local prize = new.prize
-	cardPrize.Text = if prize then `BEAT {Monsters.byName[new.level.final].title}: +{UI.number(prize.coins)} COINS!` else ""
+	local won = if new.door then Doors.prizes[new.door] else nil
+	cardPrize.Text = if won and twist
+		then `CLEAR IT TO WIN: {won.word}!`
+		elseif prize then `BEAT {Monsters.byName[new.level.final].title}: +{UI.number(prize.coins)} COINS!`
+		else ""
 	for i, pip in pips do
 		pip.Visible = i <= count
 		pip.Position = UDim2.new(0.5, (i - 1 - count / 2) * 44 + 2, 0, 90)
@@ -841,7 +848,7 @@ local function leave(current: Plan, gate: Gates.Gate, tunnel: Tunnel)
 	current.arrive()
 	Gates.put(gate, at, 0, 1)
 	local rest, target = resting(current.spot)
-	local fov = GameConfig.Camera.Fov
+	local fov = CameraRig.fov(true)
 	local out1, down = false, 0
 	local rise = Vector3.zero
 	local long = 1 + LATE * (#heroes - 1)
@@ -938,7 +945,7 @@ local function finish()
 		stage:Destroy()
 		stage = nil
 	end
-	workspace.CurrentCamera.FieldOfView = GameConfig.Camera.Fov
+	workspace.CurrentCamera.FieldOfView = CameraRig.fov(true)
 	landed = true
 	hold(current)
 end

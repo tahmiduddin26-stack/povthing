@@ -123,11 +123,11 @@ Worlds.list = {
 		kit = "Gardens",
 		title = "GLOOP GARDENS",
 		family = "gardens",
-		color = rgb("7BE05A"),
+		color = rgb("35C4BC"),
 		regulars = { "Gloopling", "Sprout", "Buzzer", "Thornback", "Snagroot", "Spitpod" },
 		elites = { "MamaGloop" },
 		final = "Chompzilla",
-		sky = { ambient = rgb("8A9C86"), outdoor = rgb("B8C8A8"), space = "blue", ground = rgb("2E7A38") },
+		sky = { ambient = rgb("949089"), outdoor = rgb("C2BDB3"), space = "blue", ground = rgb("5E5B57") },
 	},
 	{
 		id = "Sands",

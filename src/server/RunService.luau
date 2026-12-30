@@ -9,6 +9,7 @@ local RunSvc = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
+local Doors = require(Shared.Doors)
 local Draft = require(Shared.Draft)
 local GameConfig = require(Shared.GameConfig)
 local Monsters = require(Shared.Monsters)
@@ -25,6 +26,7 @@ local Golden = require(script.Parent.Golden)
 local Horde = require(script.Parent.Horde)
 local Joins = require(script.Parent.Joins)
 local Journal = require(script.Parent.Journal)
+local Breaking = require(script.Parent.Breaking)
 local Chests = require(script.Parent.Chests)
 local Lairs = require(script.Parent.Lairs)
 local Legends = require(script.Parent.Legends)
@@ -45,7 +47,6 @@ local CHOOSE_AFTER = 45 -- after a short planet they choose, CONTINUE or HUB. No
 local HOME_AFTER = 25 -- and before anybody else is taken home
 local LOAD_TIME = 20 -- longest wait for slow devices
 local TRIP_TIME = 28 -- the same, with a flight on top
-local CHOOSING = 90 -- seconds more to load for who is still asked how to hold the phone
 local FILM_TIME = 20 -- and with the opening film, which waits for a press of SMASH
 
 local R = GameConfig.Run
@@ -68,8 +69,10 @@ type Fighter = {
 	down: boolean,
 	out: boolean, -- left the run
 	loaded: boolean,
-	through: boolean, -- went into the gate
-	onward: boolean, -- pressed CONTINUE: goes in from wherever they stand
+	through: boolean, -- went into a gate,
+	door: number?, -- this one
+	outside: boolean?, -- was in none of the gates since they opened
+	onward: number?, -- pressed the button of this one: goes in from wherever they stand
 	revives: number,
 	startRevives: number,
 	reviveAt: number, -- progress of a teammate's revive
@@ -93,7 +96,6 @@ type Fighter = {
 	skills: { hook: boolean, gadget: string? }, -- which skill buttons this player has
 	joinedAt: number?, -- run clock, only for who came later (server/Joins)
 	trail: string?, -- this run in the statistics, only for who began it in sector 1 (server/Journal)
-	choosing: boolean?, -- was asked which way round to hold the phone, that needs time once
 	arriving: number?, -- still on the way in: os.clock() by which they are put down anyway
 }
 type Run = {
@@ -117,7 +119,8 @@ type Run = {
 	startedAt: number, -- clock at the start, more than 0 when a saved planet goes on
 	lead: number, -- seconds of training before the first sector: its plan begins there
 	school: School.School?, -- the training is on
-	gate: { x: number, z: number, opens: number, ends: number }?, -- real time, the run clock stands still
+	gate: { doors: { Doors.Placed }, opens: number, ends: number }?, -- real time, the run clock stands still
+	door: Doors.Door?, -- the one they took: its prize is still to be won
 	clock: number,
 	length: number, -- seconds of the plan. It goes on with every monster cleared, not with the clock
 	need: number, -- monsters of this sector, and how many of them are still to be cleared
@@ -139,6 +142,7 @@ type Run = {
 	bossCalled: boolean,
 	bossId: number?,
 	platforms: { [number]: { at: number, hold: number } },
+	breaking: Breaking.Breaking, -- the rocks that wear out
 	kills: { Protocol.Killed },
 	gems: { [number]: { x: number, z: number, xp: number, left: number } },
 	totalKills: number,
@@ -782,7 +786,7 @@ local function planSector(run: Run)
 		table.insert(run.bigs, { at = begins + long * Sectors.Elites[n], model = elites[(n // 2 - 1) % #elites + 1] })
 	end
 	if run.twists[n].elite then
-		table.insert(run.bigs, { at = begins + long * Sectors.HuntAt, model = elites[(n // 2) % #elites + 1] })
+		table.insert(run.bigs, { at = begins + long * Sectors.HuntAt, model = Sectors.hunted(elites, n) })
 	end
 	local eliteAt = run.twists[n].eliteAt
 	if eliteAt then
@@ -800,58 +804,10 @@ end
 
 -- GATES -----------------------------------------------------------------------------------------------------------
 
--- open floor not far from the crew
-local function gateSpot(run: Run): (number, number)
-	local G = GameConfig.Gate
-	local layout = run.host.layout
-	local cx, cz, n = 0, 0, 0
-	for _, f in run.fighters do
-		if not f.out and not f.arriving then
-			cx, cz, n = cx + f.target.x, cz + f.target.z, n + 1
-		end
-	end
-	cx, cz = cx / math.max(n, 1), cz / math.max(n, 1)
-	local limit = run.host.layout.play - G.Room
-	local function free(x: number, z: number): boolean
-		if math.abs(x) > limit or math.abs(z) > limit then
-			return false
-		end
-		for _, p in layout.platforms do
-			local wide = G.Room + (if p.kind == "Lift" then 0 else p.travel)
-			if math.abs(p.x - x) < p.half + wide and math.abs(p.z - z) < p.halfZ + wide then
-				return false
-			end
-		end
-		for _, s in layout.scenery do
-			if math.abs(s.x - x) < s.half + G.Room and math.abs(s.z - z) < s.halfZ + G.Room then
-				return false
-			end
-		end
-		for _, feature in layout.features do
-			local a, b = feature.a, feature.b or feature.a
-			local dx, dz = b.X - a.X, b.Z - a.Z
-			local k = math.clamp(((x - a.X) * dx + (z - a.Z) * dz) / math.max(dx * dx + dz * dz, 0.01), 0, 1)
-			if (a.X + dx * k - x) ^ 2 + (a.Z + dz * k - z) ^ 2 < G.Room ^ 2 then
-				return false
-			end
-		end
-		return true
-	end
-	for try = 1, 160 do
-		local a = run.rng:NextNumber() * math.pi * (if try <= 110 then -1 else 2) -- up the screen, where one sees furthest
-		local d = run.rng:NextNumber(G.Near[1], G.Near[2] + try * 0.6) -- further and further away
-		local x, z = cx + math.cos(a) * d, cz + math.sin(a) * d
-		if free(x, z) then
-			return x, z
-		end
-	end
-	return G.Exit.x, G.Exit.z + 14 -- where players land is always free
-end
-
 local function saveSector(run: Run)
 	for _, f in run.fighters do
 		if not f.out then
-			pcall(Progress.saveSector, f.player, run.level.index, run.sector, run.playerLevel + run.pendingLevels, run.xp, f.cards)
+			pcall(Progress.saveSector, f.player, run.level.index, run.sector, run.playerLevel + run.pendingLevels, run.xp, f.cards, run.door)
 		end
 	end
 end
@@ -872,17 +828,69 @@ local function sweep(run: Run)
 	run.spawnDebt = 0
 end
 
+local newRocks: (Run) -> Breaking.Breaking -- the rocks that break of a new arena, further down
 local board: (Run, { Player }) -> () -- puts players who waited into the run, further down
+
+-- the prize of the gate they took. Returns which one, for the clients
+local function payDoor(run: Run): string?
+	local door = run.door
+	run.door = nil
+	if not door then
+		return nil
+	end
+	for _, f in run.fighters do
+		if f.out then
+			continue
+		elseif door.prize == "Coins" then
+			f.jackpot += Doors.Coins -- the pickup limit does not touch it
+		elseif door.prize == "Heal" then
+			setHp(f, f.stats.maxHp)
+		elseif door.prize == "Revive" then
+			f.revives += 1
+			f.startRevives += 1 -- it costs no star
+		elseif door.prize == "Power" then
+			f.dry = GameConfig.Legendary.Sure -- the next card break has a legendary one
+		end
+	end
+	if door.prize == "Power" then
+		run.pendingLevels += 1
+	end
+	return door.prize
+end
+
+-- they went into different ones: chance decides between those. Nobody went in: between all
+local function chosenDoor(run: Run, gate: any): number
+	local picked = {}
+	for _, f in run.fighters do
+		if not f.out and f.door and not table.find(picked, f.door) then
+			table.insert(picked, f.door)
+		end
+	end
+	return if #picked > 0 then picked[run.rng:NextInteger(1, #picked)] else run.rng:NextInteger(1, #gate.doors)
+end
 
 -- everybody who is still here goes to another part of the planet
 local function travel(run: Run)
 	local seed = math.random(1, 1000000)
+	local index = nil
+	if run.gate then
+		index = chosenDoor(run, run.gate)
+		local door = run.gate.doors[index]
+		if door.twist then
+			run.twists[run.sector] = Sectors.byId[door.twist]
+			run.door = { twist = door.twist, prize = door.prize }
+		end
+	end
 	saveSector(run) -- once more, with the gems that were still flying
 	sweep(run)
 	table.clear(run.gems)
 	table.clear(run.kills)
+	if index and run.gate and not run.gate.doors[index].twist then -- after saving, or going home and back would pay it twice
+		run.door = { prize = run.gate.doors[index].prize }
+	end
 	run.seed = seed
 	run.host.layout = Arena.make(seed, run.level.world, run.sector)
+	run.breaking = newRocks(run)
 	run.horde:reset() -- once more: monsters survey the ground they climb on, and `sweep` did that on the old arena
 	run.gate = nil
 	run.state = "loading"
@@ -891,7 +899,15 @@ local function travel(run: Run)
 		f.loaded = false
 		f.target.x, f.target.y, f.target.z = (f.index - 1) * 5, 0, 26
 	end
-	send(run, "Travel", { seed = seed, sector = run.sector, need = quota(run) * math.max(present(run), 1) })
+	local twist = run.twists[run.sector]
+	send(run, "Travel", {
+		seed = seed,
+		sector = run.sector,
+		need = quota(run) * math.max(present(run), 1),
+		door = index,
+		twist = twist and twist.id,
+		prize = run.door and run.door.prize,
+	})
 	board(run, Joins.take(run.id)) -- who was held at the gate
 	Joins.refresh(run.id)
 end
@@ -907,9 +923,20 @@ local function stepGate(run: Run)
 		if f.out or f.through or f.arriving then
 			continue
 		end
-		local inside = (f.target.x - gate.x) ^ 2 + (f.target.z - gate.z) ^ 2 < G.Reach ^ 2
-		if now >= gate.opens and (f.onward or inside) then
-			f.through = true
+		local at = nil
+		for i, d in gate.doors do
+			if (f.target.x - d.x) ^ 2 + (f.target.z - d.z) ^ 2 < G.Reach ^ 2 then
+				at = i
+			end
+		end
+		if not at then
+			f.outside = true
+		elseif now < gate.opens - 1.3 then -- it comes up around them: that is no choice, they have to step out first
+			f.outside = false
+		end
+		local door = f.onward or (if f.outside then at else nil)
+		if now >= gate.opens and door then
+			f.through, f.door = true, door
 			gate.ends = math.min(gate.ends, now + G.Rest)
 			send(run, "Through", { userId = f.player.UserId, seconds = gate.ends - now })
 		else
@@ -929,19 +956,30 @@ local function nextSector(run: Run)
 		elseif not f.out then
 			setHp(f, f.hp + f.stats.maxHp * Sectors.Heal)
 		end
-		f.through, f.onward = false, false
+		f.through, f.door, f.onward = false, nil, nil
 	end
 	if run.surge then
 		run.surge = nil
 		send(run, "Surge", { phase = "off", seconds = 0 })
 	end
 	sweep(run)
+	local last = run.twists[run.sector]
 	run.sector = Sectors.fit(run.level.index, run.sector + 1)
 	run.gained = run.pendingLevels
+	local won = payDoor(run) -- a level won here is one more, it does not use up one of the next sector
 	saveSector(run)
 	local G, now = GameConfig.Gate, os.clock()
-	local x, z = gateSpot(run)
-	run.gate = { x = x, z = z, opens = now + G.Opens, ends = now + G.Opens + G.Time }
+	-- in the open middle of the arena: from anywhere one sees both
+	local x, z = Arena.open(run.host.layout, Doors.Apart + G.Room, G.Room, G.View)
+	local weak = false
+	for _, f in run.fighters do
+		weak = weak or not f.out and f.hp < f.stats.maxHp * Doors.HurtBelow
+	end
+	local doors: { Doors.Placed } = {}
+	for i, door in Doors.offer(run.level, run.sector, last and last.id, weak, run.rng) do
+		table.insert(doors, { x = x + (i * 2 - 3) * Doors.Apart, z = z, twist = door.twist, prize = door.prize })
+	end
+	run.gate = { doors = doors, opens = now + G.Opens, ends = now + G.Opens + G.Time }
 	run.state = "gate"
 	for _, f in run.fighters do
 		if not f.out then
@@ -955,6 +993,8 @@ local function nextSector(run: Run)
 				n = run.sector,
 				x = x,
 				z = z,
+				doors = doors,
+				won = won,
 				chest = chest,
 				opens = G.Opens,
 				seconds = G.Opens + G.Time,
@@ -995,6 +1035,10 @@ local function beginSector(run: Run)
 	else
 		run.host.shots = nil
 		run.bossCalled = true
+		local prize = payDoor(run)
+		if prize then
+			send(run, "Prize", { kind = prize })
+		end
 		callBig(run, run.level.final, true)
 	end
 end
@@ -1132,12 +1176,30 @@ local function crack(run: Run, p: Arena.Platform, hold: number)
 	send(run, "Platform", { id = p.id, at = run.clock, hold = hold })
 end
 
-local function stepPlatforms(run: Run)
+-- for every new arena
+function newRocks(run: Run): Breaking.Breaking
+	local B = GameConfig.Brittle
+	return Breaking.new(run.host.layout, if run.level.index == 1 and run.sector <= 2 then B.Gentle else 1, function(p, wear, x, y, z)
+		send(run, "Chip", { id = p.id, wear = wear, x = x, y = y, z = z })
+	end, function(p)
+		crack(run, p, B.Last)
+	end)
+end
+
+-- nothing breaks in the tutorial and while the gates are open
+local function rocksHold(run: Run): boolean
+	return run.school ~= nil or run.gate ~= nil
+end
+
+local function stepPlatforms(run: Run, dt: number)
 	for id, s in run.platforms do
 		local _, over = Arena.drop(run.host.layout.platforms[id], s.at, s.hold, run.clock)
 		if over then
 			run.platforms[id] = nil
 		end
+	end
+	if not rocksHold(run) then
+		run.breaking:step(run.host.targets, dt)
 	end
 	for _, f in run.fighters do
 		local t = f.target
@@ -1733,7 +1795,7 @@ local function stepWorld(run: Run, dt: number)
 			kill(run, e, nil) -- blew itself up
 		end
 	end
-	stepPlatforms(run)
+	stepPlatforms(run, dt)
 end
 
 local function step(run: Run, dt: number)
@@ -1937,6 +1999,7 @@ local function startData(run: Run, from: number?): { [string]: any }
 		team = team,
 		from = from,
 		sector = run.sector,
+		twist = run.twists[run.sector] and run.twists[run.sector].id,
 		clock = run.clock,
 		playerLevel = run.playerLevel,
 		lead = run.lead,
@@ -1991,6 +2054,9 @@ local function replay(run: Run, player: Player)
 	end
 	if #monsters > 0 then
 		SpawnEvent:FireClient(player, Protocol.packSpawns(monsters))
+	end
+	for id, wear in run.breaking.wear do
+		tell("Chip", { id = id, wear = wear })
 	end
 	for id, p in run.platforms do
 		tell("Platform", { id = id, at = p.at, hold = p.hold })
@@ -2115,6 +2181,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		surgeAt = 0,
 		bossCalled = false,
 		platforms = {},
+		breaking = nil :: any,
 		kills = {},
 		gems = {},
 		totalKills = 0,
@@ -2129,6 +2196,16 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		rng = Random.new(),
 		seed = seed,
 	} :: any
+	if sector < Sectors.COUNT and sector > 1 then -- they took a gate and went home: it is still that sector, and still its prize
+		for _, f in crew do
+			local save = Progress.saved(f.player, levelIndex)
+			local door = if save and save.sector == sector then save.door else nil
+			if door and door.twist then
+				run.twists[sector], run.door = Sectors.byId[door.twist], door
+				break
+			end
+		end
+	end
 	local host = {
 		layout = Arena.make(seed, level.world, sector),
 		planet = level.index,
@@ -2170,6 +2247,14 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 				end
 			end
 		end,
+		shot = function(x, y, z, big)
+			return not rocksHold(run) and run.breaking:shot(x, y, z, big)
+		end,
+		jolt = function(x, z, radius, low, high, boss)
+			if not rocksHold(run) then
+				run.breaking:blast(x, z, radius, low, high, boss)
+			end
+		end,
 		smash = function(x, z, radius)
 			for _, p in run.host.layout.platforms do
 				local px, _, pz = Arena.place(p, run.clock)
@@ -2186,6 +2271,7 @@ function RunService.start(players: { Player }, levelIndex: number, from: number?
 		end,
 	} :: Horde.Host
 	run.host = host
+	run.breaking = newRocks(run)
 	run.horde = Horde.new(host)
 	run.lairs = Lairs.new({
 		horde = run.horde,
@@ -2391,13 +2477,6 @@ end
 
 local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 	-- the arena stands and the hero has landed in it. Until then nothing can hurt them
-	-- somebody on a phone is being asked which way round to play, between two runs (client/ScreenChoice)
-	Choosing = function(run, f)
-		if run.state == "loading" and #run.fighters == 1 and not f.choosing then
-			f.choosing = true
-			run.loadBy += CHOOSING
-		end
-	end,
 	Loaded = function(run, f)
 		if not f.loaded then
 			f.loaded = true
@@ -2480,9 +2559,9 @@ local ACTIONS: { [string]: (Run, Fighter, any) -> () } = {
 			revive(run, f, 0.7)
 		end
 	end,
-	Onward = function(run, f)
-		if run.gate then
-			f.onward = true
+	Onward = function(run, f, data)
+		if run.gate and run.gate.doors[data] then
+			f.onward = data
 		end
 	end,
 	GiveUp = function(run, f)

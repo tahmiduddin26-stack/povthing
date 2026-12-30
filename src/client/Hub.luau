@@ -9,8 +9,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Bus = require(script.Parent.Bus)
+local HubLight = require(script.Parent.HubLight)
 local State = require(script.Parent.State)
 local Sticker = require(script.Parent.Sticker)
+local CameraRig = require(script.Parent.Game.CameraRig)
 local Swinger = require(script.Parent.Game.Swinger)
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
@@ -418,6 +420,31 @@ local function buildArrows()
 		local model = Models.build("HubArrow")
 		model:PivotTo(home)
 		table.insert(arrows, { root = weld(model), home = home })
+	end
+end
+
+-- the camera turns freely up here: the portal and its planet thin out when they stand between it and the hero
+local veiled = 0
+local function veilPortal(dt: number, hero: Vector3)
+	local camera = workspace.CurrentCamera.CFrame.Position
+	local middle = portalCFrame().Position
+	local from, to = Vector2.new(camera.X, camera.Z), Vector2.new(hero.X, hero.Z)
+	local spot = Vector2.new(middle.X, middle.Z)
+	local along = to - from
+	local k = math.clamp((spot - from):Dot(along) / math.max(along:Dot(along), 0.01), 0, 1)
+	-- not while the hero stands at it from the front, where it is the thing to look at
+	local between = (from + along * k - spot).Magnitude < 8 and k < 0.9 and camera.Y < HubLayout.FLOOR + 30
+	veiled += ((if between then 0.8 else 0) - veiled) * (1 - math.exp(-10 * dt))
+	local hub = workspace:FindFirstChild("Hub")
+	local frame = hub and hub:FindFirstChild("HubPortal", true)
+	for _, holder in { frame or false, globe and globe.Parent or false } do
+		if holder then
+			for _, part in holder:GetDescendants() do
+				if part:IsA("BasePart") then
+					part.LocalTransparencyModifier = veiled
+				end
+			end
+		end
 	end
 end
 
@@ -832,11 +859,19 @@ local function step(dt: number)
 	end
 	showPadLines()
 	animatePortal(now)
+	if root then
+		veilPortal(dt, root.Position)
+	end
 	animateAround(now)
 	animateDummies(now, position, if root then root.AssemblyLinearVelocity else ZERO)
 	for i = #moveParts, moves + 1, -1 do
 		moveParts[i] = nil
 		moveFrames[i] = nil
+	end
+	if CameraRig.flying then
+		HubLight.stop()
+	else
+		HubLight.step(dt)
 	end
 	workspace:BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	if root and humanoid and humanoid.Health > 0 then
@@ -863,6 +898,7 @@ local function refreshActive()
 	elseif not active and connection then
 		connection:Disconnect()
 		connection = nil
+		HubLight.stop()
 		if menuOpen then
 			menuOpen = nil
 		end
@@ -893,6 +929,7 @@ local function buildGarden()
 end
 
 function Hub.init()
+	HubLight.init()
 	player:GetAttributeChangedSignal("RunId"):Connect(refreshActive)
 	refreshActive()
 	buildShops()

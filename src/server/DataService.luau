@@ -56,12 +56,12 @@ export type Profile = {
 	-- count = friends they brought themself, claimed = the hero for it
 	friends: { by: number, time: number, done: boolean, count: number, claimed: boolean },
 	dryChests: number, -- boss chests since the last jackpot
-	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), screen a word, the others on or off
+	settings: { [string]: any }, -- music and sfx: 0 to 1 (old saves: true or false), the others on or off
 	tutorial: number,
 	funnel: { [string]: boolean },
 }
 -- a planet that was left halfway: the sector to go on with, and what the hero had by then
-export type Save = { sector: number, level: number, xp: number, cards: { [string]: number } }
+export type Save = { sector: number, level: number, xp: number, cards: { [string]: number }, door: { twist: string?, prize: string }? }
 type Session = { id: string, profile: Profile, blocked: string?, nextSave: number, closing: boolean, real: Profile? }
 type Listener = (Player, Profile) -> ()
 
@@ -124,7 +124,7 @@ local function newProfile(): Profile
 		starterPack = false,
 		friends = { by = 0, time = 0, done = false, count = 0, claimed = false },
 		dryChests = 0,
-		settings = { music = 1, sfx = 1, shake = true, flash = true, screen = "" }, -- flash = false: LESS FLASHING. screen: "portrait", "landscape", "" = not asked yet
+		settings = { music = 1, sfx = 1, shake = true, flash = true }, -- flash = false: LESS FLASHING.
 		tutorial = 0,
 		funnel = {},
 	}
@@ -356,7 +356,6 @@ function DataService.pretend(player: Player, fresh: boolean)
 	local real = session.real or session.profile
 	if fresh then
 		session.real, session.profile = real, newProfile()
-		session.profile.settings.screen = real.settings.screen -- they have chosen, and Studio is no phone
 	else
 		session.real, session.profile = nil, real
 	end

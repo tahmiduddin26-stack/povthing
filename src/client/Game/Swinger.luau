@@ -322,6 +322,7 @@ function Swinger.step(dt: number, free: boolean)
 	local shown = on or Swinger.target
 	if s.view then
 		Anchors.veil(s.view, workspace.CurrentCamera.CFrame.Position, CameraRig.subjects(), dt)
+		Anchors.face(s.view, CameraRig.yaw)
 		Anchors.step(s.view, if shown then shown.id else nil, dt)
 	end
 	local fast = on ~= nil or time < flyUntil

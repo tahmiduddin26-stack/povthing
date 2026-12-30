@@ -28,7 +28,7 @@ Rigs.assets = {
 	fx = 130979053706651,
 	gadgets = 80316205362152,
 	gardens = 104772536650430,
-	gardens_env = 95343171625137,
+	gardens_stone = 72614558718349,
 	gates_a = 87035699555795,
 	gates_b = 105500846218077,
 	gates_c = 136472238327501,
@@ -2301,36 +2301,81 @@ Rigs.models = {
 			LegR = { size = v(4.362, 2.989, 3.986), center = v(2.668, 1.548, -0.936), joint = v(1.7, 2.2, 0), parent = "Body" },
 		},
 	},
+	GardensPropBoulders = {
+		set = "gardens_stone",
+		tris = 262,
+		height = 4.7,
+		radius = 3.681,
+		pieces = {
+			Body = { size = v(7.164, 4.7, 6.168), center = v(0.099, 2.35, -0.415), joint = v(0, 0, 0) },
+		},
+	},
+	GardensPropPillar = {
+		set = "gardens_stone",
+		tris = 322,
+		height = 9.093,
+		radius = 3.316,
+		pieces = {
+			Body = { size = v(6.366, 9.093, 5.941), center = v(0.133, 4.546, 0.137), joint = v(0, 0, 0) },
+		},
+	},
+	GardensPropStones = {
+		set = "gardens_stone",
+		tris = 216,
+		height = 7.355,
+		radius = 3.962,
+		pieces = {
+			Body = { size = v(7.81, 7.816, 4.796), center = v(-0.057, 3.447, -0.308), joint = v(0, 0, 0) },
+		},
+	},
+	GardensPropBrazier = {
+		set = "gardens_stone",
+		tris = 352,
+		height = 8.4,
+		radius = 3.144,
+		pieces = {
+			Body = { size = v(6.194, 8.4, 5.801), center = v(0.047, 4.2, 0), joint = v(0, 0, 0) },
+		},
+	},
+	GardensPropArch = {
+		set = "gardens_stone",
+		tris = 343,
+		height = 10.745,
+		radius = 3.6,
+		pieces = {
+			Body = { size = v(7.2, 11.015, 5.489), center = v(0, 5.238, -0.415), joint = v(0, 0, 0) },
+		},
+	},
 	GardensTile = {
-		set = "gardens_env",
-		tris = 334,
-		height = 2.172,
+		set = "gardens_stone",
+		tris = 92,
+		height = 2.05,
 		radius = 16,
 		pieces = {
-			Body = { size = v(32, 2.172, 32), center = v(0, 1.086, 0), joint = v(0, 0, 0) },
+			Body = { size = v(32, 2.05, 32), center = v(0, 1.025, 0), joint = v(0, 0, 0) },
 		},
 	},
 	GardensWall = {
-		set = "gardens_env",
-		tris = 455,
+		set = "gardens_stone",
+		tris = 477,
 		height = 9,
-		radius = 8.054,
+		radius = 8.025,
 		pieces = {
-			Body = { size = v(16.055, 9, 4.95), center = v(-0.027, 4.5, -0.025), joint = v(0, 0, 0) },
+			Body = { size = v(16.05, 9, 4.9), center = v(0, 4.5, 0), joint = v(0, 0, 0) },
 		},
 	},
 	GardensCap = {
-		set = "gardens_env",
-		tris = 430,
-		height = 3.05,
-		radius = 6,
+		set = "gardens_stone",
+		tris = 500,
+		height = 3.04,
+		radius = 5.929,
 		pieces = {
-			Body = { size = v(12, 3.05, 11.818), center = v(0, 1.525, 0), joint = v(0, 0, 0) },
+			Body = { size = v(11.845, 3.04, 11.678), center = v(-0.006, 1.52, 0), joint = v(0, 0, 0) },
 		},
 	},
 	GardensColumn = {
-		set = "gardens_env",
-		tris = 180,
+		set = "gardens_stone",
+		tris = 244,
 		height = 8,
 		radius = 4.5,
 		pieces = {
@@ -2338,27 +2383,27 @@ Rigs.models = {
 		},
 	},
 	GardensTower = {
-		set = "gardens_env",
-		tris = 736,
-		height = 7.005,
-		radius = 7.377,
+		set = "gardens_stone",
+		tris = 684,
+		height = 7,
+		radius = 7.359,
 		pieces = {
-			Body = { size = v(14.751, 7.005, 14.263), center = v(0.001, 3.502, 0), joint = v(0, 0, 0) },
+			Body = { size = v(14.717, 7, 14.262), center = v(0, 3.5, 0), joint = v(0, 0, 0) },
 		},
 	},
 	GardensBouncer = {
-		set = "gardens_env",
-		tris = 530,
+		set = "gardens_stone",
+		tris = 447,
 		height = 3.57,
 		radius = 4.1,
 		pieces = {
 			Body = { size = v(8.2, 1.55, 7.994), center = v(0, 0.775, 0), joint = v(0, 0, 0) },
-			Extra = { size = v(6.485, 2.658, 6.489), center = v(0.007, 2.241, -0.003), joint = v(0, 1.1, 0), parent = "Body" },
+			Extra = { size = v(6.5, 2.678, 6.5), center = v(0, 2.231, 0), joint = v(0, 1.1, 0), parent = "Body" },
 		},
 	},
 	GardensMover = {
-		set = "gardens_env",
-		tris = 368,
+		set = "gardens_stone",
+		tris = 388,
 		height = 2.04,
 		radius = 5.9,
 		pieces = {
@@ -2366,16 +2411,16 @@ Rigs.models = {
 		},
 	},
 	GardensCrumble = {
-		set = "gardens_env",
-		tris = 310,
+		set = "gardens_stone",
+		tris = 315,
 		height = 2.045,
-		radius = 3.97,
+		radius = 3.961,
 		pieces = {
-			Body = { size = v(7.825, 2.045, 7.826), center = v(0.014, 1.023, 0.057), joint = v(0, 0, 0) },
+			Body = { size = v(7.806, 2.045, 7.809), center = v(0.014, 1.023, 0.056), joint = v(0, 0, 0) },
 		},
 	},
 	GardensCannon = {
-		set = "gardens_env",
+		set = "gardens_stone",
 		tris = 802,
 		height = 8.678,
 		radius = 5.793,
@@ -2384,53 +2429,8 @@ Rigs.models = {
 			Head = { size = v(5.92, 8.253, 9.814), center = v(0, 4.551, 0.886), joint = v(0, 3.95, 0.8), parent = "Body" },
 		},
 	},
-	GardensPropSunflower = {
-		set = "gardens_env",
-		tris = 458,
-		height = 11.954,
-		radius = 3.856,
-		pieces = {
-			Body = { size = v(7.013, 11.955, 6.347), center = v(-0.024, 5.977, -0.682), joint = v(0, 0, 0) },
-		},
-	},
-	GardensPropFlowerpot = {
-		set = "gardens_env",
-		tris = 468,
-		height = 7.776,
-		radius = 2.949,
-		pieces = {
-			Body = { size = v(5.75, 7.776, 5.378), center = v(-0.074, 3.888, -0.058), joint = v(0, 0, 0) },
-		},
-	},
-	GardensPropTrowel = {
-		set = "gardens_env",
-		tris = 478,
-		height = 8.12,
-		radius = 2.629,
-		pieces = {
-			Body = { size = v(4.982, 8.12, 4.69), center = v(0.138, 4.06, 0.068), joint = v(0, 0, 0) },
-		},
-	},
-	GardensPropDaisies = {
-		set = "gardens_env",
-		tris = 486,
-		height = 4.188,
-		radius = 2.745,
-		pieces = {
-			Body = { size = v(5.387, 4.169, 4.826), center = v(0.052, 2.104, 0.148), joint = v(0, 0, 0) },
-		},
-	},
-	GardensPropCroquet = {
-		set = "gardens_env",
-		tris = 577,
-		height = 5.06,
-		radius = 4.015,
-		pieces = {
-			Body = { size = v(7.403, 5.06, 4.611), center = v(-0.314, 2.53, -0.522), joint = v(0, 0, 0) },
-		},
-	},
 	GateGardens = {
-		set = "gates_a",
+		set = "gardens_stone",
 		tris = 1682,
 		height = 11.191,
 		radius = 8.511,
@@ -2440,7 +2440,7 @@ Rigs.models = {
 		},
 	},
 	RideGardens = {
-		set = "gates_a",
+		set = "gardens_stone",
 		tris = 407,
 		height = 3.886,
 		radius = 4.87,
@@ -3128,12 +3128,12 @@ Rigs.models = {
 		},
 	},
 	GlobeGardens = {
-		set = "globes",
-		tris = 2094,
-		height = 78.93,
-		radius = 39.626,
+		set = "gardens_stone",
+		tris = 2196,
+		height = 79.928,
+		radius = 39.058,
 		pieces = {
-			Body = { size = v(78.637, 78.051, 69.345), center = v(0.307, 39.905, 0.838), joint = v(0, 40, 0) },
+			Body = { size = v(78.116, 77.039, 63.247), center = v(0, 41.409, 1.994), joint = v(0, 40, 0) },
 		},
 	},
 	GlobeSands = {
@@ -4823,8 +4823,8 @@ Rigs.models = {
 		},
 	},
 	LandmarkGardens = {
-		set = "landmarks_a",
-		tris = 3441,
+		set = "gardens_stone",
+		tris = 2849,
 		height = 23.144,
 		radius = 22.988,
 		pieces = {

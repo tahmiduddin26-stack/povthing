@@ -2,7 +2,6 @@
 -- The run on this client: listens to the server, keeps State.run up to date and steps every part of the game in order.
 
 local ContentProvider = game:GetService("ContentProvider")
-local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunSvc = game:GetService("RunService")
@@ -14,6 +13,7 @@ local Models = require(Shared.Models)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
+local Doors = require(Shared.Doors)
 local Sectors = require(Shared.Sectors)
 local Weapons = require(Shared.Weapons)
 local Worlds = require(Shared.Worlds)
@@ -25,7 +25,6 @@ local Cheer = require(script.Parent.Cheer)
 local Flight = require(script.Parent.Flight)
 local Intro = require(script.Parent.Intro)
 local Rescue = require(script.Parent.Rescue)
-local ScreenChoice = require(script.Parent.ScreenChoice)
 local SectorTrip = require(script.Parent.SectorTrip)
 local State = require(script.Parent.State)
 local UI = require(script.Parent.UI)
@@ -35,9 +34,11 @@ local ArenaView = require(script.ArenaView)
 local Arsenal = require(script.Arsenal)
 local BossChest = require(script.BossChest)
 local BossTease = require(script.BossTease)
+local CameraMoves = require(script.CameraMoves)
 local CameraRig = require(script.CameraRig)
 local Gates = require(script.Gates)
 local Lairs = require(script.Lairs)
+local LevelLight = require(script.LevelLight)
 local MonsterView = require(script.MonsterView)
 local Movement = require(script.Movement)
 local Pickups = require(script.Pickups)
@@ -92,34 +93,6 @@ local function combo(): number
 	return run.combo
 end
 
--- LIGHT ------------------------------------------------------------------------------------------------------------
-
-local HOURS = { 13.2, 14.8, 11.4, 15.6, 13.2 } -- other parts of a planet have another time of day
-
-local function light(world: Worlds.World?, sector: number?)
-	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere") or Instance.new("Atmosphere")
-	atmosphere.Parent = Lighting
-	Lighting.Ambient = if world then world.sky.ambient else Color3.fromHex("A8A29C")
-	Lighting.OutdoorAmbient = if world then world.sky.outdoor else Color3.fromHex("CCC6BE")
-	Lighting.GeographicLatitude = 58 -- the sun stands behind the camera, so floors never glare
-	Lighting.EnvironmentSpecularScale = 0.2
-	Lighting.ClockTime = HOURS[sector or 1] or 13.2 -- dark worlds keep a readable light, their colour does the mood
-	Lighting.Brightness = 1.9
-	atmosphere.Density = 0.08 -- more washes the colours out from this far up
-	atmosphere.Color = if world then world.color:Lerp(Color3.new(1, 1, 1), 0.45) else Color3.fromHex("9FC4FF")
-	atmosphere.Decay = if world then world.sky.ground:Lerp(world.color, 0.5) else Color3.fromHex("9FC4FF")
-	atmosphere.Haze = 0.6
-	for _, effect in Lighting:GetChildren() do
-		if effect:IsA("DepthOfFieldEffect") or effect:IsA("SunRaysEffect") then
-			effect.Enabled = false
-		elseif effect:IsA("BloomEffect") then
-			effect.Intensity = 0.35
-			effect.Size = 18
-			effect.Threshold = 1.1
-		end
-	end
-end
-
 -- START AND END ------------------------------------------------------------------------------------------------------
 
 -- takes everything of a run away, whatever state it is in
@@ -163,8 +136,9 @@ local function clear()
 	ArenaView.clear()
 	me = nil
 	State.run = nil
-	light(nil)
+	LevelLight.set(nil)
 	CameraRig.setZoom(1)
+	CameraMoves.reset()
 	CameraRig.jump()
 end
 
@@ -262,7 +236,7 @@ local function build(data: any, current: () -> boolean): boolean
 				left = true
 			end,
 			arrive = function()
-				light(world, data.sector)
+				LevelLight.set(world, data.sector)
 			end,
 			failed = function()
 				Bus.fire("Loading", level) -- the curtain instead
@@ -279,7 +253,7 @@ local function build(data: any, current: () -> boolean): boolean
 	else
 		Bus.fire("Loading", level)
 		clear()
-		light(world, data.sector)
+		LevelLight.set(world, data.sector)
 	end
 	place.origin, place.spot = data.origin, spot
 	stand(spot, true) -- nothing to stand on yet
@@ -292,7 +266,7 @@ local function build(data: any, current: () -> boolean): boolean
 	if not current() then
 		return false
 	end
-	MonsterView.start(data.origin, level)
+	MonsterView.start(data.origin, level, data.twist)
 	if not current() then
 		return false
 	end
@@ -324,11 +298,7 @@ local function build(data: any, current: () -> boolean): boolean
 	if not current() then
 		return false
 	end
-	light(world, data.sector)
-	ScreenChoice.wait() -- a new player's first fight begins right away: the question comes before the film
-	if not current() then
-		return false
-	end
+	LevelLight.set(world, data.sector)
 	if data.school and not data.from then
 		Intro.play({ origin = data.origin, spot = spot, level = level })
 		if not current() then
@@ -387,6 +357,7 @@ local function begin(data: any)
 		Remotes.event("RunAction"):FireServer("Leave")
 		return
 	end
+	CameraMoves.reset()
 	CameraRig.jump()
 	Movement.start()
 	building = false
@@ -421,12 +392,14 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 		sector = data.sector,
 		level = level,
 		need = data.need or 0,
+		twist = data.twist,
+		door = data.prize,
 		prize = run.prize,
 		leave = function()
 			left = true
 		end,
 		arrive = function()
-			light(world, data.sector)
+			LevelLight.set(world, data.sector)
 		end,
 	})
 	while current() and not left do
@@ -445,7 +418,7 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 	if not current() then
 		return false
 	end
-	MonsterView.start(origin, level)
+	MonsterView.start(origin, level, data.twist)
 	if not current() then
 		return false
 	end
@@ -490,6 +463,7 @@ local function travel(data: any, late: boolean?)
 	Rescue.stop()
 	closeUp = 0
 	Movement.stop()
+	Gates.choose(data.door)
 	State.run = nil -- the HUD goes away
 	local ok, result = pcall(rebuild, data, run, function()
 		return token == mine
@@ -507,10 +481,11 @@ local function travel(data: any, late: boolean?)
 	clock = serverClock
 	run.time = clock
 	run.paused = false
-	light(Worlds.list[run.level.world], data.sector)
+	LevelLight.set(Worlds.list[run.level.world], data.sector)
 	stand(place.spot, false)
 	State.run = run
 	CameraRig.setZoom(1)
+	CameraMoves.reset()
 	CameraRig.jump()
 	Movement.start()
 	building = false
@@ -608,6 +583,16 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 	end,
 	Platform = function(d)
 		ArenaView.touch(d.id, d.at, d.hold)
+		if ArenaView.below(d.id, Movement.position) then
+			UI.toast("IT'S BREAKING! JUMP!", "bad")
+		end
+	end,
+	-- a rock that breaks was hit or cracked further
+	Chip = function(d)
+		ArenaView.chip(d.id, d.wear, if d.x then Vector3.new(d.x, d.y, d.z) else nil)
+		if d.x then
+			Threats.stop(d.x, d.y, d.z)
+		end
 	end,
 	Bolt = function(d)
 		Threats.bolt(d, clock)
@@ -686,17 +671,21 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		run.sector = d.n -- the finished one is full
 		run.left = nil
 		run.prize = d.prize
-		run.gate = { ends = os.clock() + d.seconds, through = false }
+		run.gate = { ends = os.clock() + d.seconds, through = false, doors = d.doors }
 		Pickups.pullAll()
 		Threats.calm()
 		cheer()
 		SectorTrip.fetch(run.level.world)
-		Gates.open(Worlds.list[run.level.world].id, ArenaView.origin + Vector3.new(d.x, 0, d.z), d.opens)
+		Gates.open(run.level, d.doors, ArenaView.origin, d.opens)
 		local gateAt = ArenaView.origin + Vector3.new(d.x, 0, d.z)
+		local flees = ArenaView.origin + Vector3.new(d.doors[1].x, 0, d.doors[1].z) -- the boss, into one of the two
 		CameraRig.setShow("Gate", function()
 			return gateAt
 		end)
-		BossTease.start(run.level, gateAt, d.opens, d.n == Sectors.COUNT)
+		BossTease.start(run.level, flees, d.opens, d.n == Sectors.COUNT)
+		if d.won == "Coins" then
+			run.coins += Doors.Coins -- the server counts again when the next sector begins
+		end
 		run.hidden = d.chest.coins
 		BossChest.start(d.chest, gateAt, d.opens - BossTease.FLEE, function()
 			run.coins += run.hidden or 0
@@ -711,6 +700,10 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 			gate.through = gate.through or d.userId == player.UserId
 			Bus.fire("GateThrough", Players:GetPlayerByUserId(d.userId))
 		end
+	end,
+	-- of the gate before the final monster
+	Prize = function(d)
+		Bus.fire("DoorPrize", d.kind)
 	end,
 	Sector = function(d, run)
 		run.sector = d.n
@@ -935,11 +928,14 @@ local function step(dt: number)
 	end
 	upFor = math.max(upFor - dt, 0)
 	CameraRig.setClose(run.down or upFor > 0)
+	CameraMoves.step(math.max(dt, 1 / 120), run)
 	CameraRig.step(math.max(dt, 1 / 120), true)
+	LevelLight.step(math.max(dt, 1 / 120), run)
 end
 
 function Game.init()
-	light(nil)
+	LevelLight.init()
+	CameraMoves.init()
 	Movement.init()
 	Skills.init()
 	Movement.slammed = function(at, fall)
@@ -1015,8 +1011,8 @@ function Game.init()
 	Bus.on("RevivePressed", function()
 		action:FireServer("Revive")
 	end)
-	Bus.on("OnwardPressed", function()
-		action:FireServer("Onward")
+	Bus.on("OnwardPressed", function(index)
+		action:FireServer("Onward", index)
 	end)
 	Bus.on("GiveUpPressed", function()
 		action:FireServer("GiveUp")

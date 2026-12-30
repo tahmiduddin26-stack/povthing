@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Arena = require(Shared.Arena)
 local GameConfig = require(Shared.GameConfig)
+local Brittle = require(Shared.Brittle)
 local Anchors = require(script.Parent.Anchors)
 local ArenaGear = require(script.Parent.ArenaGear)
 local GroundColors = require(Shared.GroundColors)
@@ -25,6 +26,9 @@ type Stand = {
 	moving: boolean,
 	touched: number?,
 	hold: number,
+	stage: number, -- rocks that break: how far the cracks are
+	jolt: number, -- something hit it just now, 1 to 0
+	broken: boolean, -- nothing but rubble
 	sinking: boolean,
 	fade: number, -- rocks: 0 = drawn, 1 = as clear as it gets
 	pad: BasePart?,
@@ -37,13 +41,14 @@ ArenaView.origin = Vector3.zero
 ArenaView.clock = 0 -- the run clock of this frame
 ArenaView.area = 1 -- which part of the planet stands here, 1 to 5 like the sectors
 ArenaView.layout = nil :: Arena.Layout?
-ArenaView.flow = false -- stick and JUMP only, see GameConfig.Flow
+ArenaView.flow = true -- stick and JUMP only, see GameConfig.Flow
 ArenaView.anchors = nil :: Anchors.View? -- the hook anchors, client/Game/Swinger lights them up
 
 local LAND = 2000 -- the planet's surface around the arena, only seen from far above and past the outer tiles
 
 local folder: Folder? = nil
 local stands: { Stand } = {}
+local gear: ArenaGear.Colors? = nil -- the colours of this planet
 
 local function collider(size: Vector3, cf: CFrame, parent: Instance): Part
 	local p = Instance.new("Part")
@@ -56,11 +61,15 @@ local function collider(size: Vector3, cf: CFrame, parent: Instance): Part
 	return p
 end
 
+local TILE = -2.16 -- the floor tiles lie a little low: their painted details would touch the tones on the ground (GroundTones) and flicker
+local TALL = 1.8 -- studs: scenery from this height on throws a shadow, flowers and floor pieces do not
+
 -- puts all pieces of a model at a place and hands them back. `tint` colours its texture, only together with `scale`
 local function put(name: string, cf: CFrame, parent: Instance, list: { BasePart }?, turnPiece: { [string]: CFrame }?, scale: Vector3?, tint: Color3?)
 	for piece, data in Rigs.models[name].pieces do
 		if scale and tint then
 			local part = ArenaGear.piece(name, piece, cf, scale, tint, parent)
+			part.CastShadow = part.Size.Y > TALL
 			part.Name = piece
 			if list then
 				table.insert(list, part)
@@ -70,6 +79,7 @@ local function put(name: string, cf: CFrame, parent: Instance, list: { BasePart 
 		local part = Models.piece(name, piece)
 		if scale then
 			part.Size *= scale
+			part.CastShadow = part.Size.Y > TALL
 			part.CFrame = cf * CFrame.new(data.center * scale)
 			part.Name = piece
 			part.Parent = parent
@@ -82,6 +92,7 @@ local function put(name: string, cf: CFrame, parent: Instance, list: { BasePart 
 		if turnPiece and turnPiece[piece] then
 			local_ = CFrame.new(data.joint) * turnPiece[piece] * CFrame.new(data.center - data.joint)
 		end
+		part.CastShadow = part.Size.Y > TALL
 		part.CFrame = cf * local_
 		part.Name = piece
 		part.Parent = parent
@@ -122,7 +133,7 @@ local function buildGround(world: Worlds.World, layout: Arena.Layout, origin: CF
 			if not goOn(parent) then
 				return false
 			end
-			local at = Vector3.new((x - tiles / 2 - 0.5) * size, -2, (z - tiles / 2 - 0.5) * size)
+			local at = Vector3.new((x - tiles / 2 - 0.5) * size, TILE, (z - tiles / 2 - 0.5) * size)
 			put(`{world.kit}Tile`, origin * CFrame.new(at) * CFrame.Angles(0, math.pi / 2 * ((x * 3 + z * 5 + x * z) % 4), 0), parent, nil, nil, wide)
 		end
 	end
@@ -171,6 +182,9 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 		end
 	elseif p.kind == "Rock" then
 		ArenaGear.rock(base, p, colors, parent, parts)
+		if p.brittle then
+			ArenaGear.cracks(base, p, 0, colors, parent, parts)
+		end
 	elseif p.kind == "Slab" then
 		ArenaGear.slab(base, p, colors, parent, parts)
 	elseif p.kind == "Lift" or p.kind == "Orbit" or p.kind == "Wheel" or p.kind == "Metronome" then
@@ -231,6 +245,9 @@ local function buildStand(world: Worlds.World, colors: ArenaGear.Colors, origin:
 		moving = p.travel > 0,
 		touched = nil,
 		hold = p.hold,
+		stage = 0,
+		jolt = 0,
+		broken = false,
 		sinking = false,
 		fade = 0,
 		pad = pad,
@@ -283,6 +300,7 @@ function ArenaView.build(worldIndex: number, seed: number, origin: Vector3, area
 	end
 	GroundTones.build(worldIndex, area, at, f, layout.half / Arena.HALF)
 	local colors = ArenaGear.colors(world, worldIndex)
+	gear = colors
 	local bare = layout.landmark ~= nil and Rigs.models[layout.landmark.model] == nil -- its mesh is not there yet: plain boxes
 	buildLandmark(layout, colors, at, bare, f)
 	for _, p in layout.platforms do
@@ -456,12 +474,73 @@ function ArenaView.touch(id: number, at: number, hold: number)
 	end
 end
 
+-- a rock that breaks wears out: new cracks at every stage. at = where something hit it
+function ArenaView.chip(id: number, wear: number, at: Vector3?)
+	local s = stands[id]
+	local colors, parent = gear, folder
+	if not s or not colors or not parent or s.broken then
+		return
+	end
+	local top = s.collider.Position + Vector3.new(0, s.collider.Size.Y / 2, 0)
+	local base = CFrame.new(ArenaView.origin + Vector3.new(s.platform.x, 0, s.platform.z))
+	local stage = Brittle.stage(wear)
+	if at then
+		s.jolt = 1
+		Bus.fire("RockChip", ArenaView.origin + at, colors.block.stone)
+	end
+	if stage <= s.stage then
+		return
+	end
+	for i = s.stage + 1, stage do
+		local lines: { BasePart } = {}
+		ArenaGear.cracks(base, s.platform, i, colors, parent, lines)
+		for _, line in lines do
+			table.insert(s.parts, line)
+			table.insert(s.offsets, base:ToObjectSpace(line.CFrame))
+			line.LocalTransparencyModifier = if hidden[s] then 1 else s.fade * GameConfig.Flow.Fade
+		end
+	end
+	s.stage, s.jolt = stage, 1
+	ArenaGear.wear(s.parts, stage / GameConfig.Brittle.Stages)
+	Bus.fire("PlatformCrack", top)
+end
+
+-- it goes down in pieces
+local function shatter(s: Stand, base: CFrame)
+	local p = s.platform
+	if gear and folder then
+		ArenaGear.rubble(base, p, gear, folder)
+		Bus.fire("RockBreak", base.Position + Vector3.new(0, p.top, 0), Vector3.new(p.half, p.top - (p.bottom or 0), p.halfZ), gear.block.stone)
+	end
+end
+
+-- gone for good: not drawn, not solid, not moved any more
+local function bury(s: Stand)
+	s.broken = true
+	for _, part in s.parts do
+		part:Destroy()
+	end
+	table.clear(s.parts)
+	table.clear(s.offsets)
+	s.collider.CanCollide, s.collider.CanQuery = false, false
+end
+
 -- a player bounced: the pad jumps up
 function ArenaView.kick(id: number)
 	local s = stands[id]
 	if s then
 		s.spring = 1
 	end
+end
+
+-- is it a rock that breaks and stands somebody at this place on it?
+function ArenaView.below(id: number, at: Vector3): boolean
+	local s = stands[id]
+	if not s or not s.platform.brittle then
+		return false
+	end
+	local half, off = s.collider.Size / 2, at - s.collider.Position
+	return math.abs(off.X) < half.X + 1 and math.abs(off.Z) < half.Z + 1 and math.abs(off.Y - half.Y) < 2
 end
 
 -- how far it has sunk right now
@@ -480,7 +559,7 @@ end
 -- 0 = fresh, 1 = about to sink. Nil when it holds forever.
 function ArenaView.strain(id: number, clock: number): number?
 	local s = stands[id]
-	if s and s.touched then
+	if s and s.touched and not s.broken then
 		return math.clamp((clock - s.touched) / s.hold, 0, 1)
 	end
 	return nil
@@ -512,9 +591,16 @@ function ArenaView.step(clock: number, dt: number)
 			table.insert(movedParts, s.pad)
 			table.insert(movedFrames, s.padHome * CFrame.new(0, up, 0))
 		end
-		if s.touched or s.moving then
+		if s.broken then
+			continue
+		end
+		if s.touched or s.moving or s.jolt > 0 then
 			local x, lift, z = Arena.place(p, clock)
 			local drop, tilt = 0, CFrame.identity
+			if s.jolt > 0 then
+				s.jolt = math.max(s.jolt - dt * 4, 0)
+				tilt = CFrame.new(math.sin(clock * 61) * s.jolt * 0.16, 0, math.cos(clock * 53) * s.jolt * 0.16)
+			end
 			if s.touched then
 				local over
 				drop, over = Arena.drop(p, s.touched, s.hold, clock)
@@ -527,6 +613,9 @@ function ArenaView.step(clock: number, dt: number)
 					tilt = CFrame.Angles(math.sin(clock * 47) * shake, 0, math.cos(clock * 41) * shake)
 				elseif not s.sinking then
 					s.sinking = true
+					if p.brittle then
+						shatter(s, origin * CFrame.new(x, 0, z))
+					end
 					Bus.fire("PlatformSink", s.collider.Position + Vector3.new(0, s.collider.Size.Y / 2, 0))
 				end
 			end
@@ -538,6 +627,9 @@ function ArenaView.step(clock: number, dt: number)
 			end
 			table.insert(movedParts, s.collider)
 			table.insert(movedFrames, steady * s.colliderOffset)
+			if p.brittle and s.sinking and s.touched and clock - s.touched - s.hold > GameConfig.Platform.SinkTime then
+				bury(s)
+			end
 		end
 	end
 	ArenaGear.step(clock, movedParts, movedFrames)

@@ -4,9 +4,9 @@
 
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 
--- phones and tablets load upright, everything else lies on its side
+-- phones and tablets too: always landscape
 task.spawn(function()
-	(require(script.Screen) :: any).lock("portrait")
+	(require(script.Screen) :: any).lock()
 end)
 
 local ok, problem = pcall(function()

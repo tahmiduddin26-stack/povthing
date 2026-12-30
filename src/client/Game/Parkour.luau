@@ -59,6 +59,7 @@ export type Body = {
 
 local Parkour = {}
 Parkour.locked = nil :: string? -- the kind of move that holds the body
+Parkour.way = nil :: Vector3? -- where that move looks
 Parkour.slipped = false -- the last swing was held until the rope slipped
 Parkour.lean = nil :: Vector3? -- on a rope: where the head points
 -- Movement fills these in
@@ -217,7 +218,7 @@ local function hold(m: Move)
 		lastWall = 0
 	end
 	move = m
-	Parkour.locked = m.kind
+	Parkour.locked, Parkour.way = m.kind, m.way
 	h:ChangeState(Enum.HumanoidStateType.Physics)
 	c.VectorVelocity = r.AssemblyLinearVelocity
 	c.Enabled = true
@@ -232,7 +233,7 @@ local function release(velocity: Vector3, seconds: number, keep: number, rest: n
 		return
 	end
 	move = nil
-	Parkour.locked, Parkour.lean = nil, nil
+	Parkour.locked, Parkour.way, Parkour.lean = nil, nil, nil
 	c.Enabled = false
 	h:ChangeState(Enum.HumanoidStateType.Freefall)
 	r.AssemblyLinearVelocity = velocity

@@ -42,7 +42,7 @@ local function gate(id: string, call: string, enter: Way, ride: { any }, leave: 
 end
 
 --   planet      what to do                    way in    pose     path     sides turn gap   way out     tunnel colours, glow
-gate("Gardens", "HOP INTO THE FLOWER!", "gulp", { "stand", "drop", 8, 0, 0 }, "spit", { "5FC24A", "3E9A3C", "FF9BD0" })
+gate("Gardens", "HOP INTO THE STONE POT!", "gulp", { "stand", "drop", 8, 0, 0 }, "spit", { "8E949E", "5A6068", "FFC46A" })
 gate("Sands", "STEP INTO THE TOMB!", "step", { "sit", "bends", 4, 0, 0 }, "hatch", { "E0A64A", "B8742E", "2FD6E8" })
 gate("Shroom", "BOUNCE INTO THE SHROOM!", "bounce", { "hang", "waves", 6, 10, 3 }, "drift", { "C86BFF", "7A3FC0", "FFE14A" })
 gate("Docks", "DIVE INTO THE ICE HOLE!", "dive", { "stand", "bumps", 8, 0, 0 }, "fountain", { "8FE3FF", "4C9CE0", "FFFFFF" })

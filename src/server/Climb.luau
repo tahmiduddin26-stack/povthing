@@ -36,6 +36,8 @@ export type Host = {
 	ambush: ((x: number, z: number) -> Enemy?)?, -- one more monster, right there
 	camped: ((target: Target, heat: number) -> ())?, -- it changed
 	smash: (x: number, z: number, radius: number) -> (), -- the boss breaks platforms
+	shot: ((x: number, y: number, z: number, big: boolean) -> boolean)?, -- a rock that breaks was in its way
+	jolt: ((x: number, z: number, radius: number, low: number, high: number, boss: boolean) -> ())?, -- a slam or a landing, those rocks feel it
 	summon: (count: number, x: number, z: number) -> (),
 }
 export type Enemy = {
@@ -834,7 +836,7 @@ function Climb.step(self: Climb)
 	local clock = self.host.clock
 	local platforms = self.platforms
 	for i, p in platforms do
-		if p.hold > 0 and not self.dx[i] then
+		if (p.hold > 0 or p.brittle) and not self.dx[i] then
 			self.py[i] = p.top - self.host.dropOf(i)
 		end
 	end

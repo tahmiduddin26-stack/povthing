@@ -17,7 +17,8 @@ local Anchors = {}
 local WHITE, INK = Color3.new(1, 1, 1), Color3.fromHex("141A3C")
 Anchors.COLORS = { Swing = Color3.fromHex("7CF23F"), Launch = Color3.fromHex("FF7A1F") } :: { [string]: Color3 }
 
-local FACE = CFrame.Angles(-math.rad(GameConfig.Camera.Pitch), 0, 0) -- its +Z looks into the camera
+local faced = 0 -- the yaw of the camera they were last turned to, degrees
+local FACE = CFrame.Angles(-math.rad(GameConfig.Flow.Camera.Pitch), 0, 0) -- its +Z looks into the camera
 local CORE = 2.4
 local VEIL, VEIL_NEAR, VEIL_SPEED = 0.82, 5.5, 8 -- how clear one gets, studs beside the line of sight, per second
 local HOOP = 0.5 -- of the parkour hoop, which is 11.8 studs wide
@@ -86,11 +87,29 @@ local function build(a: Swings.Anchor, origin: Vector3, group: Instance): Look
 	return { core = core, color = color, hoop = hoop, hoopHome = home, lit = 0, spin = 0, parts = parts, veil = 0 }
 end
 
+-- they look at the camera, which turns. Not every frame: a few degrees do not show
+function Anchors.face(view: View, yaw: number)
+	if math.abs(yaw - faced) < 6 then
+		return
+	end
+	local turn = CFrame.Angles(0, math.rad(yaw - faced), 0)
+	faced = yaw
+	for _, look in view.looks do
+		local middle = look.core.Position
+		local to = CFrame.new(middle) * turn * CFrame.new(-middle)
+		for _, p in look.parts do
+			p.CFrame = to * p.CFrame
+		end
+		look.hoopHome = to * look.hoopHome
+	end
+end
+
 -- origin = the point the anchors are measured from
 function Anchors.build(list: { Swings.Anchor }, origin: Vector3, parent: Instance): View
 	local group = Instance.new("Folder")
 	group.Name = "Anchors"
 	group.Parent = parent
+	faced = 0
 	local view: View = { looks = {}, group = group, hidden = false }
 	for _, a in list do
 		view.looks[a.id] = build(a, origin, group)

@@ -19,7 +19,7 @@ local TINTS: { [string]: Color3 } = {
 	Diner = Color3.fromHex("8F9B86"),
 	Docks = Color3.fromHex("69A4B1"),
 	Forge = Color3.fromHex("654146"),
-	Gardens = Color3.fromHex("49994B"),
+	Gardens = Color3.fromHex("77746F"),
 	Glacier = Color3.fromHex("5A94C5"),
 	Hollow = Color3.fromHex("5C598F"),
 	Honey = Color3.fromHex("CB7A17"),
@@ -47,6 +47,7 @@ local SAND = 0.12
 local COOL, WARM = 0.66, 0.13 -- shade leans to blue, sunlight to yellow
 local NIGHT = Color3.fromHex("221A44")
 local WHITE = Color3.new(1, 1, 1)
+local SUNNY, DUSK = Color3.fromHex("FFB765"), Color3.fromHex("4A3C8C") -- on a grey floor: where the sun lies, and the shade
 local FIRST_NIGHT = 31 -- planets from here on are the night ones
 
 -- the short way round the colour wheel
@@ -94,8 +95,9 @@ function GroundColors.tones(worldIndex: number): Tones
 	local world = Worlds.list[worldIndex]
 	local floor = TINTS[world.kit] or world.sky.ground
 	local h, s, v = floor:ToHSV()
-	local deep = Color3.fromHSV(lean(h, COOL, 0.06), math.clamp(s * 1.15, 0.32, 1), v * 0.6)
-	local deeper = Color3.fromHSV(lean(h, COOL, 0.12), math.clamp(s * 1.25, 0.38, 1), v * 0.42)
+	local least = if s < 0.2 then 0.1 else 0.35 -- a grey floor stays grey
+	local deep = Color3.fromHSV(lean(h, COOL, 0.06), math.clamp(s * 1.15, least, 1), v * 0.6)
+	local deeper = Color3.fromHSV(lean(h, COOL, 0.12), math.clamp(s * 1.25, least, 1), v * 0.42)
 	local light = Color3.fromHSV(lean(h, WARM, 0.07), math.min(s * 1.08, 1), math.min(v * 1.3 + 0.08, 1))
 	local lighter = Color3.fromHSV(lean(h, WARM, 0.12), s * 0.8, math.min(v * 1.55 + 0.14, 1))
 	-- a neighbour of the floor's own colour on the side of the planet's colour, never another colour
@@ -107,6 +109,11 @@ function GroundColors.tones(worldIndex: number): Tones
 	end
 	local second = Color3.fromHSV(near, math.min(s * 1.2, 1), math.min(v * 1.04, 1))
 	local third = shift(second, way * 0.06, 1.1, 1.18)
+	if s < 0.2 then -- a grey floor gets its colour from the planet, and warm light
+		second, third = floor:Lerp(world.color, 0.36), floor:Lerp(world.color, 0.52)
+		light, lighter = light:Lerp(SUNNY, 0.6), lighter:Lerp(SUNNY, 0.7)
+		deep, deeper = deep:Lerp(DUSK, 0.45), deeper:Lerp(DUSK, 0.6)
+	end
 	if worldIndex >= FIRST_NIGHT then
 		deep, light, second = deep:Lerp(NIGHT, 0.45), light:Lerp(NIGHT, 0.2), second:Lerp(NIGHT, 0.25)
 		deeper, lighter, third = deeper:Lerp(NIGHT, 0.45), lighter:Lerp(NIGHT, 0.2), third:Lerp(NIGHT, 0.25)

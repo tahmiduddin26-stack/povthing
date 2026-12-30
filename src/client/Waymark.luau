@@ -70,8 +70,9 @@ local function step()
 	ring.Size = Vector3.new(0.12, wide * 2 * beat, wide * 2 * beat)
 	ring.Transparency = 0.35 + 0.65 * beat
 	ring.CFrame = CFrame.new(at + Vector3.new(0, 0.26, 0)) * FLAT
-	-- flat to the camera, which never turns
-	local tip = CFrame.new(at + Vector3.new(0, ARROW + math.abs(math.sin(now * 4)) * 1.8, 0)) * CFrame.Angles(-0.5, 0, 0)
+	-- flat to the camera
+	local _, turned = workspace.CurrentCamera.CFrame:ToOrientation()
+	local tip = CFrame.new(at + Vector3.new(0, ARROW + math.abs(math.sin(now * 4)) * 1.8, 0)) * CFrame.Angles(0, turned, 0) * CFrame.Angles(-0.35, 0, 0)
 	shaft.CFrame = tip * CFrame.new(0, 1.9, 0)
 	left.CFrame = tip * LEFT
 	right.CFrame = tip * RIGHT

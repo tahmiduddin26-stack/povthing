@@ -12,6 +12,7 @@ local Extras = require(ReplicatedStorage.Shared.Extras)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Planets = require(ReplicatedStorage.Shared.Planets)
+local Doors = require(ReplicatedStorage.Shared.Doors)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
@@ -298,7 +299,7 @@ local function knownCard(id: string): boolean
 end
 
 -- a sector was beaten: from now on this planet goes on with `sector`, whatever happens
-function Progress.saveSector(player: Player, planet: number, sector: number, level: number, xp: number, cards: { [string]: number })
+function Progress.saveSector(player: Player, planet: number, sector: number, level: number, xp: number, cards: { [string]: number }, door: Doors.Door?)
 	local profile = DataService.get(player)
 	if not profile then
 		return
@@ -313,7 +314,7 @@ function Progress.saveSector(player: Player, planet: number, sector: number, lev
 			kept[id] = count
 		end
 	end
-	profile.saves[tostring(planet)] = { sector = sector, level = level, xp = math.floor(xp), cards = kept }
+	profile.saves[tostring(planet)] = { sector = sector, level = level, xp = math.floor(xp), cards = kept, door = door }
 	DataService.changed(player)
 	task.spawn(DataService.save, player)
 end
@@ -331,8 +332,13 @@ function Progress.saved(player: Player, planet: number): DataService.Save?
 			cards[id] = math.clamp(math.floor(count), 1, GameConfig.Run.MaxCardLevel)
 		end
 	end
+	local door = save.door
+	if type(door) ~= "table" or not Sectors.byId[door.twist or ""] or not Doors.prizes[door.prize or ""] then
+		door = nil
+	end
 	return {
 		sector = Sectors.fit(planet, math.clamp(math.floor(save.sector), 1, Sectors.COUNT)),
+		door = door,
 		level = math.max(math.floor(tonumber(save.level) or 1), 1),
 		xp = math.max(tonumber(save.xp) or 0, 0),
 		cards = cards,

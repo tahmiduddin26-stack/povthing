@@ -1,10 +1,9 @@
 --!strict
--- Which way round the screen is. Phones and tablets: upright while the game loads, then what the player picked (client/ScreenChoice, SETTINGS).
--- Computers, consoles and VR always lie on their side and never get the question.
+-- The game is always landscape, on every device. A phone or tablet turns with the hand, but only from one landscape side to the other.
 --
 -- Screen.handheld()        a phone or a tablet
--- Screen.lock(mode)        "portrait" or "landscape": turns the screen and keeps it there. Always landscape on anything else
--- Screen.isUpright()       the picture is higher than wide right now, on a phone or tablet: the layouts ask this
+-- Screen.lock()            turns the screen on its side and keeps it there
+-- Screen.isUpright()       the picture is higher than wide right now, on a phone or tablet: only for a moment, until it has turned
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -19,7 +18,6 @@ local HANDHELD = UserInputService.TouchEnabled
 	and not GuiService:IsTenFootInterface()
 
 local Screen = {}
-Screen.mode = "portrait"
 
 function Screen.handheld(): boolean
 	if RunService:IsStudio() then -- the test windows of Studio are computers: this attribute makes one a phone, or not
@@ -32,12 +30,10 @@ function Screen.handheld(): boolean
 	return HANDHELD
 end
 
-function Screen.lock(mode: string)
-	Screen.mode = if mode == "portrait" and Screen.handheld() then "portrait" else "landscape"
+function Screen.lock()
 	local gui = Players.LocalPlayer:WaitForChild("PlayerGui") :: PlayerGui
-	local want = if Screen.mode == "portrait" then Enum.ScreenOrientation.Portrait else Enum.ScreenOrientation.LandscapeSensor
-	if gui.ScreenOrientation ~= want then
-		gui.ScreenOrientation = want
+	if gui.ScreenOrientation ~= Enum.ScreenOrientation.LandscapeSensor then
+		gui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
 	end
 end
 

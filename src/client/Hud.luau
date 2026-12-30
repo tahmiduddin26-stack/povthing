@@ -18,11 +18,9 @@ local Timeline = require(script.Parent.Timeline)
 local UI = require(script.Parent.UI)
 local Bosses = require(ReplicatedStorage.Shared.Bosses)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
-local Gates = require(ReplicatedStorage.Shared.Gates)
+local Doors = require(ReplicatedStorage.Shared.Doors)
 local Swings = require(ReplicatedStorage.Shared.Swings)
-local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
-local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
 local Hud = {}
 local C = UI.Colors
@@ -207,10 +205,11 @@ end
 local SURGE_WARNING = -1000
 local TEAM_WAIT = -2000
 local ended = false
+local DOOR_COLORS = { Coins = "yellow", Power = "teal", Heal = "pink", Revive = "green" } :: { [string]: string }
 local hush = false -- the heroes cheer (client/Cheer): nothing may lie over them
 
 local function gateText(key: number): string
-	return if key == TEAM_WAIT then "WAITING FOR YOUR TEAM" else `NEXT SECTOR IN {key}`
+	return if key == TEAM_WAIT then "WAITING FOR YOUR TEAM" else `PICK A GATE! {key}`
 end
 
 local function surgeText(key: number): string
@@ -689,7 +688,7 @@ local function stepButtons(run: State.Run)
 		ult.disc.BackgroundColor3 = if ready then C.Yellow else C.Line
 	end
 	smart.button.Visible = not run.down
-	if run.gate then -- nothing left to fight: their place belongs to CONTINUE and HUB
+	if run.gate then -- nothing left to fight: their place belongs to the two gates and HUB
 		smart.button.Visible, gadget.button.Visible = false, false
 		hook.button.Visible = false
 	end
@@ -1277,7 +1276,7 @@ local function stepDown(run: State.Run)
 			downCard.Visible = false
 			downLook = ""
 			Input.setContext("Fallen", false)
-			if not run.gate then -- CONTINUE and HUB keep the messages above themselves
+			if not run.gate then -- the gates and HUB keep the messages above themselves
 				UI.toastLane(TOASTS_ABOVE)
 			end
 		end
@@ -1303,63 +1302,66 @@ local function stepDown(run: State.Run)
 	downBar.set(if fallen then left / fallen.seconds else (player:GetAttribute("Reviving") or 0) :: number, 0.2)
 end
 
--- A SECTOR IS DONE: GO ON OR GO HOME ----------------------------------------------------------------------------------
+-- A SECTOR IS DONE: WHICH GATE, OR GO HOME ------------------------------------------------------------------------------
 
-local CHOICE = Vector2.new(270, 80)
+local DOOR, HOME, GAP = Vector2.new(300, 96), Vector2.new(140, 72), 16
 local choiceBox: Frame
+local doorsBox: Frame
+local shownDoors: { number } = {} -- which gate the left and the right button stand for
 
--- WHAT IT IS ALL FOR: over the two buttons, who waits at the end and what beating it gives
-local PRIZE = Vector2.new(440, 112)
-local prizeTitle: TextLabel, prizeCoins: TextLabel, prizePlanet: TextLabel
-local prizeFace: (string?) -> ()
-
-local function buildPrize()
-	local card = UI.panel({
-		Name = "Prize",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 0, -14),
-		Size = UDim2.fromOffset(PRIZE.X, PRIZE.Y),
-		Cut = 18,
-		Parent = choiceBox,
-	})
-	local _, set = UI.viewport({ Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(104, 104), Spin = false, Parent = card })
-	prizeFace = set
-	prizeTitle = UI.label({ TextSize = 28, Role = "title", Position = UDim2.fromOffset(116, 10), Size = UDim2.fromOffset(PRIZE.X - 128, 36), Parent = card })
-	UI.icon("coin", 46, { Position = UDim2.fromOffset(122, 54), Parent = card })
-	prizeCoins = UI.label({
-		TextSize = 34,
-		Role = "title",
-		Align = "Left",
-		Color = C.Yellow,
-		Position = UDim2.fromOffset(174, 54),
-		Size = UDim2.fromOffset(110, 46),
-		Parent = card,
-	})
-	prizePlanet = UI.label({
-		TextSize = 26,
-		Role = "title",
-		Color = C.Teal,
-		Position = UDim2.fromOffset(286, 54),
-		Size = UDim2.fromOffset(PRIZE.X - 296, 46),
-		Parent = card,
-	})
-end
-
-local function fillPrize(run: State.Run)
-	local prize = run.prize
-	if prize then
-		prizeFace(run.level.final)
-		prizeTitle.Text = `BEAT {Monsters.byName[run.level.final].title}!`
-		prizeCoins.Text = `+{UI.number(prize.coins)}`
-		prizePlanet.Text = if prize.planet then `+ PLANET {prize.planet}` else ""
+local function pressDoor(side: number)
+	local gate = if State.run then State.run.gate else nil
+	if gate and choiceBox.Visible and not gate.pressed and shownDoors[side] then
+		gate.pressed = true -- stepChoice takes the buttons away
+		Bus.fire("OnwardPressed", shownDoors[side])
 	end
 end
 
-local function pressOnward()
-	local gate = if State.run then State.run.gate else nil
-	if gate and choiceBox.Visible and not gate.pressed then
-		gate.pressed = true -- stepChoice takes the buttons away
-		Bus.fire("OnwardPressed")
+-- the prize, and under it what waits there. Left and right as the camera sees the gates
+local function fillDoors(run: State.Run)
+	doorsBox:ClearAllChildren()
+	table.clear(shownDoors)
+	local gate = run.gate
+	if not gate then
+		return
+	end
+	local right = workspace.CurrentCamera.CFrame.RightVector
+	for i in gate.doors do
+		table.insert(shownDoors, i)
+	end
+	table.sort(shownDoors, function(a, b)
+		local one, two = gate.doors[a], gate.doors[b]
+		return one.x * right.X + one.z * right.Z < two.x * right.X + two.z * right.Z
+	end)
+	for side, i in shownDoors do
+		local door = gate.doors[i]
+		local prize = Doors.prizes[door.prize]
+		local button, word = UI.button({
+			Name = `Door{side}`,
+			Text = prize.word,
+			Icon = prize.icon,
+			IconSize = 64,
+			Variant = DOOR_COLORS[door.prize],
+			TextSize = 34,
+			Position = UDim2.fromOffset((side - 1) * (DOOR.X + GAP), 0),
+			Size = UDim2.fromOffset(DOOR.X, DOOR.Y),
+			OnClick = function()
+				pressDoor(side)
+			end,
+			Parent = doorsBox,
+		})
+		word.Size = UDim2.new(1, -94, 0, 50)
+		word.Position = UDim2.fromOffset(82, 8)
+		UI.label({
+			Text = Doors.danger(run.level, door.twist),
+			TextSize = 24,
+			Role = "title",
+			Position = UDim2.fromOffset(82, 54),
+			Size = UDim2.new(1, -94, 0, 32),
+			ZIndex = word.ZIndex + 1,
+			Parent = button,
+		})
+		Input.chip(button, `Door{side}`, { Position = UDim2.new(1, -4, 0, 4) })
 	end
 end
 
@@ -1372,39 +1374,43 @@ local function pressHome()
 	end
 end
 
+local homeButton: TextButton
+
 local function buildChoice()
 	choiceBox = UI.new("Frame", {
 		Name = "Choice",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -22),
-		Size = UDim2.fromOffset(CHOICE.X * 2 + 18, CHOICE.Y),
 		BackgroundTransparency = 1,
 		Visible = false,
 		ZIndex = 12,
 		Parent = root,
 	})
-	local onward = UI.button({
-		Name = "Onward",
-		Text = "CONTINUE",
-		Variant = "yellow",
-		TextSize = 40,
-		Size = UDim2.fromOffset(CHOICE.X, CHOICE.Y),
-		OnClick = pressOnward,
+	doorsBox = UI.new("Frame", {
+		Name = "Doors",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.fromOffset(DOOR.X * 2 + GAP, DOOR.Y),
+		BackgroundTransparency = 1,
 		Parent = choiceBox,
 	})
-	Input.chip(onward, "Onward", { Position = UDim2.new(1, -4, 0, 4) })
-	local home = UI.button({
+	homeButton = UI.button({
 		Name = "Home",
 		Text = "HUB",
-		Variant = "teal",
-		TextSize = 40,
-		Position = UDim2.fromOffset(CHOICE.X + 18, 0),
-		Size = UDim2.fromOffset(CHOICE.X, CHOICE.Y),
+		Variant = "gray",
+		TextSize = 34,
+		Size = UDim2.fromOffset(HOME.X, HOME.Y),
 		OnClick = pressHome,
 		Parent = choiceBox,
 	})
-	Input.chip(home, "Home", { Position = UDim2.new(1, -4, 0, 4) })
-	buildPrize()
+	Input.chip(homeButton, "Home", { Position = UDim2.new(1, -4, 0, 4) })
+end
+
+-- HUB stands beside the gates, upright above them
+local function placeChoice(upright: boolean)
+	local wide = DOOR.X * 2 + GAP
+	choiceBox.Position = UDim2.new(0.5, 0, 1, if upright then -178 else -22) -- over Roblox's jump button
+	choiceBox.Size = if upright then UDim2.fromOffset(wide, DOOR.Y + GAP + HOME.Y) else UDim2.fromOffset(wide + GAP + HOME.X, DOOR.Y)
+	homeButton.Position = if upright then UDim2.fromOffset((wide - HOME.X) / 2, 0) else UDim2.fromOffset(wide + GAP, DOOR.Y - HOME.Y)
 end
 
 local function stepChoice(run: State.Run?)
@@ -1414,9 +1420,9 @@ local function stepChoice(run: State.Run?)
 		return
 	end
 	Input.setContext("Gate", on)
-	UI.toastLane(if on then TOASTS_ABOVE + CHOICE.Y + PRIZE.Y + 26 elseif run then TOASTS_ABOVE else nil)
+	UI.toastLane(if on then TOASTS_ABOVE + choiceBox.Size.Y.Offset + 12 elseif run then TOASTS_ABOVE else nil)
 	if on and run then
-		fillPrize(run)
+		fillDoors(run)
 		UI.popIn(choiceBox, 0.7)
 		UI.sound("Open")
 	else
@@ -1442,7 +1448,7 @@ local function turnLayout()
 	turned = upright
 	combo.Position = UDim2.new(1, -22, 0.5, -62 - Hud.comboLift())
 	cheer.Position = UDim2.new(1, if upright then -20 else -44, 0.5, -148 - Hud.comboLift())
-	choiceBox.Position = UDim2.new(0.5, 0, 1, if upright then -178 else -22) -- over Roblox's jump button
+	placeChoice(upright)
 end
 
 local function reset()
@@ -1573,7 +1579,6 @@ local function listen()
 	end)
 	Bus.on("Gate", function(data)
 		local run = State.run
-		local show = if run then Gates.show(Worlds.list[run.level.world].id) else nil
 		local gate = if run then run.gate else nil
 		table.clear(queue) -- warnings of a sector that is over
 		hush = true
@@ -1585,8 +1590,11 @@ local function listen()
 			end
 			hush = false
 			if run and State.run == run and run.gate == gate then
-				local call = if data.n == Sectors.COUNT then "THE BOSS IS NEXT!" elseif show then show.call else ""
-				announce(`SECTOR {Sectors.shown(run.level.index, data.n) - 1} CLEAR!`, `SAVED! {call}`, C.Teal, 1.5)
+				local call = if data.won
+					then `YOU WON {Doors.prizes[data.won].word}!`
+					elseif data.n == Sectors.COUNT then "THE BOSS IS NEXT!"
+					else "PICK A GATE!"
+				announce(`SECTOR {Sectors.shown(run.level.index, data.n) - 1} CLEAR!`, call, C.Teal, 1.5)
 			end
 		end)
 	end)
@@ -1619,7 +1627,14 @@ local function listen()
 	end)
 	Input.on("Smart", pressRevive)
 	Input.on("GiveUp", pressGiveUp)
-	Input.on("Onward", pressOnward)
+	for side = 1, 2 do
+		Input.on(`Door{side}`, function()
+			pressDoor(side)
+		end)
+	end
+	Bus.on("DoorPrize", function(kind)
+		UI.toast(`{Doors.prizes[kind].word}!`, "good")
+	end)
 	Input.on("Home", pressHome)
 end
 

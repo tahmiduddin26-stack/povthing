@@ -28,7 +28,6 @@ for _, name in
 		"UI",
 		"TitleCast",
 		"Title",
-		"ScreenChoice",
 		"Input",
 		"Cursor",
 		"Vfx",

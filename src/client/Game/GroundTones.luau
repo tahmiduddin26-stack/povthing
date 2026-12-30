@@ -17,6 +17,10 @@ local GroundTones = {}
 
 local HIGH = 0.03 -- over the tiles, under every ring, shadow and warning (those start at 0.1)
 local SHIFT = 25
+-- All of them reach far down, so that their middles are deep below the ground: a see-through part is drawn by the distance to its middle.
+-- Each one is this much shorter than the one it lies on. With their middles at the same place they swapped places whenever the camera
+-- turned, and the ground flickered
+local SHORTER = 120
 local FADE = 0.8
 
 -- how strong the shade, the light and the second colour are, sector by sector. Twice as strong in the middle of a patch
@@ -46,15 +50,17 @@ local function lay(
 	if not rig then
 		return
 	end
-	local at = origin * CFrame.new(shift.X, HIGH + layer * 0.02, shift.Z) * CFrame.Angles(0, turn * math.pi / 2, 0)
+	local at = origin * CFrame.new(shift.X, HIGH, shift.Z) * CFrame.Angles(0, turn * math.pi / 2, 0)
 	for piece, data in rig.pieces do
 		local part = Models.piece(model, piece)
 		part.Name = "Tone"
 		part.CastShadow = false
 		part.Color = if piece == "Extra" then middle else color
 		part.Transparency = 1 - strength
-		part.Size *= narrow
-		part.CFrame = at * CFrame.new(data.center * narrow)
+		local rank = layer * 2 + (if piece == "Extra" then 1 else 0)
+		local tall = data.size.Y - rank * SHORTER
+		part.Size = Vector3.new(data.size.X * narrow.X, tall, data.size.Z * narrow.Z)
+		part.CFrame = at * CFrame.new(data.center.X * narrow.X, rank * 0.014 - tall / 2, data.center.Z * narrow.Z)
 		part.Parent = parent
 		shown[part] = 1 - strength
 	end

@@ -13,7 +13,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
-local GameConfig = require(Shared.GameConfig)
 local Models = require(Shared.Models)
 local Rigs = require(Shared.Rigs)
 local Worlds = require(Shared.Worlds)
@@ -345,7 +344,7 @@ local function aim(t: number, spot: Vector3, height: number): (CFrame, Vector3, 
 	local eye = low:Lerp(rest.Position, k)
 	local at = target:Lerp(spot, k)
 	local way = CFrame.lookAt(eye, at)
-	return way:Lerp(CFrame.new(eye) * rest.Rotation, k ^ 6), at, 52 + (GameConfig.Camera.Fov - 52) * k
+	return way:Lerp(CFrame.new(eye) * rest.Rotation, k ^ 6), at, 52 + (CameraRig.fov(true) - 52) * k
 end
 
 -- WORDS AND SOUNDS --------------------------------------------------------------------------------------------------
@@ -520,7 +519,7 @@ local function finish()
 	end
 	table.clear(moveParts)
 	table.clear(moveFrames)
-	workspace.CurrentCamera.FieldOfView = GameConfig.Camera.Fov
+	workspace.CurrentCamera.FieldOfView = CameraRig.fov(true)
 	Bus.fire("FilmEnd")
 end
 

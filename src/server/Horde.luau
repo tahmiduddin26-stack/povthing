@@ -268,6 +268,9 @@ end
 
 -- everyone inside a circle gets hurt, unless they are above `reach` or below `floor`
 function Horde.blast(self: Horde, x: number, z: number, radius: number, reach: number, damage: number, floor: number?, boss: boolean?)
+	if self.host.jolt then
+		self.host.jolt(x, z, radius, floor or 0, reach, boss == true)
+	end
 	for _, t in self.host.targets do
 		if t.alive and t.y < reach and t.y >= (floor or 0) and (t.x - x) ^ 2 + (t.z - z) ^ 2 < (radius + 1) ^ 2 then
 			self.host.hurt(t, damage, boss)
@@ -287,6 +290,7 @@ function Horde.bolt(self: Horde, e: Enemy, dx: number, dy: number, dz: number, s
 		life = 4.5,
 		damage = e.damage,
 		boss = e.monster.tier == "boss",
+		big = e.monster.tier ~= "regular",
 		size = if e.monster.tier == "regular" then 1.6 else 2.6,
 	}
 	table.insert(self.bolts, b)
@@ -704,10 +708,16 @@ local function stepBolts(self: Horde, dt: number)
 			for _, t in self.host.targets do
 				if t.alive and (t.x - b.x) ^ 2 + (t.y + 2.5 - b.y) ^ 2 + (t.z - b.z) ^ 2 < (b.size + 1.4) ^ 2 then
 					self.host.hurt(t, b.damage, b.boss)
+					if self.host.shot then
+						self.host.shot(t.x, t.y, t.z, b.big) -- what they stand on gets its share
+					end
 					gone = true
 					break
 				end
 			end
+		end
+		if not gone and self.host.shot then
+			gone = self.host.shot(b.x, b.y, b.z, b.big)
 		end
 		if gone then
 			table.remove(self.bolts, i)
