@@ -22,6 +22,9 @@ local GameConfig = {
 		FiveGuns = 3850068289599985,
 	} :: { [string]: number },
 
+	-- INVITE FRIENDS (server/InviteService): this many new players, each this long in the game, pay for this hero
+	Invite = { Friends = 5, Minutes = 10, Hero = "HeroVolt" },
+
 	-- the notification about the next daily reward (server/Reminders). Empty MessageId = no notifications, no REMIND ME button
 	Reminder = { MessageId = "", Secret = "NOTIFY_KEY" },
 
@@ -155,7 +158,7 @@ local GameConfig = {
 
 	-- between two sectors: a gate opens, the crew walks in and comes out somewhere else on the planet
 	Gate = {
-		Opens = 2.7, -- seconds after the last monster is gone: the heroes cheer (client/Cheer) and the gate has risen
+		Opens = 5.4, -- seconds after the last monster is gone: the heroes cheer (client/Cheer), the boss shows itself (client/Game/BossTease) and the gate has risen
 		Time = 30, -- then everybody goes, wherever they stand
 		Rest = 10, -- the same after the first one went in
 		Reach = 7, -- studs from its middle

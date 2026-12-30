@@ -4,7 +4,7 @@
 -- One page is alive at a time, it is built when it opens and destroyed when it closes.
 --
 -- FOR EVERYONE   Menus.init()
---                Menus.open(name, section?)       Play Weapons Heroes Perks Store Rewards Tomorrow Quests Pass Index Settings
+--                Menus.open(name, section?)       Play Weapons Heroes Perks Store Rewards Tomorrow Quests Pass Friends Index Settings
 --                                                 Store sections: deals passes coins boost
 --                Menus.close()   Menus.isOpen() -> boolean
 --                Menus.ready(name) -> number      how many things wait to be claimed on Rewards, Quests, Pass or Index
@@ -61,6 +61,7 @@ local PAGES: { [string]: PageModule } = {
 	Tomorrow = require(script.Tomorrow) :: any,
 	Quests = require(script.Quests) :: any,
 	Pass = require(script.Pass) :: any,
+	Friends = require(script.Friends) :: any,
 	Settings = require(script.Settings) :: any,
 }
 

@@ -4,7 +4,7 @@
 -- Hidden during a run (State.run or the RunId attribute). PLAY and the portal do the same: the server counts down from 5
 -- (attributes FlyAt, FlyLevel, FlyPortal on the player). Bus "FlyCount" tells the portal which number to show, "PadCount" is the same for
 -- the pad you stand on. client/Sound plays the countdown from both.
--- Controller: Y = play, start now or pick a planet, X = play with friends, B = leave, L1 = pick from the column, D-pad = planet on a pad.
+-- Controller: Y = play, start now or pick a planet, X = play with friends, B = leave, L1 = settings, D-pad down = invite friends, D-pad = planet on a pad.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,6 +17,7 @@ local Menus = require(script.Parent.Menus)
 local PlayPage = require(script.Parent.Menus.Play)
 local Reveal = require(script.Parent.Reveal)
 local State = require(script.Parent.State)
+local Sticker = require(script.Parent.Sticker)
 local UI = require(script.Parent.UI)
 local Verdict = require(script.Parent.Verdict)
 local Economy = require(ReplicatedStorage.Shared.Economy)
@@ -73,6 +74,8 @@ local column: Frame -- the menu buttons
 local columnDown = 0
 local boost: Frame
 local walletShown = -1
+local inviteButton: TextButton
+local showSticker: (Sticker.News?) -> ()
 local goalButton: TextButton
 local goalBar: UI.Bar
 local goal: Goal? = nil
@@ -87,6 +90,39 @@ local function pressGoal()
 		UI.sound("Click")
 		Menus.open(goal.page)
 	end
+end
+
+local INVITE = Vector2.new(196, 42)
+
+local function openInvite()
+	Menus.open("Friends")
+end
+
+-- left of the coins: a friend with a plus. The sticker under it says what it pays
+local function buildInvite()
+	inviteButton = UI.button({
+		Name = "InviteFriend",
+		Theme = "Friends",
+		Text = "INVITE FRIEND",
+		Variant = "card", -- the friend is green
+		TextSize = 25,
+		AnchorPoint = Vector2.new(1, 0),
+		Size = UDim2.fromOffset(INVITE.X, INVITE.Y),
+		ZIndex = 3,
+		OnClick = openInvite,
+		Parent = root,
+	})
+	local word = inviteButton:FindFirstChild("Word") :: TextLabel
+	word.Position, word.Size = UDim2.fromOffset(50, 0), UDim2.new(1, -58, 1, 0)
+	UI.friend(inviteButton, 38, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0) })
+	Input.chip(inviteButton, Enum.KeyCode.DPadDown, { Position = UDim2.fromScale(0, 0) })
+	showSticker = Sticker.stick(inviteButton, { Position = UDim2.new(0.36, 0, 1, 22) })
+end
+
+local function showInviteSticker(profile: any)
+	local friends = profile.friends
+	local prize = if profile.heroes[GameConfig.Invite.Hero] then "COINS" else "HERO"
+	showSticker(if friends.claimed then nil else { text = if Menus.ready("Friends") > 0 then `GET {prize}!` else `FREE {prize}!`, menu = "Friends" })
 end
 
 local function buildWallet()
@@ -164,13 +200,22 @@ local function placeTop()
 	levelBar.frame.Position = UDim2.fromOffset(94 + by, 15 + down)
 	rankLabel.Position = UDim2.fromOffset(16 + by, 54 + down)
 	columnDown = down
-	boost.Position = UDim2.new(0.5, 0, 0, if UI.isUpright() then 50 + down else 8)
 	if UI.isUpright() then
 		local room = root.AbsoluteSize.X / UI.scaleOf(root) - from - 12 - 10
 		walletPill.Size = UDim2.fromOffset(math.clamp(room - 60, 150, 220), 42)
 		goalButton.Size = UDim2.fromOffset(math.clamp(room, 200, 340), 34)
+		inviteButton.Position = UDim2.new(1, -12, 0, 108) -- no room beside the coins: under the goal
+		boost.Position = UDim2.new(0.5, 0, 0, 158 + down)
 	else
 		walletPill.Size, goalButton.Size = UDim2.fromOffset(220, 42), UDim2.fromOffset(340, 34)
+		inviteButton.Position = UDim2.new(1, -72 - 220 - 16, 0, 8)
+		-- in the middle, or under the row where the invite button reaches that far
+		local wide = root.AbsoluteSize.X / UI.scaleOf(root)
+		boost.Position = UDim2.new(0.5, 0, 0, if wide / 2 - 308 - INVITE.X < 126 then 100 else 8)
+	end
+	local card = root:FindFirstChild("Offer") :: GuiObject?
+	if card then
+		card.Position = UDim2.new(1, -16, 0, if UI.isUpright() then 200 else 112) -- under the invite button and its sticker
 	end
 	if column.AnchorPoint.Y == 0 then
 		column.Position = UDim2.fromOffset(14, 122 + down)
@@ -1087,6 +1132,7 @@ local function buildPadKeys()
 			[K.DPadUp] = function()
 				pressGoal()
 			end,
+			[K.DPadDown] = openInvite,
 			[K.ButtonSelect] = function() -- a cursor for everything else
 				if Cursor.on() then
 					Cursor.hide("Hub")
@@ -1207,6 +1253,7 @@ local function onProfile(profile: any)
 	showGoal(profile)
 	showOffer(profile)
 	showBadges()
+	showInviteSticker(profile)
 	showPad()
 end
 
@@ -1259,6 +1306,7 @@ end
 function HubHud.init()
 	root = UI.new("Frame", { Name = "Root", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = UI.root("HubHud", 9) })
 	buildWallet()
+	buildInvite()
 	buildLevel()
 	buildColumn()
 	buildPlay()

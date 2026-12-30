@@ -34,6 +34,7 @@ export type Plan = {
 	sector: number, -- where the ride goes
 	level: Worlds.Level,
 	need: number, -- monsters that wait there
+	prize: { coins: number, planet: number? }?, -- for beating the boss
 	leave: () -> (), -- the old arena is out of sight. Must not wait
 	arrive: () -> (), -- the new one comes into sight
 }
@@ -172,7 +173,7 @@ local nextBit = 0
 local frame = 0
 
 local screen: ScreenGui, cover: Frame, hint: TextLabel
-local card: Frame, cardTitle: TextLabel, cardWords: TextLabel, cardBar: UI.Bar
+local card: Frame, cardTitle: TextLabel, cardWords: TextLabel, cardPrize: TextLabel, cardBar: UI.Bar
 local pips: { Frame } = {}
 local ridden = 0 -- seconds of the ride so far
 local skipContext: InputContext
@@ -312,6 +313,8 @@ local function fillCard(new: Plan)
 	else
 		cardWords.Text = `THE BOSS: {Monsters.byName[new.level.final].title}`
 	end
+	local prize = new.prize
+	cardPrize.Text = if prize then `BEAT {Monsters.byName[new.level.final].title}: +{UI.number(prize.coins)} COINS!` else ""
 	for i, pip in pips do
 		pip.Visible = i <= count
 		pip.Position = UDim2.new(0.5, (i - 1 - count / 2) * 44 + 2, 0, 90)
@@ -1101,7 +1104,7 @@ function SectorTrip.init()
 		Name = "Next",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 64),
-		Size = UDim2.fromOffset(560, 150),
+		Size = UDim2.fromOffset(560, 190),
 		BackgroundTransparency = 1,
 		Visible = false,
 		ZIndex = 5,
@@ -1136,6 +1139,15 @@ function SectorTrip.init()
 		Color = UI.Colors.Teal,
 		TextSize = 22,
 		Value = 0,
+		ZIndex = 5,
+		Parent = card,
+	})
+	cardPrize = UI.label({
+		TextSize = 26,
+		Role = "title",
+		Stroke = 4,
+		Position = UDim2.fromOffset(0, 154),
+		Size = UDim2.new(1, 0, 0, 32),
 		ZIndex = 5,
 		Parent = card,
 	})

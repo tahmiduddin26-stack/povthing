@@ -32,6 +32,7 @@ export type Run = {
 	surgeEnds: number, -- os.clock() when the warning ends
 	sector: number, -- 1 to 5, see shared/Sectors
 	gate: { ends: number, through: boolean, pressed: boolean? }?, -- the way to the next sector is open until then (os.clock()), and whether I am in it
+	prize: { coins: number, planet: number? }?, -- what beating the boss pays, told after each sector
 	boss: Boss?,
 	cards: { [string]: number }, -- card id -> level
 	down: boolean,

@@ -20,6 +20,7 @@ local Bosses = require(ReplicatedStorage.Shared.Bosses)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local Gates = require(ReplicatedStorage.Shared.Gates)
 local Swings = require(ReplicatedStorage.Shared.Swings)
+local Monsters = require(ReplicatedStorage.Shared.Monsters)
 local Sectors = require(ReplicatedStorage.Shared.Sectors)
 local Worlds = require(ReplicatedStorage.Shared.Worlds)
 
@@ -1307,6 +1308,53 @@ end
 local CHOICE = Vector2.new(270, 80)
 local choiceBox: Frame
 
+-- WHAT IT IS ALL FOR: over the two buttons, who waits at the end and what beating it gives
+local PRIZE = Vector2.new(440, 112)
+local prizeTitle: TextLabel, prizeCoins: TextLabel, prizePlanet: TextLabel
+local prizeFace: (string?) -> ()
+
+local function buildPrize()
+	local card = UI.panel({
+		Name = "Prize",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 0, -14),
+		Size = UDim2.fromOffset(PRIZE.X, PRIZE.Y),
+		Cut = 18,
+		Parent = choiceBox,
+	})
+	local _, set = UI.viewport({ Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(104, 104), Spin = false, Parent = card })
+	prizeFace = set
+	prizeTitle = UI.label({ TextSize = 28, Role = "title", Position = UDim2.fromOffset(116, 10), Size = UDim2.fromOffset(PRIZE.X - 128, 36), Parent = card })
+	UI.icon("coin", 46, { Position = UDim2.fromOffset(122, 54), Parent = card })
+	prizeCoins = UI.label({
+		TextSize = 34,
+		Role = "title",
+		Align = "Left",
+		Color = C.Yellow,
+		Position = UDim2.fromOffset(174, 54),
+		Size = UDim2.fromOffset(110, 46),
+		Parent = card,
+	})
+	prizePlanet = UI.label({
+		TextSize = 26,
+		Role = "title",
+		Color = C.Teal,
+		Position = UDim2.fromOffset(286, 54),
+		Size = UDim2.fromOffset(PRIZE.X - 296, 46),
+		Parent = card,
+	})
+end
+
+local function fillPrize(run: State.Run)
+	local prize = run.prize
+	if prize then
+		prizeFace(run.level.final)
+		prizeTitle.Text = `BEAT {Monsters.byName[run.level.final].title}!`
+		prizeCoins.Text = `+{UI.number(prize.coins)}`
+		prizePlanet.Text = if prize.planet then `+ PLANET {prize.planet}` else ""
+	end
+end
+
 local function pressOnward()
 	local gate = if State.run then State.run.gate else nil
 	if gate and choiceBox.Visible and not gate.pressed then
@@ -1356,6 +1404,7 @@ local function buildChoice()
 		Parent = choiceBox,
 	})
 	Input.chip(home, "Home", { Position = UDim2.new(1, -4, 0, 4) })
+	buildPrize()
 end
 
 local function stepChoice(run: State.Run?)
@@ -1365,8 +1414,9 @@ local function stepChoice(run: State.Run?)
 		return
 	end
 	Input.setContext("Gate", on)
-	UI.toastLane(if on then TOASTS_ABOVE + CHOICE.Y + 12 elseif run then TOASTS_ABOVE else nil)
-	if on then
+	UI.toastLane(if on then TOASTS_ABOVE + CHOICE.Y + PRIZE.Y + 26 elseif run then TOASTS_ABOVE else nil)
+	if on and run then
+		fillPrize(run)
 		UI.popIn(choiceBox, 0.7)
 		UI.sound("Open")
 	else

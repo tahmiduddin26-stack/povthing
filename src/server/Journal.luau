@@ -50,7 +50,7 @@ local NEW = {
 	"Planet 4 Beaten",
 }
 local SHOPS = { Weapons = true, Heroes = true, Perks = true }
-local PAGES = { "Play", "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Tomorrow", "Quests", "Pass", "Settings" }
+local PAGES = { "Play", "Weapons", "Heroes", "Perks", "Store", "Index", "Rewards", "Tomorrow", "Quests", "Pass", "Friends", "Settings" }
 local HUB_AFTER = 1 -- a new player is put into the hub for a moment before the first run: that is no visit there
 local CHECK_EVERY = 5
 

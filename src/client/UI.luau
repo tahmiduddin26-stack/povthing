@@ -139,6 +139,7 @@ UI.Themes = {
 	Quests = theme("62BDFF A6E05C F7FBFF C6E3FF DDF5BE C8CEDC 0A2C5A 2B5C93 1C6FD6 1659B3", "trophy"),
 	Pass = theme("F07BE0 8FA6FF FFF7FD FFE08A D5DDFF CFC9DA 460A4A 862C86 B61FA6 9A148C", "crown"),
 	Index = theme("63D46B FF9C94 FBFEF8 CBF2BE FFDCD6 C4CFCC 0C3A1C 2C6638 1C8038 176B2F", "clover"),
+	Friends = theme("5FDD9A FFB45C F7FFFA C9F5DB FFE6C4 C8D2CC 083A22 24684A 128050 0C6C42", "person"),
 	Settings = theme("CBB2F7 74DBB0 FBF9FF DFD0FF C4F3DF CBCBDC 33195E 644A92 8250D8 6C3CC0", "gear"),
 	Play = theme("FFD23F 5DB8FF FFFCF2 FFE795 CDE9FF D3D0D4 463000 765300 C24E00 A34100", "star"),
 	-- boxes of the hub, they have no window
@@ -971,6 +972,15 @@ function UI.cross(parent: Instance, size: number, color: Color3?): Frame
 		end
 	end
 	return holder
+end
+
+-- somebody with a plus: bring a friend
+function UI.friend(parent: Instance, size: number, props: Props?): ImageLabel
+	local icon = UI.icon("person", size, props)
+	local plus = UI.cross(icon, size * 0.42, C.Green)
+	plus.Position, plus.Rotation = UDim2.fromScale(0.9, 0.74), 45
+	icon.Parent = parent
+	return icon
 end
 
 -- a little house: the way back to the hub. White with a dark rim and a dark door

@@ -405,6 +405,30 @@ local function clearLevel(profile: Profile, level: number, stars: number): (numb
 	return coins, before == 0, false
 end
 
+-- what beating this planet pays at least, shown after every sector to play for: without the coins from the floor, the stars
+-- and server boosts. `planet` = where a first win leads on to, when it is sure to be open then
+function Progress.prize(player: Player, level: number): { coins: number, planet: number? }
+	local profile = DataService.get(player)
+	if not profile then
+		return { coins = Economy.scaledCoins(Economy.RUN.WinCoins, level) }
+	end
+	local bare = { level = level, win = true, time = 0, kills = 0, bosses = 1, byMonster = {}, coins = 0, jackpot = 0, stars = 1 }
+	local _, coins = runCoins(player, profile, bare)
+	for _, key in { "VIP", "DOUBLE_COINS" } do
+		if profile.passes[key] then
+			coins *= Economy.MULTIPLIERS[key]
+		end
+	end
+	local open, after = Planets.open(profile), level + 1
+	local first = level <= open and profile.levels[tostring(level)] == nil
+	if first then
+		local extra = if Worlds.level(level).finalIsBoss then Economy.RUN.BossClearCoins else Economy.RUN.ClearCoins
+		coins += Economy.scaledCoins(extra, level)
+	end
+	local sure = after <= open or profile.fuel >= Planets.fuelNeed(after)
+	return { coins = math.floor(coins), planet = if first and after <= Worlds.COUNT and sure then after else nil }
+end
+
 -- counts kills in the index. Returns monsters met for the first time and how many elites there were
 local function countMonsters(profile: Profile, byMonster: { [string]: number }): ({ string }, number)
 	local new, elites = {}, 0

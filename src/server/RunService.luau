@@ -944,7 +944,19 @@ local function nextSector(run: Run)
 	local x, z = gateSpot(run)
 	run.gate = { x = x, z = z, opens = now + G.Opens, ends = now + G.Opens + G.Time }
 	run.state = "gate"
-	send(run, "Gate", { n = run.sector, x = x, z = z, coins = Sectors.Coins, opens = G.Opens, seconds = G.Opens + G.Time })
+	for _, f in run.fighters do
+		if not f.out then
+			RunEvent:FireClient(f.player, "Gate", {
+				n = run.sector,
+				x = x,
+				z = z,
+				coins = Sectors.Coins,
+				opens = G.Opens,
+				seconds = G.Opens + G.Time,
+				prize = Progress.prize(f.player, run.level.index),
+			})
+		end
+	end
 	Joins.refresh(run.id)
 end
 

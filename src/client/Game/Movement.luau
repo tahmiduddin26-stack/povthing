@@ -51,6 +51,7 @@ local slamFrom = 0
 local grounded = true
 local launchedAt = -10
 local active = false
+local knocked = { ends = 0, face = Vector3.zAxis } -- thrown over: the stick and the buttons wait until then (os.clock())
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 -- how long the stick has been pushed without getting away from `at`
@@ -147,7 +148,7 @@ end
 local function smart()
 	local run = State.run
 	local r = root
-	if not active or not run or run.paused or run.down or not r then
+	if not active or not run or run.paused or run.down or not r or os.clock() < knocked.ends then
 		return
 	end
 	if run.airborne and os.clock() - slamAt > P.SlamCooldown then
@@ -177,7 +178,7 @@ local function jumpRequest()
 			Parkour.jump() -- in the hub: off the rope
 		end
 		return
-	elseif not fresh or not r or not run or run.down or run.paused then
+	elseif not fresh or not r or not run or run.down or run.paused or now < knocked.ends then
 		return
 	elseif Parkour.jump() or grounded then
 		return
@@ -230,6 +231,21 @@ end
 function Movement.launch(at: Vector3, aim: (Vector3, Vector3) -> Vector3): boolean
 	letGo()
 	return Parkour.launch(at, Movement.bearing(at), aim)
+end
+
+-- thrown away from `from`: `up` and `speed` in studs a second, no control for `seconds`. Costs no health
+function Movement.knock(from: Vector3, speed: number, up: number, seconds: number)
+	local r = root
+	if not active or not r then
+		return
+	end
+	Parkour.cancel()
+	letGo()
+	local way = (r.Position - from) * Vector3.new(1, 0, 1)
+	way = if way.Magnitude > 0.5 then way.Unit else Vector3.zAxis
+	knocked.ends, knocked.face = os.clock() + seconds, -way
+	r.AssemblyLinearVelocity = Vector3.new(0, up, 0)
+	push(way, speed, 2 * up / P.Gravity)
 end
 
 -- which way the stick points, else where the hero looks
@@ -294,6 +310,7 @@ end
 
 function Movement.stop()
 	active = false
+	knocked.ends = 0
 	Parkour.stop()
 	Movement.dashing = false
 	if align then
@@ -542,10 +559,14 @@ function Movement.step(clock: number, dt: number, speed: number)
 	Movement.position = Vector3.new(r.Position.X, feet, r.Position.Z)
 	local now = os.clock()
 	local held = run.paused or run.down
+	local thrown = now < knocked.ends
+	if thrown then
+		Movement.facing = knocked.face
+	end
 	r.Anchored = run.paused
 	h.PlatformStand = run.down and not Animator.knows(character) -- client/Rescue sits them down, an old avatar falls over
-	h.JumpHeight = if run.down then 0 else P.JumpHeight
-	h.WalkSpeed = if held then 0 else P.WalkSpeed * speed * Parkour.speed()
+	h.JumpHeight = if run.down or thrown then 0 else P.JumpHeight
+	h.WalkSpeed = if held or thrown then 0 else P.WalkSpeed * speed * Parkour.speed()
 	h.AutoRotate = false
 	if align then
 		align.Enabled = not h.PlatformStand
@@ -619,7 +640,7 @@ function Movement.step(clock: number, dt: number, speed: number)
 	if Movement.pads and now - launchedAt > 0.35 and Movement.pads(Movement.position) then
 		bounce(r)
 	end
-	if not slamming then
+	if not slamming and not thrown then
 		Parkour.step(dt, floor, body)
 	end
 	unstick(h, r, dt)

@@ -116,6 +116,8 @@ Bosses (`shared/Bosses` numbers and sets, `server/BossMoves` behaviour) get more
 **Between two sectors:** the last monster of a sector is swept away, everybody down gets up, and `Progress.saveSector` writes `profile.saves[level]` (sector, level, cards) for each player.
 Then the planet's gate opens (`GameConfig.Gate`: 30 s, or 10 s after the first one went in) and the whole crew leaves together. CONTINUE (`Onward`) counts as gone in from wherever the player stands, HUB leaves with the sector saved. `run.gate` stands still for the fight; run messages: `Gate`, `Through`, `Travel`, `Go`, `Sector`.
 - **The ground:** `client/Game/GroundTones` lays three see-through shapes (`assets/blender/ground.py`) over the tiles, in six tones of the floor's own colour from `shared/GroundColors`, turned and mixed differently in every sector. Platforms stand in five shades of the planet's colour (`GroundColors.shade`, `GroundColors.tint`), except the ones that crumble. The little planets get their shades from `assets/blender/tones.py` when they are baked.
+- **The boss shows itself:** after the cheer `Game/BossTease` drops the planet's final monster on the gate's place, it roars, throws every hero near it off their feet (`Movement.knock`, no health lost, each client its own hero) and flees into the gate as that rises. Client only; its times hang on `Gate.Opens`.
+- **What it is for:** `Gate` carries `prize` (`Progress.prize`: coins a win pays at least, and the planet it leads to on a first win). `Hud` shows it over CONTINUE and HUB, `SectorTrip` on its card.
 - **The cheer:** while the gate rises (`GameConfig.Gate.Opens`) `client/Cheer` lets every hero throw the gun up, catch it and jump, through `Outfit.overlays`. Running on is allowed, then only the arms join in. `CameraRig.hero` flies down in front of the hero for it and back up, and the HUD is hidden meanwhile (`Hud.hushed`).
 - **Looks:** `shared/Gates` = what is different on each of the 30 worlds (way in, pose, tunnel, way out, colours, the call). `shared/GateFacts` = where the mouth and the moving part are, written by `tools/gen_gates.py` from `assets/blender/gates/*.json`.
   Models `Gate<Id>` (Body, Extra) and `Ride<Id>`: `assets/blender/gates_a.py`, `gates_b.py`, `gates_c.py`.
@@ -255,6 +257,12 @@ Admin command `Power { kind }` puts one in front of you.
   1. Creator Dashboard, the game, Engagement, Notifications: make the text `Your day {day} reward is ready: {reward}`, put its id there.
   2. Make an Open Cloud key with `user.user-notification` read and write, store it as the game's secret `NOTIFY_KEY`.
   3. Game Settings, Security: Allow HTTP Requests.
+
+## INVITE FRIENDS (server/InviteService, client/Menus/Friends, GameConfig.Invite)
+
+- 5 new players who each play 10 minutes pay for PROF. VOLT (his price in coins for who has him), once. New = no run and no training in the save when they first come through an invite (`ReferredByPlayerId`).
+- `profile.friends`: `by`, `time`, `done` belong to the one who came, `count`, `claimed` to the one who invites.
+- The list of friends is a data store of its own (`<DataStoreName>_invites`, key = the inviter), because the inviter may be offline. In Studio it only lives in memory; attributes on ServerStorage for tests: `PretendFriends` = 3 makes three friends count, `InvitedBy` = a user id makes the next new player an invited one.
 
 ## RAMPAGE and the rare moments (server/Rampage, server/Legends, server/Golden, numbers in GameConfig)
 The server decides all of it. One object of each per run, on the run clock (stands still during cards), gone with the run.

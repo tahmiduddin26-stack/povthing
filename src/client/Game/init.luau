@@ -14,6 +14,7 @@ local Models = require(Shared.Models)
 local Monsters = require(Shared.Monsters)
 local Protocol = require(Shared.Protocol)
 local Remotes = require(Shared.Remotes)
+local Sectors = require(Shared.Sectors)
 local Weapons = require(Shared.Weapons)
 local Worlds = require(Shared.Worlds)
 local Sea = require(game:GetService("ReplicatedFirst"):WaitForChild("First"):WaitForChild("Sea")) :: any
@@ -32,6 +33,7 @@ local Vfx = require(script.Parent.Vfx)
 local Anchors = require(script.Anchors)
 local ArenaView = require(script.ArenaView)
 local Arsenal = require(script.Arsenal)
+local BossTease = require(script.BossTease)
 local CameraRig = require(script.CameraRig)
 local Gates = require(script.Gates)
 local Lairs = require(script.Lairs)
@@ -143,6 +145,7 @@ local function clear()
 	end
 	table.clear(coming)
 	Cheer.stop()
+	BossTease.stop()
 	Rescue.stop()
 	closeUp = 0
 	Movement.stop()
@@ -416,6 +419,7 @@ local function rebuild(data: any, run: State.Run, current: () -> boolean): boole
 		sector = data.sector,
 		level = level,
 		need = data.need or 0,
+		prize = run.prize,
 		leave = function()
 			left = true
 		end,
@@ -479,6 +483,7 @@ local function travel(data: any, late: boolean?)
 		table.clear(missed) -- after a late one, what already died in the new arena stays dead
 	end
 	Cheer.stop()
+	BossTease.stop()
 	Rescue.stop()
 	closeUp = 0
 	Movement.stop()
@@ -676,6 +681,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		run.surge, run.camp = nil, nil
 		run.sector = d.n -- the finished one is full
 		run.left = nil
+		run.prize = d.prize
 		run.gate = { ends = os.clock() + d.seconds, through = false }
 		Pickups.pullAll()
 		Threats.calm()
@@ -686,6 +692,7 @@ local HANDLERS: { [string]: (any, State.Run) -> () } = {
 		CameraRig.setShow("Gate", function()
 			return gateAt
 		end)
+		BossTease.start(run.level, gateAt, d.opens, d.n == Sectors.COUNT)
 		Bus.fire("Gate", d)
 	end,
 	Through = function(d, run)
@@ -885,6 +892,7 @@ local function step(dt: number)
 
 	ArenaView.step(clock, dt)
 	Gates.step(dt)
+	BossTease.step(dt)
 	Cheer.step(dt)
 	Rescue.step(dt)
 	MonsterView.calm = Rescue.calm
